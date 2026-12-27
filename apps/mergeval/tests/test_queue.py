@@ -58,6 +58,7 @@ def test_recovery(tmp_path):
     api.paths["/git/commits/" + RESULT]["parents"] = [{"sha": BASE}, {"sha": HEAD}]
     q.tick(api)
     assert result(q, api, 2)["state"] == "merged" and api.puts == [(1, HEAD)]
+    q.db.close()
 
 
 @pytest.mark.parametrize(
@@ -86,6 +87,7 @@ def test_finish(outcome):
     expected = {"ok": "merged", "unconfirmed": "merging"}.get(outcome, "failed")
     assert result(q, api, 2)["state"] == expected
     assert len(api.puts) == int(outcome == "ok")
+    q.db.close()
 
 
 def test_races():
@@ -125,6 +127,7 @@ def test_races():
         enqueue(q, api)
     with pytest.raises(Stop):
         q.command(api, "bob", "queue")
+    q.db.close()
 
 
 def test_next():
@@ -147,6 +150,7 @@ def test_next():
     q.tick(api)
     q.tick(api)
     assert result(q, api, 2)["state"] == "verified"
+    q.db.close()
 
 
 def test_guards():
@@ -170,3 +174,4 @@ def test_guards():
     api.dispatch = lambda *args: None
     q.tick(api)
     assert "run ID" in result(q, api, 3)["reason"]
+    q.db.close()
