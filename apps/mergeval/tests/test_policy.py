@@ -1,0 +1,43 @@
+import pytest
+
+from mergeval.policy import Policy, Stop, sha
+
+
+def policy(**kw):
+    return Policy(
+        **(
+            dict(
+                repo="Arzaroth/Example",
+                branch="master",
+                repository_id=1,
+                installation=2,
+                workflow_blob="f" * 40,
+                operators=["alice"],
+                checks={"test": 123},
+                statuses={},
+                approvals=0,
+                ocr="local",
+                coderabbit=False,
+            )
+            | kw
+        )
+    )
+
+
+def test_rollout():
+    p = policy()
+    assert p.lane == "Arzaroth/Example@master"
+    assert not p.live
+    assert policy(live=True, verified_run=1).fingerprint == p.fingerprint
+    assert policy(branch="next").fingerprint != p.fingerprint
+    for changes in (
+        dict(repo="Somewhere/Else"),
+        dict(ocr="hosted"),
+        dict(live=True),
+        dict(live="false"),
+        dict(checks={}),
+    ):
+        with pytest.raises(Stop):
+            policy(**changes)
+    with pytest.raises(Stop):
+        sha("short")
