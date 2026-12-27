@@ -14,7 +14,7 @@
 
 **Where** `AGENTS.md`, `OPERATIONS.md`, `ROADMAP.md`
 
-**Tests** `tests/test_queue.py`, `tests/test_dry_run.py`
+**Tests** `tests/test_queue.py#test_live_activation_requires_new_consent_and_an_independent_run`, `tests/fake.py#start_next_run`, `tests/test_dry_run.py`
 
 **Evidence** [Pilot PR](https://github.com/Arzaroth/Mergeval/pull/2) and its [verified integration](https://github.com/Arzaroth/Mergeval/actions/runs/52166718311).
 

@@ -208,3 +208,33 @@ def test_reconcile_policy_change():
     assert "policy" in result(q, api, 2)["reason"]
     assert len(api.puts) == 1
     q.db.close()
+
+
+def test_live_activation_requires_new_consent_and_an_independent_run():
+    api = Fake()
+    q = Queue(":memory:")
+    try:
+        dry = q.command(api, "alice", "inspect", 1, HEAD)
+        q.command(api, "alice", "enqueue", 1, HEAD, dry["review"], 1, "pilot-review")
+        q.tick(api)
+        q.tick(api)
+        assert result(q, api)["state"] == "verified"
+
+        api.policy = policy(live=True, verified_run=42)
+        with pytest.raises(Stop, match="Inspect"):
+            q.command(api, "alice", "enqueue", 1, HEAD, dry["review"], 1, "new-review")
+        api.start_next_run(43)
+        job = enqueue(q, api, evidence="live-review")
+        q.tick(api)
+        q.tick(api)
+        assert result(q, api, job)["run"] == 43
+        assert result(q, api, job)["state"] == "testing"
+        assert not api.puts
+
+        api.run.update(status="completed", conclusion="success")
+        q.tick(api)
+        assert result(q, api, job)["state"] == "merged"
+        assert len(api.sent) == 2 and api.puts == [(1, HEAD)]
+        assert result(q, api)["state"] == "verified"
+    finally:
+        q.db.close()
