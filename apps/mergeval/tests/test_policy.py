@@ -36,6 +36,7 @@ def test_rollout():
         dict(live=True),
         dict(live="false"),
         dict(checks={}),
+        dict(operators="alice"),
     ):
         with pytest.raises(Stop):
             policy(**changes)

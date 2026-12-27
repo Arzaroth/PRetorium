@@ -7,7 +7,7 @@ QUERY = """
 query($owner:String!, $name:String!, $number:Int!) {
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
-      headRefOid baseRefName reviewDecision
+      headRefOid baseRefName reviewDecision title body
       reviewThreads(first:100){pageInfo{hasNextPage} nodes{id isResolved}}
       latestReviews(first:100){pageInfo{hasNextPage} nodes{
         author{login} state commit{oid} updatedAt

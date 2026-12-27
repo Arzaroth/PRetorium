@@ -59,7 +59,9 @@ class Policy:
         )
         sha(self.workflow_blob)
         require(
-            self.operators and all(isinstance(s, str) and s for s in self.operators),
+            isinstance(self.operators, list)
+            and self.operators
+            and all(isinstance(s, str) and s for s in self.operators),
             "Missing operators",
         )
         require(
