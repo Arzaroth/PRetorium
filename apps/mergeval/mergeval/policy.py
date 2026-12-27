@@ -84,7 +84,7 @@ class Policy:
         )
         if self.ocr == "hosted":
             require(
-                {"OCR / review", "OCR / baseline"} <= self.checks.keys(),
+                {"OCR / review", "OCR / baseline"} <= self.statuses.keys(),
                 "Pin both hosted OCR checks",
             )
         require(
