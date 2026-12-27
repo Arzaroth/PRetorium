@@ -18,15 +18,35 @@ query($owner:String!, $name:String!, $number:Int!) {
 """
 
 
-def feedback(api, number, head):
-    p = api.policy
-    owner, name = p.repo.split("/")
+MERGED = """
+query($owner:String!, $name:String!, $number:Int!) {
+  repository(owner:$owner,name:$name){
+    pullRequest(number:$number){mergeCommit{oid}}
+  }
+}
+"""
+
+
+def pull_query(api, number, query):
+    owner, name = api.policy.repo.split("/")
     data = api.read(
         "",
-        {"query": QUERY, "variables": {"owner": owner, "name": name, "number": number}},
+        {"query": query, "variables": {"owner": owner, "name": name, "number": number}},
     )
     require(not data.get("errors"), "Incomplete GraphQL review data")
-    pr = data["data"]["repository"]["pullRequest"]
+    return data["data"]["repository"]["pullRequest"]
+
+
+def merged_commit(api, number):
+    commit = pull_query(api, number, MERGED)["mergeCommit"]
+    require(commit, "Merged commit not visible yet")
+    return sha(commit["oid"])
+
+
+def feedback(api, number, head):
+    p = api.policy
+    name = p.repo.split("/")[1]
+    pr = pull_query(api, number, QUERY)
     require(
         pr["headRefOid"] == head and pr["baseRefName"] == p.branch,
         "PR moved during review",
@@ -136,9 +156,10 @@ def tips(api, number, head):
         pr["mergeable"] is True and pr["mergeable_state"] == "clean",
         "PR blocked or conflicting: " + pr["mergeable_state"],
     )
+    candidate = api.read(f"/git/ref/pull/{number}/merge")["object"]["sha"]
     base = api.read("/git/ref/heads/" + quote(p.branch, safe="/"))["object"]["sha"]
     require(base == pr["base"]["sha"], "Target moved, inspect again")
-    return sha(base), sha(pr["merge_commit_sha"])
+    return sha(base), sha(candidate)
 
 
 def snapshot(api, number, head):

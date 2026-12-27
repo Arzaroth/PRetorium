@@ -22,11 +22,11 @@ class Fake:
             auto_merge=None,
             mergeable=True,
             mergeable_state="clean",
-            merge_commit_sha=MERGE,
             merged=False,
         )
         self.review = dict(
             headRefOid=HEAD,
+            mergeCommit=None,
             baseRefName=self.policy.branch,
             reviewDecision=None,
             reviewThreads=dict(pageInfo=dict(hasNextPage=False), nodes=[]),
@@ -75,6 +75,7 @@ class Fake:
             self.paths["/git/commits/" + MERGE]
         )
         for n in (1, 2, 3):
+            self.paths[f"/git/ref/pull/{n}/merge"] = {"object": {"sha": MERGE}}
             self.paths[f"/pulls/{n}"] = self.pr if n == 1 else deepcopy(self.pr)
             for path in [
                 f"/issues/{n}/comments",
@@ -95,7 +96,6 @@ class Fake:
 
     def merge(self, number, head):
         self.puts.append((number, head))
-        self.paths[f"/pulls/{number}"].update(
-            merged=True, merge_commit_sha=RESULT, state="closed"
-        )
+        self.paths[f"/pulls/{number}"].update(merged=True, state="closed")
+        self.review["mergeCommit"] = {"oid": RESULT}
         return RESULT

@@ -2,7 +2,7 @@ import sqlite3
 import time
 from threading import Lock
 
-from .gates import inputs, snapshot, tips, validated
+from .gates import inputs, merged_commit, snapshot, tips, validated
 from .github import Refused
 from .policy import Retry, Stop, digest, require, sha
 
@@ -240,7 +240,7 @@ class Queue:
         )
         pr = api.read(f"/pulls/{row['number']}")
         require(pr["merged"] is True, "Uncertain merge outcome, check PR and audit log")
-        actual = sha(pr["merge_commit_sha"])
+        actual = merged_commit(api, row["number"])
         require(
             pr["base"]["ref"] == api.policy.branch
             and pr["base"]["repo"]["id"] == api.policy.repository_id
