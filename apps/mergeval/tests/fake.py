@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from .test_policy import policy
 
 HEAD, BASE, MERGE, TREE, RESULT = ("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40)
@@ -69,9 +71,11 @@ class Fake:
                 jobs=[dict(name="validate", run_attempt=1, conclusion="success")],
             ),
         }
-        self.paths["/git/commits/" + RESULT] = self.paths["/git/commits/" + MERGE]
+        self.paths["/git/commits/" + RESULT] = deepcopy(
+            self.paths["/git/commits/" + MERGE]
+        )
         for n in (1, 2, 3):
-            self.paths[f"/pulls/{n}"] = self.pr
+            self.paths[f"/pulls/{n}"] = self.pr if n == 1 else deepcopy(self.pr)
             for path in [
                 f"/issues/{n}/comments",
                 f"/pulls/{n}/reviews",
@@ -91,5 +95,7 @@ class Fake:
 
     def merge(self, number, head):
         self.puts.append((number, head))
-        self.pr.update(merged=True, merge_commit_sha=RESULT, state="closed")
+        self.paths[f"/pulls/{number}"].update(
+            merged=True, merge_commit_sha=RESULT, state="closed"
+        )
         return RESULT

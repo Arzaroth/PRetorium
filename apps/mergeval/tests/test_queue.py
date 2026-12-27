@@ -175,3 +175,36 @@ def test_guards():
     q.tick(api)
     assert "run ID" in result(q, api, 3)["reason"]
     q.db.close()
+
+
+def test_expiry_during_recheck(monkeypatch):
+    api = Fake()
+    q = Queue(":memory:")
+    verified(q, api)
+    now = result(q, api, 2)["created"]
+    original = api.read
+
+    def delayed(path, body=None):
+        if path.startswith("/git/ref/"):
+            monkeypatch.setattr("mergeval.queue.time.time", lambda: now + 7200)
+        return original(path, body)
+
+    api.read = delayed
+    q.tick(api)
+    assert not api.puts and "expired" in result(q, api, 2)["reason"]
+    q.db.close()
+
+
+def test_reconcile_policy_change():
+    api = Fake()
+    q = Queue(":memory:")
+    verified(q, api)
+    api.paths["/git/commits/" + RESULT]["parents"].pop()
+    q.tick(api)
+    assert "MISMATCH" in result(q, api, 2)["reason"]
+    api.policy = policy(method="squash", live=True, verified_run=42)
+    q.tick(api)
+    assert result(q, api, 2)["state"] == "merging"
+    assert "policy" in result(q, api, 2)["reason"]
+    assert len(api.puts) == 1
+    q.db.close()
