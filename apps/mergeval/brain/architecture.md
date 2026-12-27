@@ -19,7 +19,10 @@ again. The App must never have a bypass.
 ## Integration
 
 Obtain the [GitHub test merge](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request)
-and confirm the ordered base and head parents. Dispatch the pinned target workflow
+from `refs/pull/<number>/merge` and confirm the ordered base and head parents.
+Read GraphQL `mergeCommit.oid` to reconcile completed writes. The
+[2026 REST API](https://docs.github.com/en/rest/about-the-rest-api/breaking-changes)
+omits the merge SHA from PR responses. Dispatch the pinned target workflow
 by branch. The [dispatch response](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
 must identify a single run. Its [event SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
 is the target. The workflow verifies the exact candidate and tree, then tests it

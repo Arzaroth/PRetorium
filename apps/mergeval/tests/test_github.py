@@ -128,3 +128,15 @@ def test_fail_closed():
     ] = 7
     with pytest.raises(Stop, match="check"):
         snapshot(api, 1, HEAD)
+
+
+def test_current_api_refs():
+    from mergeval.gates import merged_commit
+
+    api = Fake()
+    assert "merge_commit_sha" not in api.pr
+    with pytest.raises(Stop, match="not visible"):
+        merged_commit(api, 1)
+    api.paths["/git/ref/pull/1/merge"]["object"]["sha"] = "invalid"
+    with pytest.raises(Stop, match="SHA"):
+        snapshot(api, 1, HEAD)
