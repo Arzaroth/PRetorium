@@ -16,5 +16,6 @@ with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         for path in sorted(Path("mergeval").glob("*.py")):
             archive.writestr(zipfile.ZipInfo(str(path)), path.read_bytes())
     checksum = hashlib.sha256(staged.read_bytes()).hexdigest()
+    staged.chmod(0o600)
     staged.replace(target)
     print(checksum)
