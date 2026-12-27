@@ -9,6 +9,10 @@ from http.client import HTTPException
 from .policy import Retry, Stop, require
 
 
+class Refused(Stop):
+    pass
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -37,6 +41,8 @@ def request(method, path, token, body=None):
         reason = f"{method} {path.split('?')[0]} returned HTTP {error.code}"
         if error.code in (408, 429) or error.code >= 500:
             raise Retry(reason) from None
+        if error.code in (403, 404, 405, 409, 422):
+            raise Refused(reason) from None
         raise Stop(reason) from None
     except (OSError, ValueError, HTTPException):
         raise Retry(
