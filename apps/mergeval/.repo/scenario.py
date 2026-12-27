@@ -11,7 +11,7 @@ def install():
 
 
 def prepare(root):
-    if not (root / "mergeval/policy.py").exists():
+    if root.name == "base" and not any(root.iterdir()):
         return [sys.executable, "-c", "pass"]
 
     return [
