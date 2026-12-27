@@ -99,3 +99,37 @@ class Fake:
         self.paths[f"/pulls/{number}"].update(merged=True, state="closed")
         self.review["mergeCommit"] = {"oid": RESULT}
         return RESULT
+
+
+class DryRunInstallation:
+    def __init__(self):
+        self.repo = Fake()
+        self.issued = []
+        self.dispatches = []
+
+    def request(self, method, path, token, body=None):
+        policy = self.repo.policy
+        if path == f"/app/installations/{policy.installation}/access_tokens":
+            assert method == "POST"
+            assert token == "signed"
+            assert body["repository_ids"] == [policy.repository_id]
+            permissions = body["permissions"]
+            writes = {key for key, value in permissions.items() if value == "write"}
+            assert writes <= {"actions"}
+            self.issued.append(permissions)
+            return {"token": "dispatcher" if writes else "reader"}
+
+        if path == "/graphql":
+            assert token == "reader" and method == "POST"
+            assert body["query"].strip().startswith("query(")
+            return self.repo.read("", body)
+
+        root = "/repos/" + policy.repo
+        assert path.startswith(root + "/")
+        if method == "POST":
+            assert token == "dispatcher"
+            assert path == root + "/actions/workflows/mergeval.yml/dispatches"
+            self.dispatches.append(body)
+            return {"workflow_run_id": self.repo.run["id"]}
+        assert token == "reader" and method == "GET"
+        return self.repo.read(path.removeprefix(root))
