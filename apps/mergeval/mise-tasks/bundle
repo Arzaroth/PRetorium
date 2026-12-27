@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 import hashlib
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
 target = Path(sys.argv[1])
-with zipfile.ZipFile(target, "w") as archive:
-    archive.writestr(
-        zipfile.ZipInfo("__main__.py"), "from mergeval.service import main\nmain()\n"
-    )
-    for path in sorted(Path("mergeval").glob("*.py")):
-        archive.writestr(zipfile.ZipInfo(str(path)), path.read_bytes())
-print(hashlib.sha256(target.read_bytes()).hexdigest())
+with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+    staged = Path(temp) / "bundle"
+    with zipfile.ZipFile(staged, "w") as archive:
+        archive.writestr(
+            zipfile.ZipInfo("__main__.py"),
+            "from mergeval.service import main\nmain()\n",
+        )
+        for path in sorted(Path("mergeval").glob("*.py")):
+            archive.writestr(zipfile.ZipInfo(str(path)), path.read_bytes())
+    checksum = hashlib.sha256(staged.read_bytes()).hexdigest()
+    staged.replace(target)
+    print(checksum)
