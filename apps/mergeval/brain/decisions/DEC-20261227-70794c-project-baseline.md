@@ -8,11 +8,11 @@
 
 **When** 2026-12-27
 
-**What** Lock development dependencies and test on hosted Linux with at least 98% coverage. Keep the service on the standard library with system OpenSSL.
+**What** Publish under MIT as requested. Lock development dependencies and test on hosted Linux with at least 98% coverage. Keep the service on the standard library with system OpenSSL.
 
 **Why** A small runtime makes the host installation reproducible without installing Python packages as root.
 
-**Where** `.repo/**`, `.github/workflows/**`, `.agents/skills/**`, `.claude/skills/**`, `.gitignore`, `.mise.toml`, `.python-version`, `pyproject.toml`, `uv.lock`, `mise-tasks/**`, `brain/impact.json`
+**Where** `LICENSE`, `icon.svg`, `.repo/**`, `.github/workflows/**`, `.agents/skills/**`, `.claude/skills/**`, `.gitignore`, `.mise.toml`, `.python-version`, `pyproject.toml`, `uv.lock`, `mise-tasks/**`, `brain/impact.json`
 
 **Tests** `.repo/test`, `.repo/lint`
 
