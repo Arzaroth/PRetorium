@@ -38,6 +38,11 @@ class Queue:
         fields = {"state": state, "active": active, "reason": ""} | values
         clause = ",".join(f"{key}=?" for key in fields)
         with self.lock, self.db:
+            if (
+                state in ("merging", "verified", "dispatching")
+                and row["state"] != "merging"
+            ):
+                self.check_deadline(row)
             return (
                 self.db.execute(
                     f"UPDATE queue SET {clause} WHERE id=? AND active AND state=?",
@@ -154,10 +159,7 @@ class Queue:
                 row["policy"] == p.fingerprint and row["live"] == p.live,
                 "Policy changed, re-enqueue",
             )
-            require(
-                time.time() - row["created"] < 7200,
-                "Two-hour review window expired, inspect again",
-            )
+            self.check_deadline(row)
             if p.live:
                 require(
                     self.rows(
@@ -183,6 +185,13 @@ class Queue:
                 self.change(row, row["state"], reason=message)
             else:
                 self.change(row, "failed", False, reason=message)
+
+    @staticmethod
+    def check_deadline(row):
+        require(
+            0 <= time.time() - row["created"] < 7200,
+            "Two-hour review window expired, inspect again",
+        )
 
     def advance(self, api, row):
         number, head = row["number"], row["head"]
@@ -225,6 +234,10 @@ class Queue:
             self.reconcile(api, row)
 
     def reconcile(self, api, row):
+        require(
+            row["policy"] == api.policy.fingerprint,
+            "Restore the reserved policy before reconciling",
+        )
         pr = api.read(f"/pulls/{row['number']}")
         require(pr["merged"] is True, "Uncertain merge outcome, check PR and audit log")
         actual = sha(pr["merge_commit_sha"])
