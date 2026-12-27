@@ -1,3 +1,5 @@
+<img src="icon.png" alt="Winged Grail" width="160">
+
 # Mergeval
 
 Mergeval is a self-hosted GitHub App that queues explicitly reviewed pull requests.

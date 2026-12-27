@@ -12,7 +12,7 @@
 
 **Why** A small runtime makes the host installation reproducible without installing Python packages as root.
 
-**Where** `LICENSE`, `icon.svg`, `.repo/**`, `.github/workflows/**`, `.agents/skills/**`, `.claude/skills/**`, `.gitignore`, `.mise.toml`, `.python-version`, `pyproject.toml`, `uv.lock`, `mise-tasks/**`, `brain/impact.json`
+**Where** `LICENSE`, `icon.png`, `.repo/**`, `.github/workflows/**`, `.agents/skills/**`, `.claude/skills/**`, `.gitignore`, `.mise.toml`, `.python-version`, `pyproject.toml`, `uv.lock`, `mise-tasks/**`, `brain/impact.json`
 
 **Tests** `.repo/test`, `.repo/lint`
 
