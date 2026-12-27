@@ -3,10 +3,17 @@ import sys
 NODE = False
 SCENE = None
 PATHS = ("mergeval/",)
-WORKLOAD = "Validate 1000 dry-run repository policies"
+WORKLOAD = "Validate 1000 dry-run repository policies (interpreter startup only on an empty base)"
+
+
+def install():
+    pass
 
 
 def prepare(root):
+    if not (root / "mergeval/policy.py").exists():
+        return [sys.executable, "-c", "pass"]
+
     return [
         sys.executable,
         "-c",
