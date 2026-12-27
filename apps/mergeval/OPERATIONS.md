@@ -1,5 +1,19 @@
 # Agent guide
 
+## Arzaroth/Mergeval pilot
+
+Use the queue for every merge to this repository's master branch. Coordinate
+with other writers before enqueueing. GitHub checks the head SHA during the
+merge but cannot lock the target or reviews. Do not retarget a queued PR.
+Cancel before changing a queued head and review the new commit separately.
+
+For the first live PR, confirm the verified dry run is still in the queue
+history. Inspect the new PR and check that `live` is true before authorizing
+a merge. After completion, match the recorded merge SHA, ordered parents
+and tree against GitHub. Verify the default branch checks and the read-only
+mirror before expanding the rollout. If the record remains in `merging`,
+follow [Recovery](#recovery) and leave the lane paused.
+
 ## Request a merge
 
 Run the CLI as an authorized Unix user on the coordinator host, over an existing
