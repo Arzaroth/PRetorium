@@ -1,0 +1,61 @@
+namespace engine
+
+priv fn run_engine(request: std.json.Value) -> str needs { std.sys.Stdio } fails { Fault } {
+    let op = text(request, "op")?
+    if op == "sha" { return std.json.encode(sha(text(request, "head")?)?) }
+    let p = decode<Policy>(std.json.encode(get(request, "policy")?))?
+    policy(p)?
+    match op {
+        "policy" => "null",
+        "snapshot" => std.json.encode(snapshot(p, number(request, "number")?, text(request, "head")?)?),
+        "validated" => std.json.encode(validated(p, get(request, "row")?)?),
+        "merged_commit" => std.json.encode(merged_commit(p, number(request, "number")?)?),
+        "command" => command(p, request)?,
+        "tick" => {
+            tick(p, get(request, "row")?, text(request, "fingerprint")?)?
+            "null"
+        },
+        _ => fail stop("Unknown operation"),
+    }
+}
+
+priv fn command(p: Policy, req: std.json.Value) -> str needs { std.sys.Stdio } fails { Fault } {
+    let actor = text(req, "actor")?
+    require(p.operators.contains(actor), "Unauthorized operator")?
+    let cmd = text(req, "cmd")?
+    if cmd == "queue" { return std.json.encode(call("queue", "[]")?) }
+    if cmd == "cancel" || cmd == "result" {
+        let job = number(req, "job")?
+        let row = call("result", "[$job]")?
+        if cmd == "result" { return std.json.encode(row) }
+        let state = text(row, "state")?
+        require(state == "queued" || state == "dispatching" || state == "testing", "Too late to cancel")?
+        let reason = "Cancelled by $actor"
+        require(change(state, "cancelled", false, "{\"reason\":${std.json.encode(reason)}}")?, "Too late to cancel")?
+        return std.json.encode(call("result", "[$job]")?)
+    }
+    let n = number(req, "number")?
+    require((cmd == "inspect" || cmd == "enqueue") && n > 0, "Expected a positive PR number")?
+    let head = text(req, "head")?
+    let current = snapshot(p, n, head)?
+    let fingerprint = text(req, "fingerprint")?
+    let review = digest("[${std.json.encode(actor)},${std.json.encode(fingerprint)},${p.live},$n,${std.json.encode(head)},${std.json.encode(current.feedback)}]")?
+    if cmd == "inspect" {
+        return std.json.encode(Inspection { base: current.base.clone(), candidate: current.candidate.clone(), tree: current.tree.clone(),
+            feedback: current.feedback.clone(), review, live: p.live, ocr: p.ocr.clone(), coderabbit: p.coderabbit })
+    }
+    require(text(req, "review")? == review, "Inspect again and review changed feedback or policy")?
+    let attempts = number(req, "attempts")?
+    let evidence = text(req, "evidence")?
+    let length: u64 = 0
+    for _ in evidence.trim().chars() { length += 1 }
+    require((attempts == 1 || attempts == 2) && length >= 8 && length <= 500,
+        "Attest one or two OCR attempts and supply a review evidence reference")?
+    let id = call("insert", "[$n,${std.json.encode(head)},${std.json.encode(actor)},${std.json.encode(current.feedback)},${std.json.encode(evidence)},$attempts]")?
+    "{\"job\":$id,\"live\":${p.live}}"
+}
+
+@derive(std.Json)
+priv struct Inspection {
+    base: str, candidate: str, tree: str, feedback: str, review: str, live: bool, ocr: str, coderabbit: bool,
+}

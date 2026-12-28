@@ -1,0 +1,76 @@
+namespace engine
+
+priv struct Fault { reason: str, kind: str = "stop" }
+
+priv fn stop(reason: str) -> Fault { Fault { reason: reason.clone() } }
+
+priv fn require(condition: bool, reason: str) fails { Fault } {
+    if !condition { fail stop(reason) }
+}
+
+priv fn decode<T: std.Json>(text: str) -> T fails { Fault } {
+    std.json.decode<T>(text) catch { _ => fail stop("Malformed integration data") }
+}
+
+priv fn get(v: std.json.Value, key: str) -> std.json.Value fails { Fault } {
+    v.get(key) catch { _ => fail stop("Missing field $key") }
+}
+
+priv fn text(v: std.json.Value, key: str) -> str fails { Fault } {
+    let .Some(s) = get(v, key)?.as_str() else { fail stop("Expected text for $key") }
+    s
+}
+
+priv fn number(v: std.json.Value, key: str) -> u64 fails { Fault } {
+    let .Some(n) = get(v, key)?.as_u64() else { fail stop("Expected number for $key") }
+    n
+}
+
+priv fn flag(v: std.json.Value, key: str) -> bool fails { Fault } {
+    let .Some(b) = get(v, key)?.as_bool() else { fail stop("Expected boolean for $key") }
+    b
+}
+
+priv fn items(v: std.json.Value) -> Vec<std.json.Value> fails { Fault } {
+    require(v.is_array(), "Missing list")?
+    let result: Vec<std.json.Value> = []
+    for i in 0..v.len() {
+        result.push(v.at(i) catch { _ => fail stop("Malformed list") })
+    }
+    result
+}
+
+priv fn receive() -> std.json.Value needs { std.sys.Stdio } fails { Fault } {
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut bytes) catch { _ => fail stop("Host read failed") }
+        require(n > 0 && bytes.len() <= 67108864, "Invalid host frame")?
+        if bytes.view_of()[bytes.len() - 1] == 10 { break }
+    }
+    std.json.Value.parse_bytes(bytes.view_of()) catch { _ => fail stop("Invalid host JSON") }
+}
+
+priv fn emit(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { std.sys.IoError { .. } => return }
+}
+
+priv fn call(action: str, args: str) -> std.json.Value needs { std.sys.Stdio } fails { Fault } {
+    emit("[${std.json.encode(action)},$args]")
+    let response = receive()?
+    if response.get_view("error") is .Some(_) {
+        fail Fault { reason: text(response, "error")?, kind: text(response, "kind")? }
+    }
+    get(response, "ok")?
+}
+
+pub fn main() {
+    provide { std.sys.Host } {
+        let result = try { run_engine(receive()?)? } catch {
+            Fault { reason, kind } => {
+                emit("[\"error\",[${std.json.encode(kind)},${std.json.encode(reason)}]]")
+                return
+            }
+        }
+        emit("[\"done\",$result]")
+    }
+}

@@ -1,0 +1,54 @@
+namespace engine
+
+@derive(std.Json)
+priv struct Policy {
+    repo: str, branch: str, repository_id: u64, installation: u64,
+    workflow_blob: str, operators: Vec<str>, checks: Map<str, u64>,
+    statuses: Map<str, str>, approvals: u64, ocr: str, coderabbit: bool,
+    live: bool, method: str, verified_run: u64,
+}
+
+priv fn sha(value: str) -> str fails { Fault } {
+    require(value.len() == 40, "Expected full commit SHA")?
+    for c in value.chars() {
+        require((c >= 48 && c <= 57) || (c >= 97 && c <= 102), "Expected full commit SHA")?
+    }
+    value.clone()
+}
+
+priv fn safe_name(value: str, branch: bool) -> bool {
+    if value.is_empty() || value == "." || value == ".." { return false }
+    if branch && (value.starts_with("-") || value.starts_with(".") || value.starts_with("/") || value.contains("..")) { return false }
+    for c in value.chars() {
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { continue }
+        if c != 95 && c != 45 && c != 46 && !(branch && c == 47) { return false }
+    }
+    true
+}
+
+priv fn policy(p: Policy) fails { Fault } {
+    let parts = p.repo.split("/")
+    require(parts.len() == 2 && parts[0] == "Arzaroth" && safe_name(parts[1], false), "Owner or repository outside rollout")?
+    require(safe_name(p.branch, true), "Invalid target")?
+    let _ = sha(p.workflow_blob)?
+    require(!p.operators.is_empty() && p.operators.all { s => !s.is_empty() }, "Missing operators")?
+    require(p.repository_id > 0 && p.installation > 0 && p.checks.len() > 0, "Pin repository, installation and check App IDs")?
+    for key in p.checks.keys_view() {
+        require(!key.is_empty() && (p.checks.lookup(key) ?? 0) > 0, "Invalid check")?
+    }
+    for key in p.statuses.keys_view() {
+        require(!key.is_empty() && !(p.statuses.lookup(key) ?? "").is_empty(), "Invalid status")?
+    }
+    require(p.method == "merge" || p.method == "squash", "Invalid merge policy")?
+    require(p.ocr == "local" || p.ocr == "hosted", "Invalid OCR policy")?
+    if p.ocr == "hosted" {
+        require(p.statuses.contains("OCR / review") && p.statuses.contains("OCR / baseline"), "Pin both hosted OCR checks")?
+    }
+    require(p.live == (p.verified_run > 0), "Live policy requires a verified dry run")?
+}
+
+
+test "full object ids" {
+    assert (try sha("short")).is_err()
+    assert (try sha("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).is_ok()
+}
