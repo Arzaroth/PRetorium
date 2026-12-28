@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../engine"
+if ! blood --version 2>/dev/null | grep -Eq '(^| )0\.0\.25( |$)'; then
+    tools=$(mktemp -d)
+    trap 'rm -rf "$tools"' EXIT
+    python3 ../.repo/toolchain.py "$tools"
+    export PATH="$tools:$PATH"
+fi
+if ! command -v clang >/dev/null && [[ -z ${BLOOD_CC:-} ]]; then
+    export BLOOD_CC="$PWD/../.repo/cc"
+fi
+if [[ ${1:-} == test ]]; then
+    blood test
+    blood check
+    blood lint
+fi
+blood build -o ../.engine

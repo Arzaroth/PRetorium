@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
+.repo/build-engine test
 uv run --locked python -m pytest

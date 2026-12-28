@@ -12,7 +12,10 @@ priv fn run_engine(request: std.json.Value) -> str needs { std.sys.Stdio } fails
         "merged_commit" => std.json.encode(merged_commit(p, number(request, "number")?)?),
         "command" => command(p, request)?,
         "tick" => {
-            tick(p, get(request, "row")?, text(request, "fingerprint")?)?
+            let row = get(request, "row")?
+            let legacy = text(request, "legacy")?
+            let recovering = text(row, "state")? == "merging" && text(row, "policy")? == legacy
+            tick(p, row, if recovering { legacy.clone() } else { text(request, "fingerprint")? })?
             "null"
         },
         _ => fail stop("Unknown operation"),
