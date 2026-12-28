@@ -1,8 +1,9 @@
+import subprocess
 import sys
 
 NODE = False
 SCENE = None
-PATHS = ("mergeval/",)
+PATHS = ("mergeval/", "engine/")
 WORKLOAD = "Validate 1000 dry-run repository policies (interpreter startup only on an empty base)"
 
 
@@ -11,6 +12,8 @@ def install():
 
 
 def prepare(root):
+    if (root / "engine").is_dir():
+        subprocess.run(["bash", ".repo/build-engine"], cwd=root, check=True)
     if root.name == "base" and not any(root.iterdir()):
         return [sys.executable, "-c", "pass"]
 

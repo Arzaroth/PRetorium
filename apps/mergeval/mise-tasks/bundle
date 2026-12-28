@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -7,8 +8,11 @@ from pathlib import Path
 
 target = Path(sys.argv[1])
 with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+    engine = Path(temp).absolute() / "engine"
+    subprocess.run([".repo/build-engine", "bundle", engine], check=True, stdout=2)
     staged = Path(temp) / "bundle"
     with zipfile.ZipFile(staged, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("engine"), engine.read_bytes())
         archive.writestr(
             zipfile.ZipInfo("__main__.py"),
             "from mergeval.service import main\nmain()\n",

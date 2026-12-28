@@ -1,0 +1,88 @@
+namespace engine
+
+priv fn pull(p: Policy, n: u64, merged: bool) -> std.json.Value needs { std.sys.Stdio } fails { Fault } {
+    let query = if merged { "\nquery($$owner:String!, $$name:String!, $$number:Int!) {\n  repository(owner:$$owner,name:$$name){\n    pullRequest(number:$$number){mergeCommit{oid}}\n  }\n}\n" } else { "\nquery($$owner:String!, $$name:String!, $$number:Int!) {\n  repository(owner:$$owner,name:$$name){\n    pullRequest(number:$$number){\n      headRefOid baseRefName reviewDecision title body\n      reviewThreads(first:100){pageInfo{hasNextPage} nodes{id isResolved}}\n      latestReviews(first:100){pageInfo{hasNextPage} nodes{\n        author{login} state commit{oid} updatedAt\n      }}\n    }\n  }\n}\n" }
+    let name = p.repo.split("/")[1]
+    let body = "{\"query\":${std.json.encode(query)},\"variables\":{\"owner\":\"Arzaroth\",\"name\":${std.json.encode(name)},\"number\":$n}}"
+    let reply = call("read", "[\"\",$body]")?
+    require(reply.get_view("errors").is_none(), "Incomplete GraphQL review data")?
+    get(get(get(reply, "data")?, "repository")?, "pullRequest")?
+}
+
+priv fn merged_commit(p: Policy, n: u64) -> str needs { std.sys.Stdio } fails { Fault } {
+    let commit = get(pull(p, n, true)?, "mergeCommit")?
+    require(!commit.is_null(), "Merged commit not visible yet")?
+    sha(text(commit, "oid")?)?
+}
+
+priv fn nodes(pr: std.json.Value, key: str) -> Vec<std.json.Value> fails { Fault } {
+    let group = get(pr, key)?
+    require(!flag(get(group, "pageInfo")?, "hasNextPage")?, "Too many review records to verify")?
+    items(get(group, "nodes")?)?
+}
+
+priv fn verdict(body: str) -> bool {
+    if body.contains("No actionable comments were generated") { return true }
+    let pieces = body.split("Actionable comments posted: ")
+    for i in 1..pieces.len() {
+        let s = pieces[i]
+        if !s.is_empty() && s.byte(0) >= 48 && s.byte(0) <= 57 { return true }
+    }
+    false
+}
+
+priv fn feedback(p: Policy, n: u64, head: str) -> str needs { std.sys.Stdio } fails { Fault } {
+    let pr = pull(p, n, false)?
+    require(text(pr, "headRefOid")? == head && text(pr, "baseRefName")? == p.branch, "PR moved during review")?
+    let decision = get(pr, "reviewDecision")?
+    require(decision.is_null() || decision.as_str() == .Some("APPROVED"), "GitHub review requirements outstanding")?
+    for thread in nodes(pr, "reviewThreads")? {
+        require(flag(thread, "isResolved")?, "Resolve outstanding threads")?
+    }
+    let latest = nodes(pr, "latestReviews")?
+    let comments = read("/issues/$n/comments?per_page=100")?
+    let reviews = read("/pulls/$n/reviews?per_page=100")?
+    let inline_notes = read("/pulls/$n/comments?per_page=100")?
+    require(inline_notes.is_array() && comments.is_array(), "Missing feedback")?
+    let humans: Set<str> = Set.new()
+    let rabbit = false
+    for review in items(reviews)? {
+        let user = get(review, "user")?
+        let state = text(review, "state")?
+        if text(review, "commit_id")? != head { continue }
+        if state == "APPROVED" && text(user, "type")? == "User" {
+            let _ = humans.insert(text(user, "login")?)
+        }
+        if p.coderabbit && (state == "COMMENTED" || state == "APPROVED") && text(user, "login")? == "coderabbitai[bot]" && verdict(text(review, "body")?) {
+            rabbit = true
+        }
+    }
+    let approvals: Set<str> = Set.new()
+    for review in latest {
+        let state = text(review, "state")?
+        require(state != "CHANGES_REQUESTED", "Changes requested")?
+        if state == "APPROVED" && text(get(review, "commit")?, "oid")? == head {
+            let login = text(get(review, "author")?, "login")?
+            if humans.contains(login) { let _ = approvals.insert(move login) }
+        }
+    }
+    require(approvals.len() >= p.approvals, "Missing current human approvals")?
+    if p.ocr == "hosted" {
+        let marker = "<!-- ocr-v1 ${p.repo.split("/")[1]} $n $head -->"
+        let found = false
+        for comment in items(comments)? {
+            if p.statuses.lookup("OCR / review") != .Some(text(get(comment, "user")?, "login")?) { continue }
+            let body = text(comment, "body")?
+            if body.starts_with(marker) && body.contains("### Open Code Review") && !body.contains("Review skipped") { found = true }
+        }
+        require(found, "Missing hosted OCR overview for head")?
+    }
+    require(!p.coderabbit || rabbit, "Missing CodeRabbit verdict for head")?
+    digest("[$pr,$comments,$reviews,$inline_notes]")?
+}
+
+test "CodeRabbit verdict requires an actual count or explicit zero" {
+    assert verdict("Actionable comments posted: 2")
+    assert !verdict("Actionable comments posted: pending")
+    assert verdict("No actionable comments were generated")
+}

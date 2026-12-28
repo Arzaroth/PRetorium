@@ -16,9 +16,22 @@ each target before considering live use.
 - [Roadmap](ROADMAP.md) tracks rollout and limitations.
 - [MIT license](LICENSE)
 
+## Implementation
+
+[Blood](engine/) handles policy validation, consent, GitHub review and CI evidence,
+queue transitions and merge recovery. A [Python host](mergeval/) owns the Unix
+socket, SQLite transactions, HTTPS, signing and the CLI. The host passes JSON
+over private pipes to a native child for each command or active queue tick.
+The signing key and tokens stay on the host side of that protocol. Both programs
+are trusted. Blood is pre-alpha and this project uses the system TLS and OpenSSL
+implementations.
+
+The deployed Python pilot predates the Blood rewrite. A new [dry-run pilot](OPERATIONS.md#switching-to-blood)
+is required before enabling live writes with the new engine.
+
 ## Local verification
 
-On Linux with Python 3.11+, OpenSSL, Bash, Git and mise installed, run the following
+On x86-64-v3 Linux with Python 3.11+, OpenSSL, Bash, Clang 16+, Git and mise, run the following
 from a trusted checkout.
 
 ```sh
@@ -28,6 +41,10 @@ mise run check
 mise run bundle /tmp/mergeval.pyz
 python3 -I /tmp/mergeval.pyz --help
 ```
+
+The bundle contains a native executable. Build for the target Linux ABI on a
+trusted machine. The service needs Python, OpenSSL and an executable private
+temporary directory. It does not need the compiler.
 
 Tests use synthetic API responses, temporary keys, a real Unix socket and SQLite.
 The candidate workflow runs lint and tests on a disposable GitHub-hosted runner.

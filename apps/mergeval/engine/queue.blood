@@ -1,0 +1,87 @@
+namespace engine
+
+priv fn change(before: str, after: str, active: bool, fields: str) -> bool needs { std.sys.Stdio } fails { Fault } {
+    let result = call("change", "[${std.json.encode(before)},${std.json.encode(after)},$active,$fields]")?
+    result.as_bool() == .Some(true)
+}
+
+priv fn tick(p: Policy, row: std.json.Value, fingerprint: str) needs { std.sys.Stdio } fails { Fault } {
+    let state = text(row, "state")?
+    try { advance(p, row, fingerprint, mut state)? } catch {
+        Fault { kind, reason } => {
+            let held = state == "merging"
+            let retry = kind == "retry" && state != "dispatching"
+            let active = held || retry
+            let next = if active { state.clone() } else { "failed" }
+            let message = if held { "Lane held for reconciliation: $reason" } else { reason.clone() }
+            let _ = change(state, next, active, "{\"reason\":${std.json.encode(message)}}")?
+        }
+    }
+}
+
+priv fn advance(p: Policy, row: std.json.Value, fingerprint: str, mut state: str) needs { std.sys.Stdio } fails { Fault } {
+    let n = number(row, "number")?
+    let head = sha(text(row, "head")?)?
+    if state == "merging" {
+        require(text(row, "policy")? == fingerprint, "Restore the reserved policy before reconciling")?
+        reconcile(p, row, n, head, get(row, "result")?)?
+        return
+    }
+    require(state != "dispatching", "Interrupted dispatch, inspect Actions before re-enqueue")?
+    require(text(row, "policy")? == fingerprint && number(row, "live")? == (if p.live { 1 } else { 0 }), "Policy changed, re-enqueue")?
+    let _ = call("deadline", "[]")?
+    if p.live {
+        require(call("verified", "[]")?.as_bool() == .Some(true), "No matching successful dry run")?
+    }
+    if state == "queued" {
+        let current = snapshot(p, n, head)?
+        require(current.feedback == text(row, "feedback")?, "Feedback changed, re-review")?
+        if !change(state, "dispatching", true, std.json.encode(current))? { return }
+        state = "dispatching"
+        let inputs = Inputs { head: head.clone(), base: current.base.clone(), candidate: current.candidate.clone(), tree: current.tree.clone() }
+        let run = call("dispatch", "[${std.json.encode(inputs)}]")?
+        require((run.as_u64() ?? 0) > 0, "Missing workflow run ID")?
+        let _ = change(state, "testing", true, "{\"run\":$run}")?
+        return
+    }
+    require(state == "testing", "Unexpected queue state")?
+    if !validated(p, row)? { return }
+    if p.live { let _ = call("prepare", "[]")? }
+    let current = snapshot(p, n, head)?
+    require(current.base == text(row, "base")? && current.tree == text(row, "tree")? &&
+        current.candidate == text(row, "candidate")? && current.feedback == text(row, "feedback")?, "Stale integration or feedback, re-review")?
+    let refs = tips(p, n, head)?
+    require(refs.base == current.base && refs.candidate == current.candidate, "Tips changed before merge")?
+    if !p.live {
+        let _ = change(state, "verified", false, "{\"reason\":\"Dry run only\"}")?
+        return
+    }
+    if !change(state, "merging", true, "{}")? { return }
+    state = "merging"
+    let result = try { call("merge", "[$n,${std.json.encode(head)}]")? } catch {
+        Fault { kind, reason } => {
+            if kind != "refused" { fail Fault { kind, reason } }
+            let _ = change(state, "failed", false, "{\"reason\":${std.json.encode(reason)}}")?
+            return
+        }
+    }
+    let _ = sha(result.as_str() ?? "")?
+    if change(state, state, true, "{\"result\":$result}")? {
+        reconcile(p, row, n, head, result)?
+    }
+}
+
+@derive(std.Json)
+priv struct Inputs { head: str, base: str, candidate: str, tree: str }
+
+priv fn reconcile(p: Policy, row: std.json.Value, n: u64, head: str, result: std.json.Value) needs { std.sys.Stdio } fails { Fault } {
+    let pr = read("/pulls/$n")?
+    require(flag(pr, "merged")?, "Uncertain merge outcome, check PR and audit log")?
+    identity(p, pr, head)?
+    let actual = merged_commit(p, n)?
+    require(result.is_null() || result.as_str() == .Some(actual.clone()), "Unexpected PR merge identity")?
+    let commit = read("/git/commits/$actual")?
+    require(text(get(commit, "tree")?, "sha")? == text(row, "tree")? &&
+        parents(commit, text(row, "base")?, head, p.method == "squash")?, "MERGE MISMATCH: inspect actual tree and parents")?
+    let _ = change("merging", "merged", false, "{\"result\":${std.json.encode(actual)}}")?
+}

@@ -6,11 +6,8 @@ import urllib.error
 import urllib.request
 from http.client import HTTPException
 
+from .engine import Refused as Refused
 from .policy import Retry, Stop, require
-
-
-class Refused(Stop):
-    pass
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

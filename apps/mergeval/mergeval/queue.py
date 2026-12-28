@@ -2,9 +2,8 @@ import sqlite3
 import time
 from threading import Lock
 
-from .gates import inputs, merged_commit, snapshot, tips, validated
-from .github import Refused
-from .policy import Retry, Stop, digest, require, sha
+from .engine import Stop, invoke
+from .policy import require
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS queue (
@@ -64,48 +63,45 @@ class Queue:
         job=0,
     ):
         p = api.policy
-        require(actor in p.operators, "Unauthorized operator")
-        if cmd == "queue":
-            return self.rows(
-                "lane=? AND (active OR id IN (SELECT id FROM queue WHERE lane=? ORDER BY id DESC LIMIT 50)) ORDER BY id",
-                p.lane,
-                p.lane,
-            )
-        if cmd in ("result", "cancel"):
+        selected = {}
+
+        def result(job):
             records = self.rows("lane=? AND id=?", p.lane, job)
             require(records, "Unknown job")
-            row = records[0]
-            if cmd == "cancel":
-                require(
-                    row["state"] in ("queued", "dispatching", "testing")
-                    and self.change(
-                        row, "cancelled", False, reason="Cancelled by " + actor
-                    ),
-                    "Too late to cancel",
-                )
-            return self.rows("id=?", job)[0]
-        require(
-            cmd in ("inspect", "enqueue") and type(number) is int and number > 0,
-            "Expected a positive PR number",
-        )
-        current = snapshot(api, number, head)
-        consent = digest(
-            [actor, p.fingerprint, p.live, number, head, current["feedback"]]
-        )
-        if cmd == "inspect":
-            return current | dict(
-                review=consent, live=p.live, ocr=p.ocr, coderabbit=p.coderabbit
+            selected.update(records[0])
+            return selected
+
+        def cancel(before, after, active, values):
+            require(
+                selected["state"] == before and after == "cancelled",
+                "Invalid cancellation",
             )
-        require(
-            review == consent, "Inspect again and review changed feedback or policy"
+            return self.change(selected, after, active, **values)
+
+        return invoke(
+            "command",
+            api,
+            {
+                "queue": lambda: self.rows(
+                    "lane=? AND (active OR id IN (SELECT id FROM queue WHERE lane=? ORDER BY id DESC LIMIT 50)) ORDER BY id",
+                    p.lane,
+                    p.lane,
+                ),
+                "result": result,
+                "change": cancel,
+                "insert": lambda *args: self.insert(p, *args),
+            },
+            actor=actor,
+            cmd=cmd,
+            number=number,
+            head=head,
+            review=review,
+            attempts=attempts,
+            evidence=evidence,
+            job=job,
         )
-        require(
-            type(attempts) is int
-            and attempts in (1, 2)
-            and isinstance(evidence, str)
-            and 8 <= len(evidence.strip()) <= 500,
-            "Attest one or two OCR attempts and supply a review evidence reference",
-        )
+
+    def insert(self, p, number, head, actor, feedback, evidence, attempts):
         with self.lock, self.db:
             prior = self.db.execute(
                 "SELECT max(attempts) FROM queue WHERE substr(lane,1,instr(lane,'@')-1)=? AND number=?",
@@ -123,7 +119,7 @@ class Queue:
                         number,
                         head,
                         actor,
-                        current["feedback"],
+                        feedback,
                         evidence,
                         attempts,
                         int(time.time()),
@@ -133,7 +129,7 @@ class Queue:
                 raise Stop(
                     "Already queued or repeated evidence, check results before a fresh attestation"
                 ) from None
-            return {"job": cur.lastrowid, "live": p.live}
+            return cur.lastrowid
 
     def tick(self, api):
         with self.lock:
@@ -147,44 +143,79 @@ class Queue:
         if not records:
             return
         row = records[0]
+        reserved = None
+
+        def change(before, after, active, fields):
+            nonlocal reserved
+            require(
+                before == row["state"]
+                and fields.keys()
+                <= {"base", "candidate", "tree", "feedback", "reason", "run", "result"},
+                "Invalid transition",
+            )
+            if not self.change(row, after, active, **fields):
+                return False
+            if (before, after) in (("queued", "dispatching"), ("testing", "merging")):
+                reserved = after
+            row.update(fields, state=after, active=active)
+            return True
+
+        def verified():
+            return bool(
+                self.rows(
+                    "lane=? AND policy=? AND run=? AND state='verified'",
+                    p.lane,
+                    p.fingerprint,
+                    p.verified_run,
+                )
+            )
+
+        def dispatch(inputs):
+            nonlocal reserved
+            require(
+                reserved == row["state"] == "dispatching"
+                and inputs
+                == {k: row[k] for k in ("head", "base", "candidate", "tree")},
+                "Dispatch without matching reservation",
+            )
+            reserved = None
+            return api.dispatch(inputs)
+
+        def merge(number, head):
+            nonlocal reserved
+            require(
+                p.live
+                and reserved == row["state"] == "merging"
+                and number == row["number"]
+                and head == row["head"],
+                "Merge without matching reservation",
+            )
+            reserved = None
+            return api.merge(number, head)
+
         try:
-            if row["state"] == "merging":
-                self.reconcile(api, row)
-                return
-            require(
-                row["state"] != "dispatching",
-                "Interrupted dispatch, inspect Actions before re-enqueue",
+            invoke(
+                "tick",
+                api,
+                {
+                    "change": change,
+                    "verified": verified,
+                    "deadline": lambda: self.check_deadline(row),
+                    "dispatch": dispatch,
+                    "prepare": api.prepare_merge,
+                    "merge": merge,
+                },
+                row=row,
+                legacy=p.legacy_fingerprint,
             )
-            require(
-                row["policy"] == p.fingerprint and row["live"] == p.live,
-                "Policy changed, re-enqueue",
-            )
-            self.check_deadline(row)
-            if p.live:
-                require(
-                    self.rows(
-                        "lane=? AND policy=? AND run=? AND state='verified'",
-                        p.lane,
-                        p.fingerprint,
-                        p.verified_run,
-                    ),
-                    "No matching successful dry run",
-                )
-            self.advance(api, row)
         except Exception as error:
-            message = (
-                str(error)
-                if isinstance(error, (Stop, Retry))
-                else "Integration error: " + type(error).__name__
+            held = row["state"] == "merging"
+            self.change(
+                row,
+                "merging" if held else "failed",
+                held,
+                reason="Engine interrupted, inspect job: " + type(error).__name__,
             )
-            if row["state"] == "merging":
-                self.change(
-                    row, "merging", reason="Lane held for reconciliation: " + message
-                )
-            elif isinstance(error, Retry) and row["state"] != "dispatching":
-                self.change(row, row["state"], reason=message)
-            else:
-                self.change(row, "failed", False, reason=message)
 
     @staticmethod
     def check_deadline(row):
@@ -192,69 +223,3 @@ class Queue:
             0 <= time.time() - row["created"] < 7200,
             "Two-hour review window expired, inspect again",
         )
-
-    def advance(self, api, row):
-        number, head = row["number"], row["head"]
-        if row["state"] == "queued":
-            current = snapshot(api, number, head)
-            require(
-                current["feedback"] == row["feedback"], "Feedback changed, re-review"
-            )
-            if not self.change(row, "dispatching", **current):
-                return
-            row.update(current, state="dispatching")
-            run = api.dispatch(inputs(row))
-            require(type(run) is int and run > 0, "Missing workflow run ID")
-            self.change(row, "testing", run=run)
-            return
-        if not validated(api, row):
-            return
-        if row["live"]:
-            api.prepare_merge()
-        current = snapshot(api, number, head)
-        require(
-            all(row[key] == v for key, v in current.items()),
-            "Stale integration or feedback, re-review",
-        )
-        require(
-            tips(api, number, head) == (row["base"], row["candidate"]),
-            "Tips changed before merge",
-        )
-        if not row["live"]:
-            self.change(row, "verified", False, reason="Dry run only")
-        elif self.change(row, "merging"):
-            row["state"] = "merging"
-            try:
-                result = sha(api.merge(number, head))
-            except Refused as error:
-                self.change(row, "failed", False, reason=str(error))
-                return
-            self.change(row, "merging", result=result)
-            row["result"] = result
-            self.reconcile(api, row)
-
-    def reconcile(self, api, row):
-        require(
-            row["policy"] == api.policy.fingerprint,
-            "Restore the reserved policy before reconciling",
-        )
-        pr = api.read(f"/pulls/{row['number']}")
-        require(pr["merged"] is True, "Uncertain merge outcome, check PR and audit log")
-        actual = merged_commit(api, row["number"])
-        require(
-            pr["base"]["ref"] == api.policy.branch
-            and pr["base"]["repo"]["id"] == api.policy.repository_id
-            and pr["head"]["sha"] == row["head"]
-            and row["result"] in (None, actual),
-            "Unexpected PR merge identity",
-        )
-        commit = api.read("/git/commits/" + actual)
-        parents = [row["base"]] + (
-            [row["head"]] if api.policy.method == "merge" else []
-        )
-        require(
-            commit["tree"]["sha"] == row["tree"]
-            and [v["sha"] for v in commit["parents"]] == parents,
-            "MERGE MISMATCH: inspect actual tree and parents",
-        )
-        self.change(row, "merged", False, result=actual)

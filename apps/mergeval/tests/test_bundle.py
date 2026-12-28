@@ -31,3 +31,19 @@ def test_publish(tmp_path, monkeypatch, capsys):
     )
     with zipfile.ZipFile(target) as app:
         assert app.read("mergeval/queue.py") == Path("mergeval/queue.py").read_bytes()
+
+
+def test_bundle_does_not_read_another_build(tmp_path, monkeypatch):
+    target = tmp_path / "mergeval.pyz"
+    monkeypatch.setattr(sys, "argv", ["bundle", str(target)])
+    read = Path.read_bytes
+
+    def replaced(path):
+        if path.absolute() == Path(".engine").absolute():
+            return b"concurrent build"
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", replaced)
+    runpy.run_path("mise-tasks/bundle")
+    with zipfile.ZipFile(target) as bundle:
+        assert bundle.read("engine").startswith(b"\x7fELF")
