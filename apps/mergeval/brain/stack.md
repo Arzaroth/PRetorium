@@ -6,7 +6,9 @@ runs Blood tests, type checking and lint, builds the native engine, then runs
 the integration suite. Coverage measures the Python host only.
 
 For the minimal trusted workflow container, the build script verifies the
-compiler archive by SHA-256 and uses Zig's Clang driver when Clang is absent.
+compiler archive by SHA-256 before extraction with GNU tar. It uses Zig's Clang
+driver when Clang is absent. Bundle builds use private output paths so that a
+concurrent test build cannot replace the executable being archived.
 The runtime archive includes the compiled engine. SQLite, Python, the system
 TLS stack and OpenSSL remain runtime dependencies.
 

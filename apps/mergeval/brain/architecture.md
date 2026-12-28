@@ -59,7 +59,8 @@ a reservation created by that tick and the host checks the reserved inputs.
 The host hashes canonical JSON and enforces the deadline inside the SQLite lock.
 
 A pipe carries alternating JSON lines, capped at 64 MiB per frame. The host
-limits a child to ten minutes. An interrupted write keeps its durable reservation.
+limits a child to ten minutes. The protocol distinguishes definitive GitHub
+refusals from transient errors and ambiguous writes. An interrupted write keeps its durable reservation.
 The next tick reconciles a merge or rejects an interrupted dispatch. No secret
 is supplied as an argument or environment variable. The process boundary
 provides fault containment, with no privilege separation.
