@@ -87,9 +87,17 @@ class Fake:
     def read(self, path, body=None):
         return self.paths[path]
 
+    def start_next_run(self, run_id):
+        previous = f"/actions/runs/{self.run['id']}"
+        current = f"/actions/runs/{run_id}"
+        self.run = dict(self.run, id=run_id, status="queued", conclusion=None)
+        self.paths[current] = self.run
+        jobs = "/jobs?per_page=100"
+        self.paths[current + jobs] = deepcopy(self.paths[previous + jobs])
+
     def dispatch(self, inputs):
         self.sent.append(inputs)
-        return 42
+        return self.run["id"]
 
     def prepare_merge(self):
         assert self.policy.live
