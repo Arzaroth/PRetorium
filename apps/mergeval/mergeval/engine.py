@@ -73,7 +73,7 @@ def invoke(op, api=None, handlers=None, **data):
             action, args = json.loads(frame)
             if action == "error":
                 kind, reason = args
-                raise (Retry if kind == "retry" else Stop)(reason)
+                raise {"retry": Retry, "refused": Refused}.get(kind, Stop)(reason)
             if action == "done":
                 if child.wait():
                     raise Stop("Blood engine exited unsuccessfully")

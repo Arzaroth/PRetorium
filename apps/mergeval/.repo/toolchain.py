@@ -1,6 +1,6 @@
 import hashlib
+import subprocess
 import sys
-import tarfile
 import urllib.request
 from pathlib import Path
 
@@ -13,5 +13,4 @@ with urllib.request.urlopen(url, timeout=60) as response:
     archive.write_bytes(response.read())
 if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256:
     raise SystemExit("Unexpected Blood archive checksum")
-with tarfile.open(archive) as source:
-    source.extractall(dest, filter="data")
+subprocess.run(["tar", "-xzf", archive, "-C", dest, "--no-same-owner"], check=True)

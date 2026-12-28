@@ -15,4 +15,12 @@ if [[ ${1:-} == test ]]; then
     blood check
     blood lint
 fi
-blood build -o ../.engine
+if [[ ${1:-} == bundle ]]; then
+    blood build -o "${2:?missing output path}"
+else
+    blood build -o ../.engine
+fi
+if [[ ${1:-} == test ]]; then
+    cd ..
+    uv run --locked python -m pytest
+fi
