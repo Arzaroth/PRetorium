@@ -102,6 +102,23 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
    Actions run ID. The worker checks the same lane and policy fingerprint in SQLite.
    Re-inspect and enqueue separately. A verified dry run never turns into a merge.
 
+## Switching to Blood
+
+Keep the existing pilot running until a separately approved cutover. Drain all
+lanes and reconcile uncertain writes first. Stop the old service and back up the
+state directory and previous archive. Never run two writers. Use the existing
+deployment playbook with a reviewed bundle built for the host and a dry policy
+(`live: false`, `verified_run: 0`). Check the config under the service account and
+verify the native child can run in its private temporary directory.
+
+Historical jobs stay visible. A new fingerprint invalidates previous consent and
+dry-run proofs. Legacy `merging` rows allow read-only reconciliation under the
+original policy. Repeat the dry-run procedure above with fresh evidence before
+seeking live approval. If rolling back, first drain or reconcile with the engine
+that reserved the write. Keep the current database, including OCR history, and
+restore the previous archive with writes disabled. Never restore an old snapshot
+over unresolved work.
+
 ## Recovery
 
 Stop the service before backing up or restoring the full state directory. Keep a single

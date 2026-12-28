@@ -49,8 +49,28 @@ uncertain merges read-only. Terminal failures unblock subsequent jobs. Poll ever
 history on local disk. App tokens are [scoped to one repository and operation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
 Only read credentials are reused. The service never receives PR code.
 
+## Blood engine and host
+
+[DEC-20261228-330cc1](decisions/DEC-20261228-330cc1-blood.md) separates
+the coordinator from system I/O. The socket handler sends authenticated
+commands to a fresh native child. Workers hold the lane lock throughout a
+tick. Only ticks receive dispatch and merge operations. Each operation consumes
+a reservation created by that tick and the host checks the reserved inputs.
+The host hashes canonical JSON and enforces the deadline inside the SQLite lock.
+
+A pipe carries alternating JSON lines, capped at 64 MiB per frame. The host
+limits a child to ten minutes. An interrupted write keeps its durable reservation.
+The next tick reconciles a merge or rejects an interrupted dispatch. No secret
+is supplied as an argument or environment variable. The process boundary
+provides fault containment, with no privilege separation.
+
+The Blood policy digest includes an engine version. Old consent and verification
+cannot enable a new merge. Only read-only recovery accepts a matching legacy
+digest. See [cutover](../OPERATIONS.md#switching-to-blood).
+
 ## Sources
 
-- [Peer identity and workers](../mergeval/service.py), [state transitions](../mergeval/queue.py) and [policy](../mergeval/policy.py)
-- [App API](../mergeval/github.py), [gates](../mergeval/gates.py) and [workflow](../.github/workflows/mergeval.yml)
-- [Queue races](../tests/test_queue.py), [API checks](../tests/test_github.py) and [socket tests](../tests/test_service.py)
+- [Peer identity and workers](../mergeval/service.py), [persistence](../mergeval/queue.py) and [host protocol](../mergeval/engine.py)
+- [Commands](../engine/commands.blood), [state transitions](../engine/queue.blood) and [policy](../engine/policy.blood)
+- [App API](../mergeval/github.py), [CI](../engine/integration.blood), [reviews](../engine/review.blood) and [workflow](../.github/workflows/mergeval.yml)
+- [Engine failures](../tests/test_engine.py), [queue races](../tests/test_queue.py), [API checks](../tests/test_github.py) and [socket tests](../tests/test_service.py)
