@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export BLOOD_CPU=generic
 cd "$(dirname "$0")/../engine"
 if ! blood --version 2>/dev/null | grep -Eq '(^| )0\.0\.25( |$)'; then
     tools=$(mktemp -d)
