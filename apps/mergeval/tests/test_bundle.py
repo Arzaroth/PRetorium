@@ -1,5 +1,8 @@
 import hashlib
+import json
 import runpy
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -47,3 +50,24 @@ def test_bundle_does_not_read_another_build(tmp_path, monkeypatch):
     runpy.run_path("mise-tasks/bundle")
     with zipfile.ZipFile(target) as bundle:
         assert bundle.read("engine").startswith(b"\x7fELF")
+
+
+def test_portable_bundle(tmp_path, monkeypatch):
+    target = tmp_path / "mergeval.pyz"
+    monkeypatch.setenv("BLOOD_CPU", "x86-64-v3")
+    subprocess.run(["mise-tasks/bundle", target], check=True)
+    with zipfile.ZipFile(target) as bundle:
+        binary = Path(bundle.extract("engine", tmp_path))
+    binary.chmod(0o500)
+    emulator = shutil.which("qemu-x86_64")
+    cmd = [emulator, "-cpu", "qemu64", binary] if emulator else [binary]
+    head = "a" * 40
+    reply = subprocess.run(
+        cmd,
+        input=json.dumps({"op": "sha", "head": head}) + "\n",
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20,
+    )
+    assert json.loads(reply.stdout) == ["done", head]

@@ -9,7 +9,13 @@ For the minimal trusted workflow container, the build script verifies the
 compiler archive by SHA-256 before extraction with GNU tar. It uses Zig's Clang
 driver when Clang is absent. Bundle builds use private output paths so that a
 concurrent test build cannot replace the executable being archived.
-The runtime archive includes the compiled engine. SQLite, Python, the system
+The runtime archive includes the compiled engine. As recorded in
+[DEC-20261228-b9ebd7](decisions/DEC-20261228-b9ebd7-portable-engine.md), the
+build targets a generic CPU so the pilot can run on x86-64-v2. When
+`qemu-x86_64` is available, the [bundle test](../tests/test_bundle.py) runs a
+request under the qemu64 CPU model. Otherwise it runs on the build host.
+
+SQLite, Python, the system
 TLS stack and OpenSSL remain runtime dependencies.
 
 ## Sources

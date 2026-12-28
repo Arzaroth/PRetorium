@@ -42,8 +42,10 @@ mise run bundle /tmp/mergeval.pyz
 python3 -I /tmp/mergeval.pyz --help
 ```
 
-The bundle contains a native executable. Build for the target Linux ABI on a
-trusted machine. The service needs Python, OpenSSL and an executable private
+The build targets a generic x86-64 CPU so the native engine can run on the
+v2 pilot host. The compiler itself needs v3. Install `qemu-x86_64` on the
+build machine to test the packaged executable against the qemu64 CPU model.
+Build for the target Linux ABI on a trusted machine. The service needs Python, OpenSSL and an executable private
 temporary directory. It does not need the compiler.
 
 Tests use synthetic API responses, temporary keys, a real Unix socket and SQLite.
