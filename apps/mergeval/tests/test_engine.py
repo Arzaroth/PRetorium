@@ -180,3 +180,15 @@ def test_squash_recovery_requires_only_the_tested_base():
         queue.tick(api)
         assert result(queue, api, 2)["state"] == "merged"
         assert api.puts == [(1, HEAD)]
+
+
+def test_engine_preserves_github_refusal():
+    from mergeval.gates import snapshot
+
+    def reject(*args):
+        raise engine.Refused("403")
+
+    api = Fake()
+    api.read = reject
+    with pytest.raises(engine.Refused, match="403"):
+        snapshot(api, 1, HEAD)
