@@ -2,8 +2,8 @@ namespace engine
 
 priv fn pull(p: Policy, n: u64, merged: bool) -> std.json.Value needs { std.sys.Stdio } fails { Fault } {
     let query = if merged { "\nquery($$owner:String!, $$name:String!, $$number:Int!) {\n  repository(owner:$$owner,name:$$name){\n    pullRequest(number:$$number){mergeCommit{oid}}\n  }\n}\n" } else { "\nquery($$owner:String!, $$name:String!, $$number:Int!) {\n  repository(owner:$$owner,name:$$name){\n    pullRequest(number:$$number){\n      headRefOid baseRefName reviewDecision title body\n      reviewThreads(first:100){pageInfo{hasNextPage} nodes{id isResolved}}\n      latestReviews(first:100){pageInfo{hasNextPage} nodes{\n        author{login} state commit{oid} updatedAt\n      }}\n    }\n  }\n}\n" }
-    let name = p.repo.split("/")[1]
-    let body = "{\"query\":${std.json.encode(query)},\"variables\":{\"owner\":\"Arzaroth\",\"name\":${std.json.encode(name)},\"number\":$n}}"
+    let parts = p.repo.split("/")
+    let body = "{\"query\":${std.json.encode(query)},\"variables\":{\"owner\":${std.json.encode(parts[0])},\"name\":${std.json.encode(parts[1])},\"number\":$n}}"
     let reply = call("read", "[\"\",$body]")?
     require(reply.get_view("errors").is_none(), "Incomplete GraphQL review data")?
     get(get(get(reply, "data")?, "repository")?, "pullRequest")?

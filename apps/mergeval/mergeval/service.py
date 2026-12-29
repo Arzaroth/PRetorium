@@ -24,7 +24,8 @@ STATE = "/var/lib/mergeval"
 def policies(config):
     lanes = {}
     for parameters in config["lanes"]:
-        policy = Policy(**parameters)
+        require("allowed_owners" not in parameters, "Owners must be set globally")
+        policy = Policy(allowed_owners=config.get("allowed_owners"), **parameters)
         require(policy.lane not in lanes, "Duplicate lane")
         lanes[policy.lane] = policy
     require(lanes and config["app"], "Missing lanes or App ID")

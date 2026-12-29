@@ -2,8 +2,14 @@
 
 The Unix socket authenticates the peer UID. A lane allowlist limits which local
 accounts can inspect, enqueue or cancel. Policy fixes the owner, repository ID,
-target, installation, workflow blob, check producers and review gates. The owner
-allowlist is deliberately limited to Arzaroth. The optional loopback webhook listener only wakes workers. The control socket is never proxied. Treat operator accounts and repository administrators as trusted.
+target, installation, workflow blob, check producers and review gates.
+[Owner policy](decisions/DEC-20261229-cd3eb8-owner-policy.md) requires every lane
+to match the deployment's top-level `allowed_owners` list. A missing list, a
+malformed owner anywhere in the list, an unauthorized owner or a lane-level
+override blocks startup. A dot is valid in a repository name only. Review and merge
+recovery queries use the exact owner and repository in that lane. The optional
+loopback webhook listener only wakes workers. The control socket is never proxied.
+Treat operator accounts and repository administrators as trusted.
 
 The agent's digest binds the operator, mode, policy, PR, head and feedback snapshot.
 Re-evaluate it at enqueue and before dispatch and merge. GitHub reviews, threads,
@@ -76,6 +82,8 @@ Ready requests compete by least recent repository grant and then job ID. Each la
 With a pinned preview workflow, Blood rechecks both heads, consent snapshots, predecessor and workflow blob. A second isolated run can test the next head against the predecessor's synthetic merge. The preview has no merge capability. Leaving the predecessor's testing state invalidates its predictions. The real parent SHA is unknown until integration, so full validation on the new base remains mandatory. This trades spare runner time for earlier failure feedback, without increasing the rate of final merges on one branch.
 
 ## Sources
+
+- [Lane admission](../engine/commands.blood), [review queries](../engine/review.blood), [configuration tests](../tests/test_service.py) and [routing tests](../tests/test_github.py)
 
 - [Capacity](../mergeval/capacity.py), [pressure tests](../tests/test_capacity.py), [budgets](../mergeval/budget.py) and [throttling tests](../tests/test_budget.py)
 - [Signed events](../mergeval/events.py), [listener tests](../tests/test_events.py), [health and recovery](../mergeval/recovery.py) and [restore tests](../tests/test_recovery.py)

@@ -6,7 +6,11 @@ priv fn run_engine(request: std.json.Value) -> str needs { std.sys.Stdio } fails
     let p = decode<Policy>(std.json.encode(get(request, "policy")?))?
     policy(p)?
     match op {
-        "policy" => "null",
+        "policy" => {
+            let owners = decode<Vec<str>>(std.json.encode(get(request, "allowed_owners")?))?
+            require(owners.all { owner => safe_owner(owner) } && owners.contains(p.repo.split("/")[0]), "Owner outside rollout")?
+            "null"
+        },
         "preview" => preview(p, request)?,
         "snapshot" => std.json.encode(snapshot(p, number(request, "number")?, text(request, "head")?)?),
         "validated" => std.json.encode(validated(p, get(request, "row")?)?),

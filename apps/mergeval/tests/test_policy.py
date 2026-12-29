@@ -8,6 +8,7 @@ def policy(**kw):
         **(
             dict(
                 repo="Arzaroth/Example",
+                allowed_owners=["Arzaroth"],
                 branch="master",
                 repository_id=1,
                 installation=2,
@@ -32,6 +33,10 @@ def test_rollout():
     assert policy(branch="next").fingerprint != p.fingerprint
     for changes in (
         dict(repo="Somewhere/Else"),
+        dict(repo="../Example", allowed_owners=[".."]),
+        dict(repo="/Example", allowed_owners=[""]),
+        dict(repo="Arzaroth/demo/other"),
+        dict(repo="Arzaroth/.."),
         dict(ocr="hosted"),
         dict(live=True),
         dict(live="false"),

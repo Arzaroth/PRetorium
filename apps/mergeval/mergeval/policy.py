@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 
 from .engine import Retry as Retry
 from .engine import Stop as Stop
@@ -27,12 +27,13 @@ class Policy:
     approvals: int
     ocr: str
     coderabbit: bool
+    allowed_owners: InitVar[list[str]]
     live: bool = False
     method: str = "merge"
     verified_run: int = 0
 
-    def __post_init__(self):
-        invoke("policy", policy=vars(self))
+    def __post_init__(self, allowed_owners):
+        invoke("policy", policy=vars(self), allowed_owners=allowed_owners)
 
     @property
     def lane(self):
