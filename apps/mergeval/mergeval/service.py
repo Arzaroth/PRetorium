@@ -1,6 +1,7 @@
 import argparse
 import fcntl
 import json
+import logging
 import os
 import pwd
 import socket
@@ -10,6 +11,7 @@ import threading
 from pathlib import Path
 
 from .budget import Budget
+from .events import completion, listener
 from .github import GitHub
 from .policy import Policy, Retry, Stop, require, sha
 from .queue import Queue
@@ -25,6 +27,17 @@ def policies(config):
         require(policy.lane not in lanes, "Duplicate lane")
         lanes[policy.lane] = policy
     require(lanes and config["app"], "Missing lanes or App ID")
+    slots = config.get("slots", 4)
+    reserved = config.get("reserved", 1)
+    port = config.get("webhook_port", 0)
+    require(
+        type(slots) is int and type(reserved) is int and 1 <= reserved <= slots <= 64,
+        "Invalid runner limits",
+    )
+    require(
+        type(port) is int and (port == 0 or 1024 <= port <= 65535),
+        "Invalid webhook port",
+    )
     for lane, blob in config.get("previews", {}).items():
         require(lane in lanes and sha(blob) == blob, "Invalid preview pin")
     return lanes
@@ -47,6 +60,8 @@ class Handler(socketserver.StreamRequestHandler):
             data = json.loads(self.rfile.readline(4096))
             api = self.server.factory(data.pop("lane"))
             result = {"ok": self.server.queue.command(api, actor, **data)}
+            if self.server.wake and data["cmd"] in ("enqueue", "cancel"):
+                self.server.wake[api.policy.lane].set()
         except (Retry, Stop) as error:
             result = {"error": str(error)}
         except Exception as error:
@@ -60,7 +75,8 @@ class Handler(socketserver.StreamRequestHandler):
 class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, address, queue, factory):
+    def __init__(self, address, queue, factory, wake=None):
+        self.wake = wake
         self.queue = queue
         self.factory = factory
         Path(address).unlink(missing_ok=True)
@@ -68,10 +84,26 @@ class Server(socketserver.ThreadingUnixStreamServer):
         os.chmod(address, 0o660)
 
 
-def worker(queue, api, stop):
+def worker(queue, api, stop, wake=None):
+    signal = wake or threading.Event()
+    delay = 15
+    lane = api.policy.lane
     while not stop.is_set():
-        queue.tick(api)
-        stop.wait(15)
+        signal.clear()
+        try:
+            queue.tick(api)
+            if stop.is_set():
+                break
+            rows = queue.rows("lane=? AND active ORDER BY id LIMIT 1", lane)
+            if rows and rows[0]["state"] == "queued":
+                delay = 5 if not rows[0]["reason"] else min(90, delay * 2)
+            else:
+                delay = min(180, delay * 2) if rows else 60
+        except Exception as error:
+            logging.error("Worker failure %s %s", lane, type(error).__name__)
+            delay = 30
+        if signal.wait(delay):
+            delay = 5
 
 
 def serve(config, key, address=SOCKET, state=STATE):
@@ -92,17 +124,29 @@ def serve(config, key, address=SOCKET, state=STATE):
             config.get("previews"),
         )
         stop = threading.Event()
+        wake = {lane: threading.Event() for lane in lanes}
+
+        def notify(event):
+            completion(event, lanes, queue, wake)
+
         threads = [
-            threading.Thread(target=worker, args=(queue, factory(lane), stop))
+            threading.Thread(
+                target=worker, args=(queue, factory(lane), stop, wake[lane])
+            )
             for lane in lanes
         ]
-        with Server(address, queue, factory) as server:
+        with (
+            listener(config.get("webhook_port"), key, notify),
+            Server(address, queue, factory, wake) as server,
+        ):
             for thread in threads:
                 thread.start()
             try:
                 server.serve_forever()
             finally:
                 stop.set()
+                for signal in wake.values():
+                    signal.set()
                 for thread in threads:
                     thread.join()
                 queue.db.close()
