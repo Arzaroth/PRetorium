@@ -3,8 +3,7 @@
 The Unix socket authenticates the peer UID. A lane allowlist limits which local
 accounts can inspect, enqueue or cancel. Policy fixes the owner, repository ID,
 target, installation, workflow blob, check producers and review gates. The owner
-allowlist is deliberately limited to Arzaroth. No webhook or public HTTP endpoint
-is needed. Treat operator accounts and repository administrators as trusted.
+allowlist is deliberately limited to Arzaroth. The optional loopback webhook listener only wakes workers. The control socket is never proxied. Treat operator accounts and repository administrators as trusted.
 
 The agent's digest binds the operator, mode, policy, PR, head and feedback snapshot.
 Re-evaluate it at enqueue and before dispatch and merge. GitHub reviews, threads,
@@ -44,8 +43,7 @@ queues, rebase merges and automatic branch updates are unsupported.
 SQLite commits each reservation before a network write. A process file lock and
 per-lane workers serialize operations. Compare-and-set transitions protect against
 cancellation. Lost dispatch responses leave an untrusted orphan run. Reconcile
-uncertain merges read-only. Terminal failures unblock subsequent jobs. Poll every
-15 seconds, with a two-hour window before merge reservation. Retain the queue
+uncertain merges read-only. Terminal failures unblock subsequent jobs. Wait up to 24 hours for admission and allow two hours from dispatch reservation to final validation. The worker rechecks consent and evidence before dispatch and again before merge. Retain the queue
 history on local disk. App tokens are [scoped to one repository and operation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
 Only read credentials are reused. The service never receives PR code.
 
@@ -69,7 +67,20 @@ The Blood policy digest includes an engine version. Old consent and verification
 cannot enable a new merge. Only read-only recovery accepts a matching legacy
 digest. See [cutover](../OPERATIONS.md#switching-to-blood).
 
+## Coordination under load
+
+[DEC-20261229-cdbb66](decisions/DEC-20261229-cdbb66-queue-capacity.md) adds an installation-wide request budget and durable admission before either kind of dispatch. The host tracks REST and GraphQL windows separately, reserves the last five percent for active validation and reconciliation, and applies installation backoff on throttling. Local commands share the same budget. Worker timers reconcile lost events. A signed completion can shorten a wait but cannot supply a verdict.
+
+Ready requests compete by least recent repository grant and then job ID. Each lane still has a single authoritative candidate. SQLite records occupancy before network I/O. Cancellation cannot return a busy slot early. Interrupted dispatches without a run ID quarantine a slot for a day. Known detached runs are reaped after observed completion. The limit controls Mergeval dispatches only, not the capacity of GitHub or unrelated workflows.
+
+With a pinned preview workflow, Blood rechecks both heads, consent snapshots, predecessor and workflow blob. A second isolated run can test the next head against the predecessor's synthetic merge. The preview has no merge capability. Leaving the predecessor's testing state invalidates its predictions. The real parent SHA is unknown until integration, so full validation on the new base remains mandatory. This trades spare runner time for earlier failure feedback, without increasing the rate of final merges on one branch.
+
 ## Sources
+
+- [Capacity](../mergeval/capacity.py), [pressure tests](../tests/test_capacity.py), [budgets](../mergeval/budget.py) and [throttling tests](../tests/test_budget.py)
+- [Signed events](../mergeval/events.py), [listener tests](../tests/test_events.py), [health and recovery](../mergeval/recovery.py) and [restore tests](../tests/test_recovery.py)
+- [Preview policy](../engine/preview.blood), [host](../mergeval/preview.py), [disposable workflow](../.github/workflows/mergeval-preview.yml) and [invalidation tests](../tests/test_preview.py)
+
 
 - [Peer identity and workers](../mergeval/service.py), [persistence](../mergeval/queue.py) and [host protocol](../mergeval/engine.py)
 - [Commands](../engine/commands.blood), [state transitions](../engine/queue.blood) and [policy](../engine/policy.blood)
