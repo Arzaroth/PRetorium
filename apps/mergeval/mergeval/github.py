@@ -117,10 +117,10 @@ class GitHub:
             return self.request("POST", "/graphql", self.reader, body)
         return self.request("GET", self.root + path, self.reader)
 
-    def dispatch(self, inputs):
+    def dispatch(self, inputs, workflow="mergeval.yml"):
         return self.request(
             "POST",
-            self.root + "/actions/workflows/mergeval.yml/dispatches",
+            self.root + f"/actions/workflows/{workflow}/dispatches",
             self.token({"actions": "write"}),
             {"ref": self.policy.branch, "inputs": inputs},
         )["workflow_run_id"]

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .budget import Budget
 from .github import GitHub
-from .policy import Policy, Retry, Stop, require
+from .policy import Policy, Retry, Stop, require, sha
 from .queue import Queue
 
 SOCKET = "/run/mergeval/control"
@@ -25,6 +25,8 @@ def policies(config):
         require(policy.lane not in lanes, "Duplicate lane")
         lanes[policy.lane] = policy
     require(lanes and config["app"], "Missing lanes or App ID")
+    for lane, blob in config.get("previews", {}).items():
+        require(lane in lanes and sha(blob) == blob, "Invalid preview pin")
     return lanes
 
 
@@ -87,6 +89,7 @@ def serve(config, key, address=SOCKET, state=STATE):
             Path(state) / "queue.sqlite",
             config.get("slots", 4),
             config.get("reserved", 1),
+            config.get("previews"),
         )
         stop = threading.Event()
         threads = [

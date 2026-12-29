@@ -2,6 +2,7 @@ import time
 
 from .engine import Retry, Stop
 from .policy import require
+from .preview import finish
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS permits (
@@ -84,15 +85,18 @@ class Capacity:
                 (time.time() - 86400,),
             )
             rows = db.execute(
-                """SELECT job,preview,p.run FROM permits p JOIN queue q ON q.id=p.job
+                """SELECT job,p.preview,p.run FROM permits p JOIN queue q ON q.id=p.job
                 WHERE q.lane=? AND busy=1 AND p.run IS NOT NULL AND
-                (preview=1 OR NOT q.active OR q.state!='testing')""",
+                (p.preview=1 OR NOT q.active OR q.state!='testing')""",
                 (api.policy.lane,),
             ).fetchall()
         for job, preview, run in rows:
             try:
                 status = api.read(f"/actions/runs/{run}")
                 if status["id"] == run and status["status"] == "completed":
+                    if preview:
+                        with self.queue.lock, self.queue.db:
+                            finish(self.queue.db, job, status)
                     self.update(job, preview)
             except (Retry, Stop):
                 continue

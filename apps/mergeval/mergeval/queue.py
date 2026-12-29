@@ -5,6 +5,7 @@ from threading import Lock
 from .capacity import Capacity
 from .engine import Refused, Stop, invoke
 from .policy import require
+from .preview import preview
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS queue (
@@ -20,13 +21,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS consent ON queue(lane,number,head,feedback,liv
 
 
 class Queue:
-    def __init__(self, path, limit=4, reserve=1):
+    def __init__(self, path, limit=4, reserve=1, previews=None):
         self.lock = Lock()
         self.locks: dict[str, Lock] = {}
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.capacity = Capacity(self, limit, reserve)
+        self.previews = previews or {}
+        with self.db:
+            for field in ("preview TEXT", "preview_run INTEGER", "predecessor INTEGER"):
+                if field.split()[0] not in {
+                    r[1] for r in self.db.execute("PRAGMA table_info(queue)")
+                }:
+                    self.db.execute("ALTER TABLE queue ADD COLUMN " + field)
+            self.db.execute(
+                "UPDATE queue SET preview='unavailable' WHERE preview='dispatching'"
+            )
 
     def rows(self, where, *args):
         with self.lock:
@@ -58,6 +69,12 @@ class Queue:
                 self.capacity.claim(row)
             if changed and (not active or state == "queued"):
                 self.capacity.waiters.pop(row["id"], None)
+            if changed and state != "testing":
+                self.db.execute(
+                    """UPDATE queue SET preview='invalidated' WHERE
+                    preview IS NOT NULL AND (predecessor=? OR id=?)""",
+                    (row["id"], row["id"]),
+                )
             return changed
 
     def command(
@@ -148,6 +165,8 @@ class Queue:
             api.priority = False
             self.capacity.reap(api)
             self._tick(api)
+            if blob := self.previews.get(api.policy.lane):
+                preview(self, api, blob)
 
     def _tick(self, api):
         p = api.policy
