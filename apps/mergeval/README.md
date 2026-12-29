@@ -22,6 +22,7 @@ merge token. There are no enrolled repositories in this distribution. Initial de
 is limited to Arzaroth. The operator must install and verify a trusted workflow for
 each target before considering live use.
 
+- [Private dashboard](brain/dashboard.md) traces integration jobs and links to exact sOCRates revisions.
 - [Agent guide](OPERATIONS.md) covers inspection, consent, cancellation and recovery.
 - [Safety model](brain/architecture.md) covers the trust boundary and GitHub races.
 - [Roadmap](ROADMAP.md) tracks rollout and limitations.
