@@ -12,7 +12,7 @@
 
 **Why** Observe merges without giving HTTP clients access to the coordinator. Keep generated data independent from merge decisions.
 
-**Where** `.github/workflows/dashboard.yml`, `dashboard/**`, `brain/impact.json`
+**Where** `.impeccable/design.json`, `.github/workflows/dashboard.yml`, `dashboard/**`, `brain/impact.json`
 
 **Tests** `dashboard/**`
 
