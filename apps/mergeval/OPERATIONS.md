@@ -55,7 +55,7 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
 
 ## Enrollment
 
-1. Install the App only on approved repositories. Disable webhooks. Give it Actions write,
+1. Install the App only on approved repositories. Keep webhooks off unless the authenticated listener below is configured. Give it Actions write,
    Pull requests read, Checks read, Commit statuses read and Contents read for dry runs.
    Metadata read is implicit. Contents write is needed only for approved live operation.
    Do not assign bypass privileges. Store the PEM outside the repository. The daemon
@@ -102,6 +102,25 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
    Actions run ID. The worker checks the same lane and policy fingerprint in SQLite.
    Re-inspect and enqueue separately. A verified dry run never turns into a merge.
 
+## Capacity and notifications
+
+Use the following optional top-level settings alongside `app` and `lanes`. Defaults are four concurrent Mergeval runs, one slot reserved for authoritative CI, no previews and no network listener. Choose from one to 64 slots. Set `reserved` between one and the slot count. This limits dispatches. Physical runner guarantees require separately provisioned capacity.
+
+```json
+{
+  "slots": 4,
+  "reserved": 1,
+  "previews": {"Arzaroth/Mergeval@master": "0123456789abcdef0123456789abcdef01234567"},
+  "webhook_port": 8787
+}
+```
+
+Replace the example pin with the reviewed blob of [mergeval-preview.yml](.github/workflows/mergeval-preview.yml) on the target. Adapt its test step to the repository before pinning. Predictions use only spare capacity. Inspect `preview`, `preview_run` and `predecessor` in the job result. Failure is an early warning. A changed predecessor, other stale data or a missing prediction never substitutes for exact CI. Remove the pin to stop new predictions.
+
+For event delivery, provision a separate high-entropy secret of at least 32 bytes as systemd credential `webhook`. Proxy HTTPS POST requests for `/github` only to the loopback port, preserving the raw body and GitHub headers. Limit requests to 1 MiB, rate limit at the proxy and keep it separate from the control socket. Configure the GitHub App for JSON workflow_run deliveries with the same secret. [GitHub signature verification](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) covers the body. The last 4096 signed bodies are deduplicated in memory. Irrelevant or missed events need no replay. Reconciliation backs off up to three minutes. Set port zero to use timers alone.
+
+Budget is shared by installation, including token requests. Follow [GitHub throttling guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and inspect reset times before adding load. Waiters expire after 24 hours. Execution has a separate two-hour deadline. Reinspect expired jobs without resetting the OCR count. Never retry a write with an unknown outcome.
+
 ## Switching to Blood
 
 Keep the existing pilot running until a separately approved cutover. Drain all
@@ -129,3 +148,13 @@ to clear it without establishing what happened. Quarantine the lane and investig
 any mismatch as an incident. The first implementation has no remote override.
 Monitor service health, queue age and reasons. Restart only after correcting configuration
 or storage failures. The CLI reports GitHub errors without dumping tokens or response bodies.
+
+
+## Alerts and offline recovery drill
+
+Run `mvq health /var/lib/mergeval` as the service user every minute from the host monitor. Alert on nonzero exit, missing service or missing samples. The JSON reports occupancy and per-lane queue age, failure counts, rate limits and heartbeat age. Check the service journal for individual failures. Investigate stale workers after ten minutes, pending merges immediately, jobs waiting over an hour and unknown dispatches older than ten minutes. Verify detached runs directly in Actions. Keep their lane configured until they finish.
+
+1. Pause new submissions. Drain all lanes and reconcile outstanding writes against GitHub. If a write is uncertain, freeze the service and preserve the original disk for investigation. Never clear a reservation, hand-merge or start another writer.
+2. Stop the service and confirm no alternate worker exists. With the new binary, run `mvq backup /var/lib/mergeval /private/new-backup` under the service identity. Use a protected parent directory. The tool takes the writer lock and rejects active jobs and occupied slots. Retain the matching binary and policy separately.
+3. Run `mvq restore /private/new-backup /private/new-drill` into a fresh directory, isolated from production credentials. The command checks SQLite integrity, copies history and clears old heartbeats. Compare jobs, proofs and OCR counts. A backup can be stale. Reconcile all later activity against GitHub and the current ledger before considering any replacement. Keep live writes disabled if state cannot be proved current.
+4. For a real recovery, preserve the original state, restore ownership and permissions, start one writer in dry mode and check its heartbeat, queue and CI before restoring independently authorized live policy. Never restore an old snapshot to retry a merge.

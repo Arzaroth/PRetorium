@@ -7,6 +7,7 @@ priv fn run_engine(request: std.json.Value) -> str needs { std.sys.Stdio } fails
     policy(p)?
     match op {
         "policy" => "null",
+        "preview" => preview(p, request)?,
         "snapshot" => std.json.encode(snapshot(p, number(request, "number")?, text(request, "head")?)?),
         "validated" => std.json.encode(validated(p, get(request, "row")?)?),
         "merged_commit" => std.json.encode(merged_commit(p, number(request, "number")?)?),

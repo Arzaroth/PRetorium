@@ -45,7 +45,7 @@ def test_installation(monkeypatch, tmp_path):
     api.policy = policy(live=True, verified_run=42)
     assert api.read("/sample") == {"ok": 1}
     assert api.read("", {"query": "query"}) == {"ok": 2}
-    assert api.dispatch({}) == 42
+    assert api.prepare_dispatch()({}) == 42
     api.prepare_merge()
     assert api.merge(1, HEAD) == RESULT
     calls = [c.args[0] for c in opener.open.call_args_list]
