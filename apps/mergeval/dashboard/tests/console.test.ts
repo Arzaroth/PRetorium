@@ -88,7 +88,7 @@ describe('Queue feed', () => {
     await wrapper.get('input').setValue('failed')
     expect(wrapper.findAll('.entry')).toHaveLength(1)
     await router.push('/health')
-    expect(wrapper.text()).toContain('Recent failure')
+    expect(wrapper.text()).not.toContain('Last job failed')
   })
   it('distinguishes empty, missing and stale snapshots', async () => {
     expect(stale(200, 81)).toBe(false)
@@ -109,5 +109,50 @@ describe('Queue feed', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Refresh failed')
     expect(wrapper.get('article').text()).toContain('Testing')
+  })
+})
+
+describe('Operator edge cases', () => {
+  it('shows a stopped pre-dispatch job without pending revisions', async () => {
+    const cancelled = { ...job, state: 'cancelled', base: '', candidate: '', tree: '', run: 0 }
+    const { wrapper } = await load('/history', { ...data, lanes: [{ ...lane, jobs: [cancelled] }] })
+    expect(wrapper.get('figure').text()).toContain('Stopped')
+    expect(wrapper.get('figure').text()).not.toContain('Pending')
+  })
+  it('keeps the previous data for invalid dates', async () => {
+    const { wrapper, fetcher } = await load()
+    fetcher.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ...data,
+        lanes: [{ ...lane, jobs: [{ ...job, created: 8_640_000_000_001 }] }],
+      }),
+    })
+    await wrapper.get('[aria-label="Refresh snapshot"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Refresh failed')
+    expect(wrapper.get('article').text()).toContain('Testing')
+  })
+  it('can mount and change theme without storage access', async () => {
+    vi.stubGlobal(
+      'localStorage',
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new DOMException('Denied', 'SecurityError')
+          },
+        },
+      ),
+    )
+    const { wrapper } = await load()
+    const before = wrapper.classes('dark')
+    await wrapper.get('[aria-label$="theme"]').trigger('click')
+    expect(wrapper.classes('dark')).toBe(!before)
+  })
+  it('flags the last failed job even if queued long before failure', async () => {
+    const failed = { ...job, state: 'failed', created: clock() - 7200 }
+    const { wrapper } = await load('/health', { ...data, lanes: [{ ...lane, jobs: [failed] }] })
+    expect(wrapper.text()).toContain('Last job failed')
   })
 })
