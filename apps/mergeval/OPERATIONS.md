@@ -70,7 +70,10 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
    Audit the repository's other workflows and caches too. Do not authorize untrusted
    code on persistent runners.
 3. Build a JSON configuration like the following. All IDs, logins and the blob are
-   illustrative. Pin every required check by App ID and every commit status by creator.
+   illustrative. Set `allowed_owners` at the top level, including on upgrades.
+   Use exact GitHub owner names with matching case. Keep the pilot restricted to
+   the single owner shown here. Each lane needs its own explicit policy.
+   Pin every required check by App ID and every commit status by creator.
    Set the human approval floor to at least the repository requirement. Use
    `"ocr": "hosted"` only where enrolled, with both `OCR / review` and `OCR / baseline`
    in `statuses` mapped to the verified publisher. Set `coderabbit` to true where required.
@@ -79,6 +82,7 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
 ```json
 {
   "app": 123,
+  "allowed_owners": ["Arzaroth"],
   "lanes": [{
     "repo": "Arzaroth/Mergeval", "branch": "master",
     "repository_id": 456, "installation": 789,
