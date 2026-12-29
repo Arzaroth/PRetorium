@@ -121,6 +121,26 @@ For event delivery, provision a separate high-entropy secret of at least 32 byte
 
 Budget is shared by installation, including token requests. Follow [GitHub throttling guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and inspect reset times before adding load. Waiters expire after 24 hours. Execution has a separate two-hour deadline. Reinspect expired jobs without resetting the OCR count. Never retry a write with an unknown outcome.
 
+## Upgrading the pilot queue
+
+When upgrading from the first Blood worker, drain the queue, stop the service
+and take a protected offline copy of the complete state directory, policy and
+previous archive. The old database predates the backup command. On a private
+copy, compare all historical job fields before and after the migration, reopen
+the database and confirm no permits or active jobs appeared. Run
+`python3 -I .repo/verify_upgrade.py BEFORE.sqlite AFTER.sqlite` on the host
+using the reviewed tool before admitting the first dry job. It opens both
+files read-only. It expects a first migration with no prior permits. The
+[migration test](tests/test_recovery.py) covers this transition.
+
+Verify the archive digest before changing the service. Start one dry worker,
+confirm the authorized operator can inspect the queue and verify a reviewed
+head against fresh integration CI. Check the stored parents, tree, workflow
+run and absence of a merge. Restart and confirm that history, heartbeat and
+the verified job survive. Use that run for the approved live policy and
+require a separate inspection and enqueue for the live head. Check the
+installed digest and service health again after removing any temporary override.
+
 ## Switching to Blood
 
 Keep the existing pilot running until a separately approved cutover. Drain all
