@@ -61,6 +61,32 @@ def test_local_peer(tmp_path, capsys):
             q.db.close()
 
 
+def test_owner_scope():
+    lane = vars(policy())
+    cfg = {"lanes": [lane], "app": 1}
+    with pytest.raises(Stop):
+        service.policies(cfg)
+    for owners in ([], "Arzaroth", ["Other"], ["Arzaroth", ""], ["*"], [1]):
+        with pytest.raises(Stop):
+            service.policies(cfg | {"allowed_owners": owners})
+    with pytest.raises(Stop, match="globally"):
+        service.policies(
+            dict(
+                app=1,
+                allowed_owners=["Other"],
+                lanes=[lane | {"allowed_owners": ["Arzaroth"]}],
+            )
+        )
+    second = lane | {"repo": "Other/Example", "repository_id": 3, "installation": 4}
+    cfg = dict(app=1, allowed_owners=["Arzaroth"], lanes=[lane, second])
+    with pytest.raises(Stop, match="outside rollout"):
+        service.policies(cfg)
+    result = service.policies(cfg | {"allowed_owners": ["Arzaroth", "Other"]})
+    assert result[policy().lane].fingerprint == policy().fingerprint
+    assert result["Other/Example@master"].fingerprint != policy().fingerprint
+    assert "allowed_owners" not in lane
+
+
 def test_service(tmp_path, monkeypatch):
     cfg = tmp_path / "config"
     config = {"lanes": [vars(policy())], "app": 1, "allowed_owners": ["Arzaroth"]}

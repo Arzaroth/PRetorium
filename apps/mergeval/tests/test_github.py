@@ -14,6 +14,24 @@ from .fake import BASE, HEAD, MERGE, RESULT, TREE, Fake
 from .test_policy import policy
 
 
+def test_graphql_uses_lane_owner_for_review_and_recovery():
+    from mergeval.gates import merged_commit
+
+    api = Fake(policy(repo="Example-Org/Widget", allowed_owners=["Example-Org"]))
+    api.read = Mock(wraps=api.read)
+    snapshot(api, 1, HEAD)
+    api.review["mergeCommit"] = {"oid": RESULT}
+    assert merged_commit(api, 1) == RESULT
+    queries = [call.args[1] for call in api.read.call_args_list if call.args[0] == ""]
+    assert len(queries) == 2
+    for query in queries:
+        assert query["variables"] == {
+            "owner": "Example-Org",
+            "name": "Widget",
+            "number": 1,
+        }
+
+
 def test_installation(monkeypatch, tmp_path):
     key = tmp_path / "temporary"
     subprocess.run(["openssl", "genrsa", "-out", key, "2048"], check=True)

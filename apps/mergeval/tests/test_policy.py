@@ -33,6 +33,10 @@ def test_rollout():
     assert policy(branch="next").fingerprint != p.fingerprint
     for changes in (
         dict(repo="Somewhere/Else"),
+        dict(repo="../Example", allowed_owners=[".."]),
+        dict(repo="/Example", allowed_owners=[""]),
+        dict(repo="Arzaroth/demo/other"),
+        dict(repo="Arzaroth/.."),
         dict(ocr="hosted"),
         dict(live=True),
         dict(live="false"),
