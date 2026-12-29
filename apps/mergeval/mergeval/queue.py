@@ -143,6 +143,7 @@ class Queue:
         if not records:
             return
         row = records[0]
+        api.priority = row["state"] in ("testing", "merging")
         reserved = None
 
         def change(before, after, active, fields):

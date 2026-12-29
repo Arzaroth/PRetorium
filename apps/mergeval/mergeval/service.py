@@ -9,6 +9,7 @@ import struct
 import threading
 from pathlib import Path
 
+from .budget import Budget
 from .github import GitHub
 from .policy import Policy, Retry, Stop, require
 from .queue import Queue
@@ -74,8 +75,11 @@ def worker(queue, api, stop):
 def serve(config, key, address=SOCKET, state=STATE):
     lanes = policies(config)
 
+    budgets = {p.installation: Budget() for p in lanes.values()}
+
     def factory(lane):
-        return GitHub(lanes[lane], config["app"], key)
+        p = lanes[lane]
+        return GitHub(p, config["app"], key, budgets[p.installation])
 
     with (Path(state) / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
