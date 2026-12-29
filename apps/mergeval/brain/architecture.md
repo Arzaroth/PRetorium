@@ -4,8 +4,9 @@ The Unix socket authenticates the peer UID. A lane allowlist limits which local
 accounts can inspect, enqueue or cancel. Policy fixes the owner, repository ID,
 target, installation, workflow blob, check producers and review gates.
 [Owner policy](decisions/DEC-20261229-cd3eb8-owner-policy.md) requires every lane
-to match the deployment's top-level `allowed_owners` list. A missing list, an
-unauthorized owner or a lane-level override blocks startup. Review and merge
+to match the deployment's top-level `allowed_owners` list. A missing list, a
+malformed owner anywhere in the list, an unauthorized owner or a lane-level
+override blocks startup. A dot is valid in a repository name only. Review and merge
 recovery queries use the exact owner and repository in that lane. The optional
 loopback webhook listener only wakes workers. The control socket is never proxied.
 Treat operator accounts and repository administrators as trusted.

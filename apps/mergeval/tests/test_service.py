@@ -61,6 +61,22 @@ def test_local_peer(tmp_path, capsys):
             q.db.close()
 
 
+def test_owner_names_are_stricter_than_repository_names():
+    lane = vars(policy(repo="Arzaroth/demo.repo"))
+    cfg = dict(app=1, lanes=[lane], allowed_owners=["Arzaroth"])
+    assert "Arzaroth/demo.repo@master" in service.policies(cfg)
+    with pytest.raises(Stop, match="outside rollout"):
+        service.policies(cfg | {"allowed_owners": ["Arzaroth", "not.a.user"]})
+    with pytest.raises(Stop, match="Invalid repository"):
+        service.policies(
+            dict(
+                app=1,
+                lanes=[lane | {"repo": "not.a.user/demo.repo"}],
+                allowed_owners=["not.a.user"],
+            )
+        )
+
+
 def test_owner_scope():
     lane = vars(policy())
     cfg = {"lanes": [lane], "app": 1}
