@@ -156,3 +156,12 @@ describe('Operator edge cases', () => {
     expect(wrapper.text()).toContain('Last integration failed')
   })
 })
+
+it('does not mask a failed integration with a newer cancellation', async () => {
+  const jobs = [
+    { ...job, id: 6, state: 'cancelled' },
+    { ...job, id: 5, state: 'failed' },
+  ]
+  const { wrapper } = await load('/health', { ...data, lanes: [{ ...lane, jobs }] })
+  expect(wrapper.get('.beat').text()).toContain('Last integration failed')
+})
