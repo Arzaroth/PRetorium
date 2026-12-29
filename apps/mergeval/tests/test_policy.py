@@ -8,6 +8,7 @@ def policy(**kw):
         **(
             dict(
                 repo="Arzaroth/Example",
+                allowed_owners=["Arzaroth"],
                 branch="master",
                 repository_id=1,
                 installation=2,

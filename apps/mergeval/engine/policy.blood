@@ -28,7 +28,7 @@ priv fn safe_name(value: str, branch: bool) -> bool {
 
 priv fn policy(p: Policy) fails { Fault } {
     let parts = p.repo.split("/")
-    require(parts.len() == 2 && parts[0] == "Arzaroth" && safe_name(parts[1], false), "Owner or repository outside rollout")?
+    require(parts.len() == 2 && safe_name(parts[0], false) && safe_name(parts[1], false), "Invalid repository")?
     require(safe_name(p.branch, true), "Invalid target")?
     let _ = sha(p.workflow_blob)?
     require(!p.operators.is_empty() && p.operators.all { s => !s.is_empty() }, "Missing operators")?

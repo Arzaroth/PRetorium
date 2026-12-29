@@ -63,7 +63,7 @@ def test_local_peer(tmp_path, capsys):
 
 def test_service(tmp_path, monkeypatch):
     cfg = tmp_path / "config"
-    config = {"lanes": [vars(policy())], "app": 1}
+    config = {"lanes": [vars(policy())], "app": 1, "allowed_owners": ["Arzaroth"]}
     cfg.write_text(json.dumps(config))
     service.main(["check", str(cfg)])
     with pytest.raises(Stop):

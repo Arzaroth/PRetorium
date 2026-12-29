@@ -14,7 +14,12 @@ PIN = "9" * 40
 
 def setup(limit=2):
     api = Fake()
-    cfg = {"app": 1, "lanes": [vars(api.policy)], "previews": {api.policy.lane: PIN}}
+    cfg = {
+        "app": 1,
+        "allowed_owners": ["Arzaroth"],
+        "lanes": [vars(api.policy)],
+        "previews": {api.policy.lane: PIN},
+    }
     policies(cfg)
     q = Queue(":memory:", limit=limit, previews=cfg["previews"])
     api.paths["/contents/.github/workflows/mergeval-preview.yml?ref=" + BASE] = {

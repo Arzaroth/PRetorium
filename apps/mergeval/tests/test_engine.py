@@ -16,7 +16,11 @@ from .test_queue import enqueue, result, verified
 
 def test_native_bundle(tmp_path, monkeypatch):
     cfg = tmp_path / "policy"
-    cfg.write_text(json.dumps({"app": 1, "lanes": [vars(policy())]}))
+    cfg.write_text(
+        json.dumps(
+            {"app": 1, "allowed_owners": ["Arzaroth"], "lanes": [vars(policy())]}
+        )
+    )
     target = tmp_path / "mergeval.pyz"
     subprocess.run(["mise-tasks/bundle", target], check=True)
     subprocess.run([sys.executable, "-I", target, "check", cfg], check=True)
