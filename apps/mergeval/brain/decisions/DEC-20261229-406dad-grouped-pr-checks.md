@@ -12,9 +12,9 @@
 
 **Why** GitHub sends workflow notifications per run. Grouping keeps the required check names and read-only permissions. The shared job uses Ubuntu 24.04 with a 25-minute limit. Dashboard shares its result and retries.
 
-**Where** `.repo/baseline.json`, `.github/workflows/evidence.yml`, `.github/workflows/baseline.yml`, `.github/workflows/test.yml`, `.github/workflows/dashboard.yml`, `.github/actions/pr-test/**`
+**Where** `brain/impact.json`, `.repo/baseline.json`, `.github/workflows/evidence.yml`, `.github/workflows/baseline.yml`, `.github/workflows/test.yml`, `.github/workflows/dashboard.yml`, `.github/actions/pr-test/**`
 
-**Tests** `.repo/test`, `dashboard/check`, `.repo/scan`
+**Tests** `tests/test_pr_checks.py`, `.repo/test`, `dashboard/check`, `.repo/scan`
 
 **Evidence** [GitHub workflow notifications](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs) and the [shared template](https://github.com/Arzaroth/skills/pull/22).
 

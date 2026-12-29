@@ -18,7 +18,21 @@ request under the qemu64 CPU model. Otherwise it runs on the build host.
 SQLite, Python, the system
 TLS stack and OpenSSL remain runtime dependencies.
 
+## PR checks
+
+The [grouped baseline](decisions/DEC-20261229-406dad-grouped-pr-checks.md)
+runs `compare`, `baseline` and `test` in parallel on PR open, update, reopen
+and transition to ready. Each run has one completion notification for
+subscribed users. The test job runs both Python suites and the
+[affected dashboard checks](dashboard.md#dashboard-checks) on Ubuntu 24.04
+within 25 minutes. The evidence workflow succeeds only when all jobs pass.
+
+Keep `group_pr_checks` enabled when syncing the shared baseline. Manual
+and weekly audits, master push checks and the pinned integration and preview
+workflows have separate triggers.
+
 ## Sources
 
+- [PR workflow](../.github/workflows/evidence.yml), [test action](../.github/actions/pr-test/action.yml) and [workflow tests](../tests/test_pr_checks.py)
 - [Compiler pin](../.mise.toml), [build](../.repo/build-engine), [compiler download](../.repo/toolchain.py) and [linker adapter](../.repo/cc)
 - [Bundle](../mise-tasks/bundle), [tests](../.repo/test) and [native archive coverage](../tests/test_engine.py)
