@@ -83,7 +83,11 @@ def serve(config, key, address=SOCKET, state=STATE):
 
     with (Path(state) / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        queue = Queue(Path(state) / "queue.sqlite")
+        queue = Queue(
+            Path(state) / "queue.sqlite",
+            config.get("slots", 4),
+            config.get("reserved", 1),
+        )
         stop = threading.Event()
         threads = [
             threading.Thread(target=worker, args=(queue, factory(lane), stop))

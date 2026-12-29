@@ -181,7 +181,7 @@ def test_expiry_during_recheck(monkeypatch):
     api = Fake()
     q = Queue(":memory:")
     verified(q, api)
-    now = result(q, api, 2)["created"]
+    now = result(q, api, 2)["started"]
     original = api.read
 
     def delayed(path, body=None):

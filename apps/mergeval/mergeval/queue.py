@@ -2,7 +2,8 @@ import sqlite3
 import time
 from threading import Lock
 
-from .engine import Stop, invoke
+from .capacity import Capacity
+from .engine import Refused, Stop, invoke
 from .policy import require
 
 SCHEMA = """
@@ -19,12 +20,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS consent ON queue(lane,number,head,feedback,liv
 
 
 class Queue:
-    def __init__(self, path):
+    def __init__(self, path, limit=4, reserve=1):
         self.lock = Lock()
         self.locks: dict[str, Lock] = {}
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.capacity = Capacity(self, limit, reserve)
 
     def rows(self, where, *args):
         with self.lock:
@@ -35,6 +37,8 @@ class Queue:
 
     def change(self, row, state, active=True, **values):
         fields = {"state": state, "active": active, "reason": ""} | values
+        if state == "dispatching":
+            fields["started"] = int(time.time())
         clause = ",".join(f"{key}=?" for key in fields)
         with self.lock, self.db:
             if (
@@ -42,13 +46,19 @@ class Queue:
                 and row["state"] != "merging"
             ):
                 self.check_deadline(row)
-            return (
+            changed = (
                 self.db.execute(
                     f"UPDATE queue SET {clause} WHERE id=? AND active AND state=?",
                     (*fields.values(), row["id"], row["state"]),
                 ).rowcount
                 == 1
             )
+
+            if changed and state == "dispatching":
+                self.capacity.claim(row)
+            if changed and (not active or state == "queued"):
+                self.capacity.waiters.pop(row["id"], None)
+            return changed
 
     def command(
         self,
@@ -135,6 +145,8 @@ class Queue:
         with self.lock:
             guard = self.locks.setdefault(api.policy.lane, Lock())
         with guard:
+            api.priority = False
+            self.capacity.reap(api)
             self._tick(api)
 
     def _tick(self, api):
@@ -144,7 +156,21 @@ class Queue:
             return
         row = records[0]
         api.priority = row["state"] in ("testing", "merging")
+        if row["state"] == "queued" and 0 <= time.time() - row["created"] < 86400:
+            with self.lock:
+                if not self.capacity.eligible(row["id"], p.repo):
+                    return
         reserved = None
+
+        def read(path, body=None):
+            data = api.read(path, body)
+            if (
+                path == f"/actions/runs/{row['run']}"
+                and data.get("id") == row["run"]
+                and data.get("status") == "completed"
+            ):
+                self.capacity.update(row["id"], False)
+            return data
 
         def change(before, after, active, fields):
             nonlocal reserved
@@ -180,7 +206,14 @@ class Queue:
                 "Dispatch without matching reservation",
             )
             reserved = None
-            return api.dispatch(inputs)
+            try:
+                run = api.dispatch(inputs)
+            except Refused:
+                self.capacity.update(row["id"], False)
+                raise
+            if type(run) is int and run > 0:
+                self.capacity.update(row["id"], False, run)
+            return run
 
         def merge(number, head):
             nonlocal reserved
@@ -199,6 +232,7 @@ class Queue:
                 "tick",
                 api,
                 {
+                    "read": read,
                     "change": change,
                     "verified": verified,
                     "deadline": lambda: self.check_deadline(row),
@@ -220,7 +254,14 @@ class Queue:
 
     @staticmethod
     def check_deadline(row):
-        require(
-            0 <= time.time() - row["created"] < 7200,
-            "Two-hour review window expired, inspect again",
-        )
+        started = row.get("started")
+        if started is None:
+            require(
+                0 <= time.time() - row["created"] < 86400,
+                "Queue wait expired, inspect again",
+            )
+        else:
+            require(
+                row["created"] <= started <= time.time() < started + 7200,
+                "Execution window expired, inspect again",
+            )
