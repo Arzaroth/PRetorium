@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+config=${1:?absolute path to coordinator configuration}
+database=${2:?absolute path to queue.sqlite}
+directory=${3:?absolute path to dedicated snapshot directory}
+[[ $config = /* && $database = /* && $directory = /* ]]
+umask 027
+file=$(mktemp "$directory/.snapshot.XXXXXXXX")
+trap 'rm -f -- "$file"' EXIT
+sqlite3 -batch -bail -init /dev/null -readonly "$database" < export/queue.sql |
+    ./.snapshot "$config" > "$file"
+test -s "$file"
+chmod 0640 "$file"
+mv -fT -- "$file" "$directory/status.json"
