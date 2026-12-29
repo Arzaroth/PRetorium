@@ -1,10 +1,21 @@
-<img src="icon.png" alt="Winged Grail" width="160">
+<img src="icon.png" alt="Two winged helmets framing a grail" width="96">
 
 # Mergeval
 
-Mergeval is a self-hosted GitHub App that queues explicitly reviewed pull requests.
-Each repository and target branch has its own FIFO. One integration runs at a time
-in each lane. A failed candidate leaves a reason and the next PR can proceed.
+**Keeper of the Winged Grail.** Look between the two knights to see the cup.
+One guards the reviewed PR head, the other the target branch. If either tip
+moves, the old test result expires.
+
+[Mergeval](https://github.com/apps/mergeval) is a self-hosted GitHub App that
+queues explicitly authorized pull requests. Each repository and target branch
+has its own queue. When a PR reaches the front, `mergeval[bot]` tests it against
+the latest target and rechecks reviews and CI before merging. A failed candidate
+leaves a reason and the next PR can proceed.
+
+On this repository's PRs, open the **Test** run summary to see the head, target
+and test merge side by side. Passing PR checks does not enqueue a PR.
+An authorized operator must [request a merge](OPERATIONS.md#request-a-merge)
+for the reviewed head.
 
 **Dry run is the default.** It runs real CI and records the result without requesting a
 merge token. There are no enrolled repositories in this distribution. Initial deployment
@@ -26,8 +37,8 @@ The signing key and tokens stay on the host side of that protocol. Both programs
 are trusted. Blood is pre-alpha and this project uses the system TLS and OpenSSL
 implementations.
 
-The deployed Python pilot predates the Blood rewrite. A new [dry-run pilot](OPERATIONS.md#switching-to-blood)
-is required before enabling live writes with the new engine.
+The [Blood pilot](OPERATIONS.md#switching-to-blood) is live for
+`Arzaroth/Mergeval@master`. Each additional target needs its own verified dry run.
 
 ## Local verification
 
