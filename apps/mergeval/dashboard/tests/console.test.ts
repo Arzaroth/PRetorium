@@ -88,7 +88,7 @@ describe('Queue feed', () => {
     await wrapper.get('input').setValue('failed')
     expect(wrapper.findAll('.entry')).toHaveLength(1)
     await router.push('/health')
-    expect(wrapper.text()).not.toContain('Last job failed')
+    expect(wrapper.text()).not.toContain('Last integration failed')
   })
   it('distinguishes empty, missing and stale snapshots', async () => {
     expect(stale(200, 81)).toBe(false)
@@ -153,6 +153,6 @@ describe('Operator edge cases', () => {
   it('flags the last failed job even if queued long before failure', async () => {
     const failed = { ...job, state: 'failed', created: clock() - 7200 }
     const { wrapper } = await load('/health', { ...data, lanes: [{ ...lane, jobs: [failed] }] })
-    expect(wrapper.text()).toContain('Last job failed')
+    expect(wrapper.text()).toContain('Last integration failed')
   })
 })

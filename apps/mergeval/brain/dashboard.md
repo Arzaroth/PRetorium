@@ -57,7 +57,7 @@ The browser reads one atomic snapshot every five seconds with active work
 and every thirty seconds when idle or hidden. An invalid refresh keeps the
 last view with a warning. A snapshot expires after 120 seconds. Lane health
 separately flags worker heartbeats at ten minutes, API backoff, held writes,
-old pending work and a failed last completed job. Keep running
+old pending work and a failure on the latest completed integration in the snapshot, ignoring cancellations. Keep running
 the [host monitor](../OPERATIONS.md) for all historical jobs and uncertain
 dispatches. If publication stops, check the timer and source files. Disable
 the timer and Caddy to remove the console without touching the service.
