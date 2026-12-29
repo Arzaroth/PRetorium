@@ -33,7 +33,12 @@ def request(method, path, token, body=None, *, budget=None, priority=False):
     )
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
-            data = json.load(response)
+            try:
+                data = json.load(response)
+            except (OSError, ValueError, HTTPException):
+                if budget:
+                    budget.observe(resource, response.headers, 0)
+                raise
             if budget:
                 throttled = (
                     resource == "graphql"

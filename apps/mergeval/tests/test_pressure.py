@@ -91,3 +91,17 @@ def test_preview_expired_at_reservation(monkeypatch):
         api.read = delay
         q.tick(api)
         assert result(q, api, 2)["preview"] is None
+
+
+def test_truncated_response_retains_reset(monkeypatch):
+    budget = Budget()
+    monkeypatch.setattr("time.time", lambda: 10)
+    opener = Mock()
+    monkeypatch.setattr(urllib.request, "build_opener", lambda redirect: opener)
+    response = io.BytesIO(b'{"data":')
+    response.headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "500"}
+    opener.open.return_value = response
+    with pytest.raises(Retry):
+        github.request("GET", "/repo", "token", budget=budget)
+    with pytest.raises(Retry):
+        budget.admit("core", True, False)
