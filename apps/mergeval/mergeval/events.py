@@ -1,9 +1,10 @@
 import hashlib
 import hmac
 import json
+import socket
 import threading
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from .policy import require
@@ -12,6 +13,18 @@ from .policy import require
 class Receiver(BaseHTTPRequestHandler):
     server: "Hooks"
     timeout = 5
+
+    def handle(self):
+        def expire():
+            with suppress(OSError):
+                self.connection.shutdown(socket.SHUT_RDWR)
+
+        deadline = threading.Timer(self.timeout, expire)
+        deadline.start()
+        try:
+            super().handle()
+        finally:
+            deadline.cancel()
 
     def log_message(self, format, *args):
         pass

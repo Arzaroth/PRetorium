@@ -1,3 +1,4 @@
+import logging
 import time
 
 from .engine import Retry, Stop
@@ -93,7 +94,14 @@ class Capacity:
         for job, preview, run in rows:
             try:
                 status = api.read(f"/actions/runs/{run}")
-                if status["id"] == run and status["status"] == "completed":
+                if (
+                    not isinstance(status, dict)
+                    or status.get("id") != run
+                    or not isinstance(status.get("status"), str)
+                ):
+                    logging.warning("Invalid detached run response job=%s", job)
+                    continue
+                if status["status"] == "completed":
                     if preview:
                         with self.queue.lock, self.queue.db:
                             finish(self.queue.db, job, status)

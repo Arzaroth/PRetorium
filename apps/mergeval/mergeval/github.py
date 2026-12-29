@@ -33,13 +33,29 @@ def request(method, path, token, body=None, *, budget=None, priority=False):
     )
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
+            data = json.load(response)
             if budget:
-                budget.observe(resource, response.headers, 200)
+                throttled = (
+                    resource == "graphql"
+                    and isinstance(data, dict)
+                    and any(
+                        isinstance(e, dict)
+                        and (
+                            e.get("type") == "RATE_LIMITED"
+                            or "rate limit" in str(e.get("message", "")).lower()
+                        )
+                        for e in data.get("errors") or []
+                    )
+                )
+                if budget.observe(
+                    resource, response.headers, 429 if throttled else 200
+                ):
+                    raise Retry("GitHub GraphQL rate limit")
             require(
                 'rel="next"' not in response.headers.get("Link", ""),
                 "Incomplete GitHub page, inspect manually",
             )
-            return json.load(response)
+            return data
     except urllib.error.HTTPError as error:
         reason = f"{method} {path.split('?')[0]} returned HTTP {error.code}"
         if budget:
@@ -117,13 +133,18 @@ class GitHub:
             return self.request("POST", "/graphql", self.reader, body)
         return self.request("GET", self.root + path, self.reader)
 
-    def dispatch(self, inputs, workflow="mergeval.yml"):
-        return self.request(
-            "POST",
-            self.root + f"/actions/workflows/{workflow}/dispatches",
-            self.token({"actions": "write"}),
-            {"ref": self.policy.branch, "inputs": inputs},
-        )["workflow_run_id"]
+    def prepare_dispatch(self):
+        token = self.token({"actions": "write"})
+
+        def dispatch(inputs, workflow="mergeval.yml"):
+            return self.request(
+                "POST",
+                self.root + f"/actions/workflows/{workflow}/dispatches",
+                token,
+                {"ref": self.policy.branch, "inputs": inputs},
+            )["workflow_run_id"]
+
+        return dispatch
 
     def prepare_merge(self):
         require(self.policy.live, "Dry run cannot acquire merge permission")

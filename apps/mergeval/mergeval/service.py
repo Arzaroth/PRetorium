@@ -98,7 +98,7 @@ def worker(queue, api, stop, wake=None):
             beat(queue, lane, api.budget.blocked if getattr(api, "budget", None) else 0)
             rows = queue.rows("lane=? AND active ORDER BY id LIMIT 1", lane)
             if rows and rows[0]["state"] == "queued":
-                delay = 5 if not rows[0]["reason"] else min(90, delay * 2)
+                delay = 5 if not rows[0]["reason"] else min(45, delay * 2)
             else:
                 delay = min(180, delay * 2) if rows else 60
         except Exception as error:

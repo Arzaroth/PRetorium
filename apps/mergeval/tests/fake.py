@@ -95,6 +95,9 @@ class Fake:
         jobs = "/jobs?per_page=100"
         self.paths[current + jobs] = deepcopy(self.paths[previous + jobs])
 
+    def prepare_dispatch(self):
+        return self.dispatch
+
     def dispatch(self, inputs):
         self.sent.append(inputs)
         return self.run["id"]

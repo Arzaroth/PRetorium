@@ -37,7 +37,11 @@ def health(state):
     now = int(time.time())
     with closing(reader(state)) as db:
         lanes = {}
-        for lane, updated, blocked in db.execute("SELECT * FROM heartbeat"):
+        for lane, updated, blocked in db.execute("""WITH watched AS (
+                SELECT lane FROM heartbeat UNION SELECT lane FROM queue WHERE active
+                UNION SELECT q.lane FROM permits p JOIN queue q ON p.job=q.id WHERE p.busy)
+                SELECT lane,coalesce(updated,0),coalesce(blocked,0)
+                FROM watched LEFT JOIN heartbeat USING(lane)"""):
             waiting, age, held = db.execute(
                 """SELECT count(*),coalesce(?-min(created),0),
                 count(*) FILTER(WHERE state='merging') FROM queue WHERE lane=? AND active""",

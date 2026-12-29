@@ -26,7 +26,10 @@ def preview(queue, api, blob):
             ),
             "Invalid prediction",
         )
+        submit = api.prepare_dispatch()
         with queue.lock, queue.db:
+            queue.check_deadline(first)
+            queue.check_deadline(second)
             if not queue.db.execute(
                 """UPDATE queue SET preview='dispatching', predecessor=?
                 WHERE id=? AND active AND state='queued' AND preview IS NULL
@@ -38,7 +41,7 @@ def preview(queue, api, blob):
     except (Stop, Retry):
         return
     try:
-        run = api.dispatch(inputs, "mergeval-preview.yml")
+        run = submit(inputs, "mergeval-preview.yml")
         require(type(run) is int and run > 0, "Invalid preview run")
     except (Stop, Retry) as error:
         if isinstance(error, Refused):

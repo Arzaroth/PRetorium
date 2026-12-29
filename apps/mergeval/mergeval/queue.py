@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 import time
+from collections.abc import Callable
 from threading import Lock
 
 from .capacity import Capacity
@@ -189,6 +190,7 @@ class Queue:
                 if not self.capacity.eligible(row["id"], p.repo):
                     return
         reserved = None
+        submit: Callable | None = None
 
         def read(path, body=None):
             data = api.read(path, body)
@@ -201,13 +203,15 @@ class Queue:
             return data
 
         def change(before, after, active, fields):
-            nonlocal reserved
+            nonlocal reserved, submit
             require(
                 before == row["state"]
                 and fields.keys()
                 <= {"base", "candidate", "tree", "feedback", "reason", "run", "result"},
                 "Invalid transition",
             )
+            if after == "dispatching":
+                submit = api.prepare_dispatch()
             if not self.change(row, after, active, **fields):
                 return False
             if (before, after) in (("queued", "dispatching"), ("testing", "merging")):
@@ -235,7 +239,8 @@ class Queue:
             )
             reserved = None
             try:
-                run = api.dispatch(inputs)
+                assert submit is not None
+                run = submit(inputs)
             except Refused:
                 self.capacity.update(row["id"], False)
                 raise
