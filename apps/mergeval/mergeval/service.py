@@ -15,6 +15,7 @@ from .events import completion, listener
 from .github import GitHub
 from .policy import Policy, Retry, Stop, require, sha
 from .queue import Queue
+from .recovery import beat, copy_drained, health
 
 SOCKET = "/run/mergeval/control"
 STATE = "/var/lib/mergeval"
@@ -94,6 +95,7 @@ def worker(queue, api, stop, wake=None):
             queue.tick(api)
             if stop.is_set():
                 break
+            beat(queue, lane, api.budget.blocked if getattr(api, "budget", None) else 0)
             rows = queue.rows("lane=? AND active ORDER BY id LIMIT 1", lane)
             if rows and rows[0]["state"] == "queued":
                 delay = 5 if not rows[0]["reason"] else min(90, delay * 2)
@@ -124,6 +126,11 @@ def serve(config, key, address=SOCKET, state=STATE):
             config.get("previews"),
         )
         stop = threading.Event()
+        with queue.db:
+            queue.db.execute("DELETE FROM heartbeat")
+            queue.db.executemany(
+                "INSERT INTO heartbeat VALUES(?,0,0)", [(lane,) for lane in lanes]
+            )
         wake = {lane: threading.Event() for lane in lanes}
 
         def notify(event):
@@ -176,7 +183,18 @@ def main(argv=None):
             )
         if name in ("cancel", "result"):
             sub.add_argument("job", type=int)
+    for name in ("backup", "restore", "health"):
+        action = actions.add_parser(name)
+        action.add_argument("state", type=Path)
+        if name != "health":
+            action.add_argument("destination", type=Path)
     args = vars(parser.parse_args(argv))
+    if args["cmd"] == "health":
+        health(args["state"])
+        return
+    if "destination" in args:
+        copy_drained(args["state"], args["destination"])
+        return
     address = args.pop("socket")
     if "config" in args:
         config = json.loads(args["config"].read_text())

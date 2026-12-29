@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 import time
 from threading import Lock
@@ -6,6 +7,7 @@ from .capacity import Capacity
 from .engine import Refused, Stop, invoke
 from .policy import require
 from .preview import preview
+from .recovery import HEARTBEATS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS queue (
@@ -28,6 +30,7 @@ class Queue:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.capacity = Capacity(self, limit, reserve)
+        self.db.execute(HEARTBEATS)
         self.previews = previews or {}
         with self.db:
             for field in ("preview TEXT", "preview_run INTEGER", "predecessor INTEGER"):
@@ -74,6 +77,12 @@ class Queue:
                     """UPDATE queue SET preview='invalidated' WHERE
                     preview IS NOT NULL AND (predecessor=? OR id=?)""",
                     (row["id"], row["id"]),
+                )
+            if changed and (
+                state == "failed" or (state == "merging" and fields["reason"])
+            ):
+                logging.error(
+                    "Mergeval %s lane=%s job=%s", state, row["lane"], row["id"]
                 )
             return changed
 
