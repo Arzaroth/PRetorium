@@ -1,8 +1,11 @@
 import fcntl
 import json
+import runpy
+import shutil
 import sqlite3
 import time
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -110,6 +113,11 @@ def test_upgrade_drained_blood_queue(tmp_path):
         )
         history = [dict(row) for row in db.execute("SELECT * FROM queue ORDER BY id")]
 
+    before = tmp_path / "before.sqlite"
+    shutil.copyfile(path, before)
+    verify = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / ".repo/verify_upgrade.py")
+    )["verify"]
     for _ in range(2):
         queue = Queue(path)
         with closing(queue.db):
@@ -127,3 +135,10 @@ def test_upgrade_drained_blood_queue(tmp_path):
             assert not api.puts and not api.sent
             with pytest.raises(Stop, match="decrease"):
                 enqueue(queue, api, attempts=1, evidence="subsequent-review")
+
+        assert verify(before, path) == 2
+
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE queue SET attempts=1 WHERE id=2")
+    with pytest.raises(SystemExit, match="history changed"):
+        verify(before, path)

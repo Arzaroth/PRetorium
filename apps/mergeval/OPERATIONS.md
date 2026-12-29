@@ -127,7 +127,10 @@ When upgrading from the first Blood worker, drain the queue, stop the service
 and take a protected offline copy of the complete state directory, policy and
 previous archive. The old database predates the backup command. On a private
 copy, compare all historical job fields before and after the migration, reopen
-the database and confirm no permits or active jobs appeared. The
+the database and confirm no permits or active jobs appeared. Run
+`python3 -I .repo/verify_upgrade.py BEFORE.sqlite AFTER.sqlite` on the host
+using the reviewed tool before admitting the first dry job. It opens both
+files read-only. It expects a first migration with no prior permits. The
 [migration test](tests/test_recovery.py) covers this transition.
 
 Verify the archive digest before changing the service. Start one dry worker,
