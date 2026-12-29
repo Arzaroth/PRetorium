@@ -16,14 +16,23 @@ import logo from '../../icon.png'
 const { data, error, loading, now, refresh } = useSnapshot()
 const route = useRoute()
 const tabs = { Queue: Layers, History, Health: Activity }
-const dark = ref(
-  localStorage.getItem('theme')
-    ? localStorage.theme === 'dark'
-    : matchMedia('(prefers-color-scheme: dark)').matches,
-)
+function initialTheme() {
+  const preferred = matchMedia('(prefers-color-scheme: dark)').matches
+  try {
+    const saved = localStorage.getItem('theme')
+    return saved ? saved === 'dark' : preferred
+  } catch {
+    return preferred
+  }
+}
+const dark = ref(initialTheme())
 function toggle() {
   dark.value = !dark.value
-  localStorage.setItem('theme', dark.value ? 'dark' : 'light')
+  try {
+    localStorage.setItem('theme', dark.value ? 'dark' : 'light')
+  } catch {
+    return
+  }
 }
 const warn = computed(() =>
   error.value

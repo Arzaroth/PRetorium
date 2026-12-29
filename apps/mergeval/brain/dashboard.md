@@ -43,9 +43,9 @@ changing access, lane ownership or config. Caddy must have no access to the
 database, secrets, socket, publisher or service account.
 
 Run Caddy 2 with the supplied [Caddyfile](../dashboard/Caddyfile). It binds
-127.0.0.1:8787 on the private host. Use a host with trusted local accounts
+127.0.0.1:8788 on the private host. Use a host with trusted local accounts
 and an authenticated TLS reverse proxy for remote viewers. Preserve the upstream
-Host as 127.0.0.1:8787. Defaults are /srv/mergeval/web and /srv/mergeval/data,
+Host as 127.0.0.1:8788. Defaults are /srv/mergeval/web and /srv/mergeval/data,
 overridable with MERGEVAL_WEB and MERGEVAL_DATA. Restrict both the app and
 JSON to the same audience. Only navigation falls back to the app. A missing
 snapshot returns 404. The routes are `/merges/{repo_id}/{pr}/{full_head_sha}`
@@ -57,7 +57,7 @@ The browser reads one atomic snapshot every five seconds with active work
 and every thirty seconds when idle or hidden. An invalid refresh keeps the
 last view with a warning. A snapshot expires after 120 seconds. Lane health
 separately flags worker heartbeats at ten minutes, API backoff, held writes,
-old pending work and recent failures in the displayed history. Keep running
+old pending work and a failed last completed job. Keep running
 the [host monitor](../OPERATIONS.md) for all historical jobs and uncertain
 dispatches. If publication stops, check the timer and source files. Disable
 the timer and Caddy to remove the console without touching the service.

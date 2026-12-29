@@ -25,13 +25,13 @@ const stop = computed(() => ['failed', 'cancelled'].includes(job.state))
       <b :title="node.name">{{ node.name }}</b><GitCommitHorizontal />
       <a v-if="node.sha" :title="node.sha" :href="github + '/commit/' + node.sha"
         ><code>{{ node.sha.slice(0, 8) }}</code></a
-      ><small v-else>Pending</small>
+      ><small v-else>{{ stop ? 'Unavailable' : 'Pending' }}</small>
     </div>
     <div class="station junction">
       <b>Candidate</b><span><FlaskConical /></span>
       <a v-if="job.candidate" :title="job.candidate" :href="github + '/commit/' + job.candidate"
         ><code>{{ job.candidate.slice(0, 8) }}</code></a
-      ><small v-else>Pending</small>
+      ><small v-else>{{ stop ? 'Unavailable' : 'Pending' }}</small>
     </div>
     <div class="station exit">
       <b>{{ job.live ? 'Merge' : 'Verify' }}</b>

@@ -8,7 +8,7 @@ function issues(l: Lane) {
     l.blocked > now && 'Rate limited for ' + age(l.blocked - now),
     l.jobs.some(held) && 'Reconciliation required',
     l.jobs.some((j) => active(j) && now - j.created >= 3600) && 'Waiting over an hour',
-    l.jobs.some((j) => j.state === 'failed' && now - j.created <= 3600) && 'Recent failure',
+    l.jobs.find((j) => !active(j))?.state === 'failed' && 'Last job failed',
   ]
     .filter(Boolean)
     .join(' · ')

@@ -58,7 +58,7 @@ const total = computed(() => all.value.filter((e) => active(e.job)).length)
         ><ListFilter /><select aria-label="Filter by lane" v-model="filter">
           <option value="">All lanes</option>
           <option v-for="lane in data.lanes" :key="laneName(lane)" :value="laneName(lane)">
-            {{ lane.target.repo.split('/')[1] }} / {{ lane.target.branch }}
+            {{ lane.target.repo }} / {{ lane.target.branch }}
           </option>
         </select></label
       >
@@ -80,7 +80,7 @@ const total = computed(() => all.value.filter((e) => active(e.job)).length)
         @change="selected = Number(($event.target as HTMLSelectElement).value)"
       >
         <option v-for="{ job, lane } in list" :key="job.id" :value="job.id">
-          {{ idle ? 'Recent · ' : '' }}{{ lane.target.repo.split('/')[1] }} #{{ job.number }} ·
+          {{ idle ? 'Recent · ' : '' }}{{ lane.target.repo }} #{{ job.number }} ·
           {{ lane.target.branch }} · Job {{ job.id }} · {{ label(job) }}
         </option>
       </select></label
@@ -91,7 +91,7 @@ const total = computed(() => all.value.filter((e) => active(e.job)).length)
       <div v-if="exact" class="quiet">Attempts for this revision</div>
       <section v-for="group in groups" :key="group.key" class="group">
         <h2 v-if="group.key">
-          <GitBranch />{{ group.key.split('/').slice(1).join('/').replace('@', ' / ')
+          <GitBranch />{{ group.key.replace('@', ' / ')
           }}<small>{{ group.items.length }}</small>
         </h2>
         <button

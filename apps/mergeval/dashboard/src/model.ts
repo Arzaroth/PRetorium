@@ -5,11 +5,12 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const maybeSha = sha.or(z.literal(''))
 const id = z.int().positive(),
   count = z.int().nonnegative()
+const timestamp = id.max(8_640_000_000_000)
 const job = z.object({
   id,
   number: id,
   head: sha,
-  created: id,
+  created: timestamp,
   started: count,
   live: z.union([z.literal(1), z.literal(0)]),
   state: z.enum([
@@ -43,8 +44,8 @@ const lane = z.object({
   jobs: z.array(job),
 })
 export const snapshot = z.object({
-  generated: id,
-  slots: id,
+  generated: timestamp,
+  slots: id.max(64),
   busy: count,
   lanes: z.array(lane).min(1),
 })

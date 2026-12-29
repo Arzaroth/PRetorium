@@ -9,7 +9,7 @@ import {
   ArrowRight,
   ShieldCheck,
 } from '@lucide/vue'
-import { type Entry, active, held, label, review, revision, age } from './model'
+import { type Entry, held, label, review, revision, age } from './model'
 import Junction from './Junction.vue'
 const { entry, now } = defineProps<{ entry: Entry; now: number; exact: boolean }>()
 const job = computed(() => entry.job)

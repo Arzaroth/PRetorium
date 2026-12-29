@@ -3,7 +3,8 @@
 	auto_https off
 }
 
-http://127.0.0.1:8787 {
+http://127.0.0.1:8788 {
+	bind 127.0.0.1
 	root * {$MERGEVAL_WEB:/srv/mergeval/web}
 	header {
 		X-Content-Type-Options nosniff
@@ -23,5 +24,8 @@ http://127.0.0.1:8787 {
 	}
 	handle /assets/* {
 		file_server
+	}
+	handle {
+		respond 404
 	}
 }
