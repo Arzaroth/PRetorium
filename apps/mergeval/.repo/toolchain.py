@@ -4,8 +4,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.0.25"
-SHA256 = "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+VERSION = "0.0.28"
+SHA256 = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
 url = f"https://github.com/anomalyco/blood/releases/download/v{VERSION}/blood-{VERSION}-linux-x86_64.tar.gz"
 dest = Path(sys.argv[1])
 archive = dest / "compiler.tar.gz"
