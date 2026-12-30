@@ -12,6 +12,15 @@ visible attempts across branches matching the repository ID, PR number and
 full head. The same key selects the sOCRates review. A missing match stays
 unavailable. Neither dashboard participates in consent or eligibility.
 
+## Dashboard checks
+
+The PR `test` job runs `dashboard/check` for changes to `dashboard/`, `icon.png`,
+`.mise.toml`, the dashboard push workflow or the shared test action. The action
+fetches the public merge history to compare the PR head with its merge base.
+This includes removals and moves out of the dashboard. The step runs even if
+the backend tests fail, unless the job is cancelled. Pushes to `master`
+still run the standalone Dashboard workflow.
+
 ## Build and serve privately
 
 On a trusted build machine with the [repository tools](stack.md), SQLite CLI
@@ -64,6 +73,7 @@ the timer and Caddy to remove the console without touching the service.
 
 ## Sources
 
+- [PR path selection](../.github/actions/pr-test/dashboard.sh), [push workflow](../.github/workflows/dashboard.yml) and [scope tests](../tests/test_pr_checks.py)
 - [Read-only query](../dashboard/export/queue.sql), [Blood projection](../dashboard/export/main.blood) and [atomic publication](../dashboard/publish)
 - [Snapshot client](../dashboard/src/model.ts), [job selection](../dashboard/src/Console.vue) and [routes](../dashboard/src/routes.ts)
 - [Publisher regression](../dashboard/tests/export) and [browser component tests](../dashboard/tests/console.test.ts)
