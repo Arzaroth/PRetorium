@@ -1,13 +1,18 @@
 # Tools
 
-Build on Linux x86-64-v3 with Clang 16+, mise, uv, Blood 0.0.25 and Python
-3.11 or later. Run `mise install`, `mise run check` and `.repo/test`. The latter
+Build on Linux x86-64-v3 with Clang 16+, mise, uv, Blood 0.0.28 and Python
+3.11 or later. The engine and [dashboard exporter](dashboard.md#dashboard-checks)
+share the mise pin. If Blood warns that Clang can miscompile optimized loops,
+set `BLOOD_CC` to an unaffected Clang driver before building either binary.
+
+Run `mise install`, `mise run check` and `.repo/test`. The latter
 runs Blood tests, type checking and lint, builds the native engine, then runs
 the integration suite. Coverage measures the Python host only.
 
 For the minimal trusted workflow container, the build script verifies the
-compiler archive by SHA-256 before extraction with GNU tar. It uses Zig's Clang
-driver when Clang is absent. Bundle builds use private output paths so that a
+compiler archive against a pinned [SHA-256 digest](https://github.com/anomalyco/blood/releases/download/v0.0.28/SHA256SUMS.txt)
+before extraction with GNU tar. It uses Zig's Clang driver when Clang is
+absent. Bundle builds use private output paths so that a
 concurrent test build cannot replace the executable being archived.
 The runtime archive includes the compiled engine. As recorded in
 [DEC-20261228-b9ebd7](decisions/DEC-20261228-b9ebd7-portable-engine.md), the
