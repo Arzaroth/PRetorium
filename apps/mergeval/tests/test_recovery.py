@@ -49,6 +49,45 @@ def test_offline_roundtrip(tmp_path):
             enqueue(q, api, attempts=1, evidence="next-review")
 
 
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ("UPDATE permits SET busy=1", "outstanding"),
+        ("UPDATE permits SET run=NULL", "history changed"),
+        ("DELETE FROM permits", "history changed"),
+        ("UPDATE queue SET active=1", "not drained"),
+        ("UPDATE queue SET attempts=1", "history changed"),
+        ("UPDATE queue SET preview_run=22", "history changed"),
+        ("ALTER TABLE queue ADD COLUMN extra INTEGER", "columns changed"),
+    ],
+)
+def test_current_upgrade(tmp_path, change, error):
+    verify = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / ".repo/verify_upgrade.py")
+    )["verify"]
+    api = Fake()
+    before = tmp_path / "before.sqlite"
+    after = tmp_path / "after.sqlite"
+    queue = Queue(before)
+    with closing(queue.db):
+        enqueue(queue, api, attempts=2)
+        queue.tick(api)
+        queue.tick(api)
+        beat(queue, api.policy.lane, 0)
+    shutil.copyfile(before, after)
+    with closing(sqlite3.connect(after)) as db, db:
+        db.execute("DELETE FROM heartbeat")
+    assert verify(before, after, current=True) == 1
+    with pytest.raises(SystemExit, match="first migration"):
+        verify(before, after)
+    with closing(sqlite3.connect(after)) as db, db:
+        db.execute(change)
+    with pytest.raises(SystemExit, match=error):
+        verify(before, after, current=True)
+    with pytest.raises(SystemExit, match=error):
+        verify(after, before, current=True)
+
+
 def test_health(tmp_path, capsys, caplog, monkeypatch):
     api = Fake()
     q = Queue(tmp_path / "queue.sqlite")
