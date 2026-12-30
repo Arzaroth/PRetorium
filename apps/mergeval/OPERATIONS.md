@@ -139,6 +139,21 @@ using the reviewed tool before admitting the first dry job. It opens both
 files read-only. It expects a first migration with no prior permits. The
 [migration test](tests/test_recovery.py) covers this transition.
 
+For later upgrades with unchanged queue and permit columns, drain and stop the
+worker and take the same protected copy. Run the new archive's offline restore
+into a fresh private directory. Compare that drill with the original backup
+using the reviewed tool. Repeat against the upgraded queue before admitting
+work.
+
+```sh
+python3 -I .repo/verify_upgrade.py --current BEFORE.sqlite AFTER.sqlite
+```
+
+This mode checks every job and dispatch permit, including completed runs.
+Restore clears heartbeats, so verify their freshness separately after startup.
+If either database has an active job or a busy permit, reconcile it before
+proceeding. A column change requires a migration-specific check.
+
 Verify the archive digest before changing the service. Start one dry worker,
 confirm the authorized operator can inspect the queue and verify a reviewed
 head against fresh integration CI. Check the stored parents, tree, workflow
