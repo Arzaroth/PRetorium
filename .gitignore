@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+.env
+.env.*
+*.pem
+*.key
+*.private.json
+fleet.json
+inventory/
+state/
+dist/

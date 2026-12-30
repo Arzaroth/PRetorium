@@ -1,0 +1,9 @@
+name: Check project
+description: Check the project conventions and documentation
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        .repo/lint
+        .repo/test

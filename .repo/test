@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlsplit
+
+
+def check(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+root = Path.cwd()
+tracked = set(subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0"))
+for name in ("brain", "release"):
+    alias = Path(".agents/skills") / name
+    target = Path(".claude/skills") / name / "SKILL.md"
+    check(alias.is_symlink() and (alias / "SKILL.md").samefile(target), f"Invalid {alias}")
+
+for name in sorted(tracked):
+    if not name.endswith(".md"):
+        continue
+    page = Path(name)
+    content = page.read_text()
+    for href in re.findall(r'\]\(([^)\s]+)\)|<img [^>]*src="([^"]+)"', content):
+        link = urlsplit(href[0] or href[1])
+        if link.netloc == "github.com" and re.match(r"/Arzaroth/[^/]+/(blob|tree)/", link.path):
+            check(re.match(r"^/Arzaroth/[^/]+/(blob|tree)/[a-f0-9]{40}(/|$)", link.path),
+                  f"{page} needs an immutable source revision for {link.path}")
+        if link.scheme or link.netloc:
+            continue
+        target = (page.parent / link.path if link.path else page).resolve().relative_to(root)
+        check(str(target) in tracked or target.is_dir(), f"{page} links to missing {target}")
+        if link.fragment and target.suffix == ".md":
+            titles = re.findall(r"^#+ (.+)$", target.read_text(), re.MULTILINE)
+            anchors = {re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in titles}
+            check(link.fragment in anchors, f"{page} links to missing {target}#{link.fragment}")
+
+print("Documentation links, source revisions and skill aliases verified.")

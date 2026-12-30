@@ -1,0 +1,4 @@
+{
+  "AGENTS.md": [".repo/lint", ".repo/test", ".repo/reviewers.json", ".github/actions/pr-test/action.yml", ".mise.toml"],
+  "README.md": ["icon.png", "art/**", "LICENSE"]
+}
