@@ -30,7 +30,8 @@ for name in sorted(tracked):
         if link.scheme or link.netloc:
             continue
         target = (page.parent / link.path if link.path else page).resolve().relative_to(root)
-        check(str(target) in tracked or target.is_dir(), f"{page} links to missing {target}")
+        present = target.is_file() if str(target) in tracked else target.is_dir()
+        check(present, f"{page} links to missing {target}")
         if link.fragment and target.suffix == ".md":
             titles = re.findall(r"^#+ (.+)$", target.read_text(), re.MULTILINE)
             anchors = {re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in titles}
