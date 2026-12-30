@@ -12,6 +12,12 @@ PRetorium will bring pull request review, merge coordination and repository gove
 
 **Planning stage.** The existing projects remain authoritative. There is no PRetorium binary to install or service to enable.
 
+## Start here
+
+- [Next changes](TODO.md) covers the review compatibility issue and import prerequisites.
+- [Roadmap](ROADMAP.md) gives the delivery order.
+- [Handbook](brain/BRAIN.md) explains the choices, source revisions and rollback procedure.
+
 ## Artwork
 
 PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). The two existing apps keep their own marks.
