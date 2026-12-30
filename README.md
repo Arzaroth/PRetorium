@@ -1,2 +1,27 @@
+<img src="icon.png" alt="PRetorium eagle" width="128">
+
 # PRetorium
-Repository governance with Gitruvius, independent review with sOCRates and merge coordination with Mergeval.
+
+PRetorium will bring pull request review, merge coordination and repository governance into one Blood workspace. Each component will ship independently.
+
+| Component | Responsibility | Authority |
+| --- | --- | --- |
+| [sOCRates](https://github.com/Arzaroth/sOCRates) | Review a particular change and publish evidence | Review GitHub App |
+| [Mergeval](https://github.com/Arzaroth/Mergeval) | Decide whether that change can land and verify the result | Separate merge GitHub App |
+| <img src="art/Gitruvius.png" width="24" alt=""> Gitruvius | Audit repository settings and propose repairs | Local CLI using explicit operator permissions |
+
+**Planning stage.** The existing projects remain authoritative. There is no PRetorium binary to install or service to enable.
+
+## Start here
+
+- [Next changes](TODO.md) covers the review compatibility issue and import prerequisites.
+- [Roadmap](ROADMAP.md) gives the delivery order.
+- [Handbook](brain/BRAIN.md) explains the choices, source revisions and rollback procedure.
+
+## Artwork
+
+PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). The two existing apps keep their own marks.
+
+## Licence
+
+[MIT](LICENSE)

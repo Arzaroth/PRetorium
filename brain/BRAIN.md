@@ -1,0 +1,10 @@
+# PRetorium handbook
+
+- [What should I work on next?](../TODO.md) The [roadmap](../ROADMAP.md) gives the order and completion criteria.
+- [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
+- [What moves, and how do we roll back?](migration.md) Start with the pinned sources and the review contract.
+- [Why Blood? What happens to Python and Lua?](languages.md)
+- [Which records belong outside this repository?](inventory.md)
+- [Which decisions have been made?](decisions/README.md) Each record includes its evidence and a reason to revisit it.
+
+Keep settled choices in decision records, future work on the roadmap and immediate acceptance checks in TODO. Move completed work into the [change log](../CHANGELOG.md). Keep operational records private.
