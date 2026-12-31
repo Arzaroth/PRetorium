@@ -35,6 +35,62 @@ Distinguish waiting for CI, a reproducible defect, a decision requiring an
 operator and an unknown write outcome. Avoid making agents parse PR comments
 or reconstruct eligibility from a sequence of shell commands.
 
+## Preserve intent across PRs
+
+Before work starts, record the goal, excluded work, behavior to preserve,
+settled decisions and observable acceptance cases. Pin the reference build
+and link the agreed plan version to the task. Reuse the caller's plan.
+Keep this record available after a restart or a change of agent.
+
+At each PR, show which cases the cumulative change satisfies, contradicts
+or leaves open. At milestones and before acceptance, give an independent
+reviewer the original plan, approved amendments and combined diff. Flag
+scope growth, reversed decisions and weaker checks. Let the designated
+human amend the plan explicitly. Keep the reason and prior version, then
+recheck affected evidence and acceptance. A builder editing a test cannot
+change the agreed outcome.
+
+On return, show the operator what changed since the last checkpoint. Group
+related questions by decision. Identify the steps each answer blocks and
+leave unrelated work free to proceed. Reading this summary cannot approve
+a change or start a new run.
+
+For example, one PR adds a retry. The next replaces "exactly one write"
+with "eventually succeeds". Replay the original lost-response case with
+an independent count of writes. Report a duplicate even if both PRs pass.
+Also test a legitimate change to the expected message. An approved wording
+change leaves the single-write rule intact.
+
+## Keep capacity for urgent work
+
+Let the operator reserve capacity in each shared quota window and decide
+who can use it. Background work cannot promote itself to urgent. Gitruvius
+should report the limiting window, observation time, outstanding commitments,
+reserve and earliest useful recheck when known. Keep account details private.
+
+For each fixed window, divide the available background allowance by the
+time left until reset to estimate a sustainable rate. For rolling limits,
+use the provider's replenishment schedule. Let the caller slow down or
+checkpoint at a safe boundary when it gets ahead of that pace. Before
+starting another bounded step, check that its cost fits every window after
+subtracting the reserve and work already committed but absent from the usage
+reading. Include parallel builders, retries and reviews. A short window
+resetting does not replenish the weekly allowance.
+
+For a hard limit, all participating callers must reserve capacity atomically
+through a trusted spending control. Reconcile actual usage before returning
+unused capacity. Estimates, delayed readings and spending outside that control
+weaken the guarantee. Mark estimates as advisory. When the cost cannot be
+bounded or usage is stale or unavailable, pause unattended spending that
+requires a guaranteed reserve. Save progress and recheck before resuming.
+Quota pressure never relaxes a mandatory check or increases a review budget.
+
+In a rehearsal, leave 30 units in the weekly allowance and reserve 20 for
+urgent work. Two background callers each request 8. Admit at most one.
+Verify that an authorized urgent task can still use 20, even after a short
+window resets. Repeat with a stale reading and a restart during a reservation.
+Do not charge twice or forget the outstanding work.
+
 ## What stays with the caller
 
 Skills describe priorities, tradeoffs, investigation and escalation. The
@@ -54,5 +110,6 @@ A second model or service name alone does not establish independence.
 
 ## Sources
 
+- [Autonomous work decision](../decisions/DEC-20261231-efc5fa-autonomous-work.md)
 - [Engineering principles](../../VISION.md) and [component boundaries](platform.md)
 - [Candidate evidence decision](../decisions/DEC-20261231-229250-candidate-evidence.md) and [recovery rehearsal](../migration.md)

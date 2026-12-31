@@ -20,8 +20,30 @@ Keep the decision and the ways to verify it at the top.
 
 - The requested outcome, observed behavior, decisions made and how to undo the change.
 - All contributing PRs, the tested revision or build, environment and reproduction steps.
-- A short video for an interaction, before and after screenshots for a visual change, or a command and trace for a service. Use synthetic data and keep sensitive evidence private.
+- [Before and after evidence](#show-the-same-case-before-and-after) with synthetic data. Keep sensitive evidence private.
 - Who ran each check, what passed or failed, what nobody tried and how the human can repeat it.
+
+## Show the same case before and after
+
+Choose the reference when agreeing on the [task outcome](agents.md#preserve-intent-across-prs).
+For a multi-PR task, keep the build before the first change. Comparing only
+the last two PRs can hide a regression introduced earlier. Preserve the
+recording, build identity and scenario so the reviewer can compare both
+results without reconstructing the old state on a live system.
+
+Run the same actions on both builds with matching data, configuration and
+environment. Label the expected outcome and both observations. Pair short
+videos for interactions, screenshots for visual changes, traces for services
+or measurements for performance work.
+
+- For a fix, reproduce the failure on the reference and show the corrected
+  result on the candidate. Keep the reproducer as a regression test.
+- For a new feature, show what the user could do at the same starting point
+  before the feature existed. For a refactor, show which outcomes stayed equal.
+- If an intermittent fault never reproduces, say so. If the builds require
+  different inputs, explain the difference. Flag missing or incomparable
+  evidence for a decision under the [acceptance rules](#what-the-human-decides).
+  A successful run alone cannot establish that the change fixed the fault.
 
 ## Try it yourself
 
@@ -32,10 +54,10 @@ already loaded and the filter applied. Change the filter, export, then
 reset to the starting state. Skip checkout, installation, test account
 setup and navigation through unrelated screens.
 
-Use the same pinned build, configuration, seed data and starting step for
-the demonstration and the interactive trial. Save a recipe for rebuilding
-that state. For a service or CLI, offer one action to start a disposable
-fixture paused before the operation. Let the reviewer change the inputs
+Start on the candidate and let the reviewer switch to the reference.
+Restore each recording's pinned build, configuration, seed data and starting
+step from its saved recipe. For a service or CLI, offer one action to start
+a disposable fixture paused before the operation. Let the reviewer change the inputs
 and inspect the result.
 
 The project supplies the scenario and runs it in isolation. Gitruvius
@@ -103,6 +125,9 @@ Keep deployment and agent scheduling outside PRetorium.
 
 ## Acceptance tests for the plan
 
+- Record an export that ignores the filter, then one that honors it. Reject
+  a comparison where the second fixture contains only matching rows. Both
+  implementations would pass that demonstration.
 - Start with a reviewer who has no checkout. Open the recorded scenario,
   change the filter, reset and recover an expired session. Verify the same
   starting rows and build each time. Refuse a mismatched build.
