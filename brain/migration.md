@@ -1,20 +1,35 @@
 # Migration runbook
 
-This is a plan. The upstream repositories still own their code, releases and deployments. An import does not authorize a rollout. Keep operational evidence, credentials, backups and target lists outside this repository.
+Follow the [coordinated cutover decision](decisions/DEC-20261231-f0a0a4-coordinated-cutover.md).
+Build and rehearse in PRetorium. Keep skills, sOCRates and Mergeval frozen
+through M4. Do not update managed baselines in any repository, including this
+one. Keep using the checked-in root baseline while testing its successor in
+disposable copies. Existing production services continue unchanged.
+
+This plan grants no authority to import sources, publish, enroll a service,
+deploy, change a baseline or delete a repository. Keep operational evidence,
+credentials, backups and target lists outside Git.
 
 ## Source ledger
 
-| Snapshot on 2026-12-30 | Bring across | Leave in place |
+| Observed on 2026-12-31 | Bring across | Leave in place |
 | --- | --- | --- |
-| [sOCRates, main](https://github.com/Arzaroth/sOCRates/tree/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f) · 110 files | Blood sources, tests, testkit, web UI and portable service definitions after clearance | Live configuration, keys, installation state, queues and caches |
+| [sOCRates, main](https://github.com/Arzaroth/sOCRates/tree/83f67f09a50b48e7fba60297e3d52a5bbc2fa560) · 111 files | Blood sources, tests, testkit, web UI and portable service definitions after clearance | Live configuration, keys, installation state, queues and caches |
 | [Mergeval, master](https://github.com/Arzaroth/Mergeval/tree/23a23b592b3a3df0de883b65e732c4ca75a153fe) · 131 files | Blood engine, current Python adapter, tests, dashboard and [upgrade verification](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.repo/verify_upgrade.py) | Active queues, approvals, policies, merge ledger and deployment state |
-| [skills, master](https://github.com/Arzaroth/skills/tree/e81d8744efffed95d2347619ccab25a4abc94963) | Selected checks, fixtures and baseline comparison behaviour after parity | Agent guidance, install paths, permissions, Pandoc filters and live inventory |
+| [skills, master](https://github.com/Arzaroth/skills/tree/e1654a3641ceb4c02f4290a104a343a63af4fb48) | 18 helper responsibilities, tests, baseline templates, workflows and scanner configurations | Agent guidance, install paths, permissions, Pandoc filters. Move inventory to private configuration at cutover |
 
-These are comparison points. Refresh them before import, capture the intervening diff and reconcile all commits through a final agreed upstream revision. Preserve authors, original tags, issue and PR references and licence notices. Mergeval has an [MIT notice](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/LICENSE). No top-level licence was found in the sOCRates snapshot. Obtain a grant for the intended use before copying its code or assets. Check dependencies and history separately.
+These are reference candidates. Confirm the freeze at M0 and verify the pins
+again at import and cutover. Stop on drift and account for the difference
+before accepting a new reference. Compared with the original [sOCRates](https://github.com/Arzaroth/sOCRates/tree/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f)
+and [skills](https://github.com/Arzaroth/skills/tree/e81d8744efffed95d2347619ccab25a4abc94963)
+snapshots, capture the review size limits and the full review that consumes
+the last attempt. Updating this ledger does not update the installed baseline.
 
-## M0 - Test the review contract first
+Preserve authors, original tags, issue and PR references and licence notices. Mergeval has an [MIT notice](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/LICENSE). No top-level licence was found in the sOCRates snapshot. Obtain a grant for the intended use before copying its code or assets. Check dependencies and history separately.
 
-The [publisher](https://github.com/Arzaroth/sOCRates/blob/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f/src/report.blood#L77) emits `### sOCRates`. See [a public example](https://github.com/Arzaroth/sOCRates/pull/5). The [hosted merge check](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/engine/review.blood#L76) looks for `### Open Code Review` after checking the author and marker. Its [test fixture](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/tests/test_github.py#L108) uses the old name. The [skills reader](https://github.com/Arzaroth/skills/blob/e81d8744efffed95d2347619ccab25a4abc94963/skills/babysit-pr/scripts/ocr.py#L50) recognizes both. The hosted check can miss a legitimate report. This comparison alone cannot establish that a live merge failed.
+## M0 - Freeze and capture
+
+The [publisher](https://github.com/Arzaroth/sOCRates/blob/83f67f09a50b48e7fba60297e3d52a5bbc2fa560/src/report.blood#L91) emits `### sOCRates`. See [a public example](https://github.com/Arzaroth/sOCRates/pull/5). The [hosted merge check](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/engine/review.blood#L76) looks for `### Open Code Review` after checking the author and marker. Its [test fixture](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/tests/test_github.py#L108) uses the old name. The [skills reader](https://github.com/Arzaroth/skills/blob/e1654a3641ceb4c02f4290a104a343a63af4fb48/skills/babysit-pr/scripts/ocr.py#L50) recognizes both. The hosted check can miss a legitimate report. This comparison alone cannot establish that a live merge failed.
 
 | Synthetic input | Required result |
 | --- | --- |
@@ -22,25 +37,86 @@ The [publisher](https://github.com/Arzaroth/sOCRates/blob/03af8cd354fb3dfbcefa3d
 | Heading inside quoted or untrusted text, wrong author, repo, PR or head, malformed marker | Reject as evidence. |
 | Skipped, missing, failed, incomplete, conflicting or baseline-only result | Block a required review. A failed execution consumes an attempt. |
 | Replayed event, delayed result for a previous head, new push during evaluation | Deduplicate by execution ID. Re-read the current head. Never apply stale approval. |
-| Second execution after fixes, or a request for a third | Review only the delta on the second. Stop at two attempts per PR across sessions and pushes. |
+| First execution failed without publishing a review, then a legitimate full review on the last attempt | Count both attempts. Recognize the full scope and no remaining follow-up. |
+| Corrective push after a published first review | Require evidence of the exact delta from the reviewed ancestor. Never count that as a fresh review of earlier findings. |
+| Size refusal before execution, or a request for a third execution | Record zero new executions. Keep the missing review visible. Never exceed two attempts per PR across sessions and pushes. |
 
-Implement reader compatibility upstream first. Exercise both readers with the same corpus and the producer with golden outputs. Keep the existing marker while introducing a versioned record with forge and repository ID, PR, base and head, issuer, run identity, outcome and reviewed range. Authenticate it against forge metadata and trusted configuration. A field in a comment cannot authenticate itself. Ignore unknown versions for authorization. Switch the producer only after old and new consumers agree. Preserve the old reader until all in-flight evidence has aged out.
+Record the frozen results and label intended differences independently. In M1 implement reader compatibility inside PRetorium. Exercise both readers with the same corpus and the producer with golden outputs. Keep the existing marker while introducing a versioned record with forge and repository ID, PR, base and head, issuer, run identity, outcome and reviewed range. Authenticate it against forge metadata and trusted configuration. A field in a comment cannot authenticate itself. Ignore unknown versions for authorization. Require all readers that will consume live reports to agree before resuming integration. Preserve support for earlier evidence until it has aged out.
 
 ## M1 - Import in reviewable parts
 
-1. Rehearse a history-preserving subtree import into a component directory. Review the reachable history for rights and sensitive data first. If a whole history cannot travel, keep the original immutable repository, import cleared paths at a pinned revision and record the old-to-new commit and path mapping. Decide this per upstream before pushing.
+1. Rehearse a history-preserving subtree import into a component directory. Review the reachable history for rights and sensitive data first. If a whole history cannot travel, preserve a verified private recovery copy where permitted, import only cleared paths at a pinned revision and record the old-to-new commit and path mapping. Block retirement if preservation obligations remain unresolved. Decide this per upstream before pushing.
 2. Keep a single root baseline. Compare nested workflows, skills, tests and tool pins explicitly. Port required checks into root jobs and keep publishing disabled. Carry no source deployment triggers or inherited credentials into PR jobs. Keep the first source layer mechanical. Change behaviour in later layers.
 3. The two full trees together exceed 149 paths. Split by independently testable subsystem and count the actual diff including new fixtures. Check the OCR reviewable count separately. Start with the shared fixtures and build harness, then review service and tests, its UI, merge engine and tests, adapter and recovery, then its UI. Fold a dependency into its consumer if a split would break the build.
 4. Build from a clean checkout at the pinned compiler version. Compare CLI output, status names, event ordering, retry behaviour, previous configuration compatibility and packaged entry points. Run upstream suites against the imported versions. Require at least 98% whole-project production line coverage from the first implementation. Report missing instrumentation as a gap. Add a real comparison workload with the first measurable change.
 5. Give each component a version namespace and pinned artifact digest. Test that changing only one leaves the others installable at their previous versions. Keep PRs against Mergeval on its existing authorized merge path. Enrolling PRetorium or enabling live merges for a new target requires a separate decision and dry run.
 
-## M2 - Compare without writes
+## M2 - Complete Gitruvius
+
+Port the [helper inventory](languages.md#helper-inventory) with its regression
+tests. Preserve local fix claims and crash-safe restoration of explicitly
+authorized forge settings. Keep the CLI read-only by default. Check writes
+against disposable GitHub and GitLab fixtures, including an interrupted request
+and a repeated invocation. No test may change a live setting.
 
 Run Gitruvius on [fixed inventory inputs](inventory.md) in read-only mode. Compare repository by repository. Replay review events and merge requests into separate disposable stores with recorded responses and no production credentials. Cover concurrent pushes, changed bases, expired approvals, timeouts, retries and restart after an ambiguous response. Compare intended effects, never send them. Stop on any unexplained eligibility difference, missing event or duplicate write.
 
-## M3 - Transfer one responsibility
+## M3 - Complete the Blood implementation
 
-For each switch, designate an operator and a rollback build. Record the old and new revisions and digests, config version, backup, event cursor and expected effects. Rehearse a restore. Freeze upstream edits briefly, replay the last delta and compare again. Stop intake, drain pending work, stop the old writer and checkpoint state before starting its successor. Preserve incoming events for replay. Only one writer may own a responsibility at a time.
+Replace the Mergeval adapter boundary by boundary under the [language
+constraints](languages.md). Exercise the previous and proposed systems against
+identical histories and crash schedules. Compare SQLite contents, reservations,
+actor identity, credentials visible to each process, event replay and intended
+network effects. Require independent dry-run proof for a new policy or engine.
+Any unproven runtime dependency blocks completion. No production Python remains
+in the three programs at cutover.
+
+## M4 - Rehearse on isolated copies
+
+Prepare the approved artifact set, private inventory and scheduler, skill
+changes and every downstream baseline diff without applying them. Verify
+clean installation, digest pins, offline use and repository-specific checks.
+Exercise the [trusted workspace](architecture/platform.md#how-pretorium-checks-itself)
+against a candidate that weakens its own checks. Rehearse a restart, a
+partial fleet change and complete rollback with recorded events. Verify
+historical exports before any repository becomes unavailable.
+
+## M5 - Coordinated cutover
+
+Use a single planned window. Reviewed PRs across forges can complete at
+different times. Record which consumers still use the old version and ensure
+their pinned inputs remain available throughout.
+
+1. Recheck frozen revisions, grants, backups and restore results. Publish the
+   separately approved artifacts and install the pinned Gitruvius.
+2. Transfer sOCRates, then Mergeval, then the private audit schedule. Apply
+   the checks below to each before proceeding.
+3. Land the prepared skills cleanup through review. Remove the 18 Python
+   implementations, migrated tests, baseline distribution, public inventory
+   and scheduled audit workflow. Keep judgment, references, permissions and
+   skill-specific assets. Use normal reviewed PRs for every prepared baseline
+   change, including the root transition. Refresh installed skills after those
+   changes land. Keep frozen installations and pinned dependencies usable
+   until each refreshed installation passes its invocation and permission
+   checks. Restore the frozen installation on failure.
+4. Verify the complete system, including mirrors, offline installation and
+   rollback readiness. Apply the retirement checks below.
+
+Before step 2, pause merge intake and drain existing jobs, reconciling any
+uncertain writes. Keep integration paused while switching the publisher.
+Check the canary against the staged Gitruvius and Mergeval readers without
+write credentials. After transferring Mergeval, confirm that the installed
+readers used for integration agree on all outstanding reports. Keep any
+incompatible caller out of service. Resume only after this check and the
+authorized dry run succeed. Apply the same hold during rollback, including
+when a frozen reader cannot interpret a newer report.
+
+Before step 3, test a disposable installation of the prepared skills in each
+target environment with the pinned CLI. Require successful invocations and
+correct refusals under the existing permissions. Keep the cleanup blocked
+if any installation still requires an unavailable helper.
+
+For each switch, designate an operator and a rollback build. Record the old and new revisions and digests, config version, backup, event cursor and expected effects. Rehearse a restore. Replay outstanding events and compare again. Stop intake, drain pending work, stop the old writer and checkpoint state before starting its successor. Preserve incoming events for replay. Only one writer may own a responsibility at a time.
 
 | Switch | Acceptance test | Stop and restore if |
 | --- | --- | --- |
@@ -50,6 +126,19 @@ For each switch, designate an operator and a rollback build. Record the old and 
 
 On failure, stop the replacement, preserve its event log and compare the actual forge state against both ledgers. Reconcile every uncertain operation before resuming. Never retry a merge or publish solely because a request timed out. Restore the prior compatible build, configuration and reconciled state, then resume one writer from the verified cursor. If restoration would discard new actions or require reversing a landed change, hold for operator review. Prove a restart does not duplicate work.
 
-## M4 - Retire old paths
+## Retirement checks
 
-After a normal run and a restart of each component, confirm independent releases, observer parity and rollback evidence. Update links, package consumers and operator instructions. Move open work with backlinks and publish redirects upstream. Archive only with explicit approval once old builds and tagged sources remain retrievable. Retire adapter code and compatibility readers under their [own exit criteria](languages.md). A repository move alone is insufficient.
+After a normal run and restart of each program, verify that every old writer
+is idle and no uncertain write or in-flight review depends on the old service.
+Retain compatibility readers until the last relevant evidence expires.
+
+Preserve Git history and authorship, namespaced tags, release assets, issues,
+discussions, PRs, reviews, verification records, decisions, licence notices,
+deployment artifacts and database backups. Test recovery from private bundles.
+Map historical links and prove that installs, workflows, badges, release URLs,
+webhooks and App configurations work without the old repositories.
+
+The intended final action is deletion of the old sOCRates and Mergeval source
+repositories. Keep both Apps. Require separate explicit authorization after
+verification. If any dependency, recovery gap or permission remains unresolved,
+leave the repositories intact.

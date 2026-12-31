@@ -1,10 +1,14 @@
 # Next changes
 
-Start with [M0](ROADMAP.md#m0---agree-on-evidence). These can be reviewed independently. Keep the [source ledger](brain/migration.md#source-ledger) current as upstream changes land.
+Start with [M0](ROADMAP.md#m0---freeze-and-capture). Work in PRetorium only.
+Keep skills, sOCRates, Mergeval and managed baselines frozen. Existing
+services continue unchanged. No source import, service enrollment, deployment,
+release or deletion is authorized by this list.
 
-1. **Capture review fixtures.** Use synthetic events and public examples. Include both headings, the actual publisher identity, a renamed repository, wrong PR, stale head, skipped or failed run, duplicate delivery, body spoof, missing result and a second run with a delta. Record expected attempt counts and merge eligibility separately. Done when the old reader fails the new valid case and the suite demonstrates why.
-2. **Update the readers first.** Propose the compatibility change in Mergeval through its existing merge process. Run the same fixtures through the skills reader. Require publisher, repository, PR, head and outcome checks even with a recognized heading. Done when both readers agree and no negative example grants permission.
-3. **Clear import rights.** Confirm the licence or explicit grant for sOCRates, including artwork. List third-party notices, preserve Mergeval's MIT notice and record source SHAs and tag mappings. Hold any uncleared files upstream.
-4. **Rehearse the import locally.** Try a history-preserving import in an isolated checkout with deployment and network writes disabled. Inventory path collisions, choose history treatment and component tag names, and measure each proposed PR against both review limits. Prove each intermediate checkout passes on its own.
+1. **Confirm the reference set.** Compare all three tips with the [source ledger](brain/migration.md#source-ledger). Record the agreed freeze revisions, account for the newer last-attempt and size-limit behavior and record any unexplained difference as a blocker. Inventory consumers, schedules and external references privately.
+2. **Capture review fixtures.** Start with synthetic cases from the [review matrix](brain/migration.md#m0---freeze-and-capture). Specify issuer, identity, scope, attempt cost, expected recognition and merge eligibility separately. Demonstrate the frozen reader's failure on the legitimate new heading. Include a full review on the last attempt and distinguish it from a delta. Keep negative examples that must never grant permission.
+3. **Define the contracts.** Agree on versioned evidence, baseline format, operator commands and outputs, permissions and failure modes for the [helper inventory](brain/languages.md#helper-inventory). Record which checks run on shared changes, what constitutes zero work and how a trusted checker evaluates its own replacement. Include an offline consumer and an unauthorized write case.
+4. **Preserve rights and history.** Confirm the source and artwork grants, third-party notices, namespaced tags and history mapping. Rehearse a local import with no deployment or network writes. Count changed paths and OCR-reviewable files independently. Prove every proposed layer builds and passes its checks.
 
-After these land, open the workspace changes described in [M1](ROADMAP.md#m1---establish-the-blood-workspace). No service cutover is part of this list.
+M1 begins with the workspace and fixtures. Implement compatibility in PRetorium
+against the frozen references. Keep the upstream reader unchanged.
