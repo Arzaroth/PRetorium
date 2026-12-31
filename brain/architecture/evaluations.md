@@ -31,7 +31,7 @@ detected the defect and produced a false alarm. Record both outcomes.
 | --- | --- | --- |
 | Skill edit | Current skill, proposed edit and a version with the rule removed | Task success, missed defects, unnecessary interventions and context cost |
 | Reviewer | Blind independent reviewers versus one reviewer at the same budget | Confirmed catches, misses and false blockers by defect class |
-| Domain knowledge | Give the same general reviewer the relevant invariants and examples, then compare with a dedicated specialist at equal cost | Additional confirmed catches, false blocks and time spent verifying claims |
+| Domain knowledge | Automate testable rules first. Give a general reviewer and a specialist the same checks, domain examples and budget. | Confirmed catches beyond the shared checks, false blocks and time spent verifying claims |
 | Competing builders | Independent implementations versus a single builder at equal total cost | Correctness on held-out tasks, rework and time to an acceptable result |
 | Mechanical check | Existing gate and proposed gate in parallel on recorded cases | Newly caught violations, valid changes blocked and added runtime |
 

@@ -71,25 +71,31 @@ reserve and earliest useful recheck when known. Keep account details private.
 For each fixed window, divide the available background allowance by the
 time left until reset to estimate a sustainable rate. For rolling limits,
 use the provider's replenishment schedule. Let the caller slow down or
-checkpoint at a safe boundary when it gets ahead of that pace. Before
-starting another bounded step, check that its cost fits every window after
-subtracting the reserve and work already committed but absent from the usage
-reading. Include parallel builders, retries and reviews. A short window
-resetting does not replenish the weekly allowance.
+checkpoint at a safe boundary when it gets ahead of that pace.
 
-For a hard limit, all participating callers must reserve capacity atomically
-through a trusted spending control. Reconcile actual usage before returning
-unused capacity. Estimates, delayed readings and spending outside that control
-weaken the guarantee. Mark estimates as advisory. When the cost cannot be
-bounded or usage is stale or unavailable, pause unattended spending that
-requires a guaranteed reserve. Save progress and recheck before resuming.
+Before each step, verify who can draw on the reserve. In every applicable
+window subtract outstanding commitments absent from the usage reading,
+including parallel builders, retries and reviews. Withhold the reserve from
+background work. Authorized urgent work can draw on it up to the remaining
+uncommitted allowance. Require the step's maximum cost to fit every window.
+A short window resetting does not replenish the weekly allowance.
+
+A guarantee requires exclusive control over spending or a provider-enforced
+partition. Reserve capacity atomically across callers and windows. Reconcile
+actual usage before returning unused capacity. If another client can spend
+the same allowance outside that control, the cost is unbounded or usage is
+stale or unknown, report advisory status. Pause unattended steps that require
+a guarantee. Save progress and recheck before resuming.
 Quota pressure never relaxes a mandatory check or increases a review budget.
 
 In a rehearsal, leave 30 units in the weekly allowance and reserve 20 for
-urgent work. Two background callers each request 8. Admit at most one.
-Verify that an authorized urgent task can still use 20, even after a short
-window resets. Repeat with a stale reading and a restart during a reservation.
-Do not charge twice or forget the outstanding work.
+urgent work. Give the short window enough capacity for both kinds of work.
+Two background callers each request 8. Admit one and hold the other.
+Verify that an authorized urgent task can still use 20 after the short
+window resets. Restart during a reservation without losing or counting it
+twice. Repeat with a stale reading and with another client spending between
+readings. In both cases require advisory status and hold work that needs a
+guaranteed reserve.
 
 ## What stays with the caller
 
