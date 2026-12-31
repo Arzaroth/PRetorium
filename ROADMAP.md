@@ -49,26 +49,34 @@ measured results. None is a prerequisite for M5.
 - [ ] Exercise repository protections in disposable copies with representative identities. Prove a builder cannot publish a trusted review, relax its own checks, write the protected branch or publish a release.
 - [ ] Evaluate narrowly delegated merge authority offline. Let reviewers require more scrutiny. Preserve every mandatory check and explicit operator consent for each head until a separate decision changes that rule.
 
+#### Let long tasks run without losing intent or exhausting quota
+
+- [ ] [Preserve the agreed outcome](brain/architecture/agents.md#preserve-intent-across-prs), excluded work, decisions and acceptance cases across PRs and agent restarts. Show what changed since the operator last looked, what needs a decision and which work can continue independently.
+- [ ] Give callers a [quota check](brain/architecture/agents.md#keep-capacity-for-urgent-work) across short and weekly windows. Let them pace background work, checkpoint and resume while protecting an operator-defined reserve for urgent tasks. Demonstrate where enforcement ends when usage is estimated or shared outside the system.
+
 #### Require human acceptance before a GitHub Release
 
-- [ ] Review the combined result of every in-scope task against its original goal. Have the agent open one [recap issue](brain/architecture/acceptance.md) across all its PRs. Include a short video for interactions, screenshots for visual changes or a reproducible trace for other behavior.
-- [ ] Put **Try it yourself** beside the recording. Open the same build with sample data ready at the step worth testing. Prove a reviewer can try a different input and reset without preparing a checkout, services or fixtures.
+- [ ] Review the combined result of every in-scope task against its original goal. In one [recap issue](brain/architecture/acceptance.md) across all its PRs, show the same scenario before and after the task. Pair videos, screenshots, traces or measurements. Identify both builds and disclose gaps.
+- [ ] Put **Try it yourself** beside the recordings. Let reviewers switch between the reference and candidate with sample data ready at the step worth testing. Prove they can change inputs and reset without preparing a checkout, services or fixtures.
 - [ ] Let an authorized human record what they tested personally, what they reviewed from the agent and what remains untested. Support requesting changes. Require a reason for accepting a testing gap where policy permits it.
 - [ ] Have Gitruvius list outstanding decisions for the exact component release. Block publication if even one covered change lacks current human acceptance. Demonstrate that a later fix invalidates stale acceptance and that accepting a task cannot publish a release.
 
 ### M7 - Detect defects earlier
 
+- [ ] Catch drift in scope, decisions and tests before task completion. Demonstrate that independent replay detects a regression when a later PR weakens the assertion. Distinguish an authorized change of requirements.
 - [ ] Expand mutation, property and replay tests. Investigate formal proofs for consent invalidation and recovery without duplicate writes.
 - [ ] Compare interleaved timing and memory measurements against known regressions and noise. Evaluate blocking thresholds per workload.
 
 ### M8 - Evaluate independent engineering
 
 - [ ] Test blinded review and isolated reproductions. Compare independent builders and reviewers against one of each at equal total cost, by risk class.
+- [ ] Express domain rules as checks where possible. Give general reviewers the remaining domain context. Test whether a dedicated specialist adds enough verified findings to justify the cost.
 
 ### M9 - Evaluate and improve the rules
 
 - [ ] Build a [held-out corpus](brain/architecture/evaluations.md) of verified defects, meaningful surviving mutations, false alarms and valid changes. Run blinded skill comparisons, remove one rule at a time and measure its contribution.
 - [ ] Track human minutes, cost, misses, false blocks and recurrence over comparable work. Keep mandatory safety rules independent of experimental scores.
+- [ ] Measure interruptions, repeated decisions, time awaiting input and rework due to drift. Test whether an urgent task can start late in the quota window while background work still progresses.
 - [ ] Measure time to first interaction, setup failures, abandoned trials, defects found at acceptance and escapes after release. Separate hands-on tests, evidence reviews and accepted testing gaps.
 
 ### M10 - Scale integration if the queue limits throughput
