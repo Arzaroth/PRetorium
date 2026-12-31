@@ -1,5 +1,6 @@
 # PRetorium handbook
 
+- [What are we trying to improve?](../VISION.md) Start with the engineering principles and the lost-response example.
 - [What should I work on next?](../TODO.md) The [roadmap](../ROADMAP.md) gives the order and completion criteria.
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [What moves, and how do we roll back?](migration.md) Start with the pinned sources and the review contract.
