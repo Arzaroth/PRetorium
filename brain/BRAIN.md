@@ -5,6 +5,7 @@
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
+- [What do I need to test or accept before a GitHub Release?](architecture/acceptance.md)
 - [How will we evaluate skills, reviewers and checks?](architecture/evaluations.md)
 - [What moves, and how do we roll back?](migration.md) Start with the pinned sources and the review contract.
 - [Why Blood? What happens to Python and Lua?](languages.md)
