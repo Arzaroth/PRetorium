@@ -49,11 +49,14 @@ checker authority over the PR that introduces it.
    controlled reference workflow, policy and fixtures to qualify the first
    build. Record the approved revision and artifact digest outside candidate
    control. No first build depends on an earlier Gitruvius binary.
-2. **Check a change.** Run the pinned trusted Gitruvius and policy against the
-   candidate. Run the proposed tools separately on the same fixtures, with
-   disposable state, no production credentials and no write access to the
-   trusted results. Compare decisions, work actually performed and intended
-   effects. A passing candidate run cannot substitute for a missing trusted run.
+2. **Check a change.** Load the workflow, check entry points, selectors,
+   fixtures and result collector from the approved reference. Run the
+   pinned Gitruvius against the candidate. Treat checkout-relative scripts,
+   build hooks and tests as candidate code. Isolate their execution and the
+   proposed tools in disposable environments without production credentials
+   or write access to trusted state. Compare observed work, decisions and
+   intended effects on the same inputs. Only the trusted collector can
+   attest to the result.
 3. **Review and integrate.** Where enrolled, the deployed sOCRates reviews
    changes to sOCRates. The deployed Mergeval integrates changes to Mergeval
    after fresh consent. Proposed builds can replay events but cannot publish,
@@ -67,6 +70,10 @@ checker authority over the PR that introduces it.
 For example, a PR removes a required test and edits the selector to report
 success on an empty set. The previous trusted policy still expects that test.
 The missing result blocks the change even if the new selector reports green.
+Also rehearse a change that keeps the check name but replaces its script with
+an immediate successful exit. Require the reference harness to observe the
+expected fixture outcomes, including rejection of a known bad input. A
+check name, an exit code or a candidate-supplied count alone cannot pass.
 
 This is a target design. PRetorium has no deployed checker of its own today.
 Enrolling a service, promoting a build and changing merge policy each require

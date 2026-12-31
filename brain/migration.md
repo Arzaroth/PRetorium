@@ -41,7 +41,7 @@ The [publisher](https://github.com/Arzaroth/sOCRates/blob/83f67f09a50b48e7fba602
 | Corrective push after a published first review | Require evidence of the exact delta from the reviewed ancestor. Never count that as a fresh review of earlier findings. |
 | Size refusal before execution, or a request for a third execution | Record zero new executions. Keep the missing review visible. Never exceed two attempts per PR across sessions and pushes. |
 
-Record the frozen results and label intended differences independently. In M1 implement reader compatibility inside PRetorium. Exercise both readers with the same corpus and the producer with golden outputs. Keep the existing marker while introducing a versioned record with forge and repository ID, PR, base and head, issuer, run identity, outcome and reviewed range. Authenticate it against forge metadata and trusted configuration. A field in a comment cannot authenticate itself. Ignore unknown versions for authorization. Switch the producer only after old and new consumers agree. Preserve the old reader until all in-flight evidence has aged out.
+Record the frozen results and label intended differences independently. In M1 implement reader compatibility inside PRetorium. Exercise both readers with the same corpus and the producer with golden outputs. Keep the existing marker while introducing a versioned record with forge and repository ID, PR, base and head, issuer, run identity, outcome and reviewed range. Authenticate it against forge metadata and trusted configuration. A field in a comment cannot authenticate itself. Ignore unknown versions for authorization. Require all readers that will consume live reports to agree before resuming integration. Preserve support for earlier evidence until it has aged out.
 
 ## M1 - Import in reviewable parts
 
@@ -96,9 +96,25 @@ their pinned inputs remain available throughout.
    and scheduled audit workflow. Keep judgment, references, permissions and
    skill-specific assets. Use normal reviewed PRs for every prepared baseline
    change, including the root transition. Refresh installed skills after those
-   changes land.
+   changes land. Keep frozen installations and pinned dependencies usable
+   until each refreshed installation passes its invocation and permission
+   checks. Restore the frozen installation on failure.
 4. Verify the complete system, including mirrors, offline installation and
    rollback readiness. Apply the retirement checks below.
+
+Before step 2, pause merge intake and drain existing jobs, reconciling any
+uncertain writes. Keep integration paused while switching the publisher.
+Check the canary against the staged Gitruvius and Mergeval readers without
+write credentials. After transferring Mergeval, confirm that the installed
+readers used for integration agree on all outstanding reports. Keep any
+incompatible caller out of service. Resume only after this check and the
+authorized dry run succeed. Apply the same hold during rollback, including
+when a frozen reader cannot interpret a newer report.
+
+Before step 3, test a disposable installation of the prepared skills in each
+target environment with the pinned CLI. Require successful invocations and
+correct refusals under the existing permissions. Keep the cleanup blocked
+if any installation still requires an unavailable helper.
 
 For each switch, designate an operator and a rollback build. Record the old and new revisions and digests, config version, backup, event cursor and expected effects. Rehearse a restore. Replay outstanding events and compare again. Stop intake, drain pending work, stop the old writer and checkpoint state before starting its successor. Preserve incoming events for replay. Only one writer may own a responsibility at a time.
 
