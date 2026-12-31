@@ -20,6 +20,13 @@ the defect and keeps the trace as a regression case. Mergeval checks the
 authorized revision against the actual target before it lands. The next
 author gets the same protection even if they have never read the incident report.
 
+Before publishing a GitHub Release, you can see which tasks still need your
+attention. Open the [recap](brain/architecture/acceptance.md) for the queue
+fix and watch recovery after a lost response. To try a different failure,
+open the same test queue just before the write and interrupt it yourself.
+You should never have to rebuild the agent's test environment. The release
+record distinguishes what you tried, what you watched and what went untested.
+
 This is the experience we want, including when the proposed change is to
 PRetorium itself. The [roadmap](ROADMAP.md) tracks what exists.
 

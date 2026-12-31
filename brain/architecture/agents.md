@@ -41,6 +41,10 @@ Skills describe priorities, tradeoffs, investigation and escalation. The
 harness owns task selection, scheduling and context isolation. PRetorium
 must work with a single human contributor as well as many parallel agents.
 
+When the task spans several PRs, the caller gathers the [task recap](acceptance.md)
+after checking the combined result. Gitruvius reports which tasks still need a
+human decision before publication. Mergeval's work ends at integration.
+
 Test competing implementations only where there is real design uncertainty.
 Give builders the same requirements and separate contexts. Where practicable,
 withhold authorship, builder rationale and other reviews until the independent

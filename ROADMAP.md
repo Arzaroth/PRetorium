@@ -46,6 +46,15 @@ measured results. None is a prerequisite for M5.
 
 - [ ] Automate candidate submission, review budgets, slot allocation, evidence freshness and zero-work detection. Remove redundant procedure from skills once invalid actions are reliably refused.
 - [ ] Demonstrate the [agent workflow](brain/architecture/agents.md) with a human and different harnesses using the same operations.
+- [ ] Exercise repository protections in disposable copies with representative identities. Prove a builder cannot publish a trusted review, relax its own checks, write the protected branch or publish a release.
+- [ ] Evaluate narrowly delegated merge authority offline. Let reviewers require more scrutiny. Preserve every mandatory check and explicit operator consent for each head until a separate decision changes that rule.
+
+#### Require human acceptance before a GitHub Release
+
+- [ ] Review the combined result of every in-scope task against its original goal. Have the agent open one [recap issue](brain/architecture/acceptance.md) across all its PRs. Include a short video for interactions, screenshots for visual changes or a reproducible trace for other behavior.
+- [ ] Put **Try it yourself** beside the recording. Open the same build with sample data ready at the step worth testing. Prove a reviewer can try a different input and reset without preparing a checkout, services or fixtures.
+- [ ] Let an authorized human record what they tested personally, what they reviewed from the agent and what remains untested. Support requesting changes. Require a reason for accepting a testing gap where policy permits it.
+- [ ] Have Gitruvius list outstanding decisions for the exact component release. Block publication if even one covered change lacks current human acceptance. Demonstrate that a later fix invalidates stale acceptance and that accepting a task cannot publish a release.
 
 ### M7 - Detect defects earlier
 
@@ -60,6 +69,7 @@ measured results. None is a prerequisite for M5.
 
 - [ ] Build a [held-out corpus](brain/architecture/evaluations.md) of verified defects, meaningful surviving mutations, false alarms and valid changes. Run blinded skill comparisons, remove one rule at a time and measure its contribution.
 - [ ] Track human minutes, cost, misses, false blocks and recurrence over comparable work. Keep mandatory safety rules independent of experimental scores.
+- [ ] Measure time to first interaction, setup failures, abandoned trials, defects found at acceptance and escapes after release. Separate hands-on tests, evidence reviews and accepted testing gaps.
 
 ### M10 - Scale integration if the queue limits throughput
 
