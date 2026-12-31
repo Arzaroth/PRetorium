@@ -78,15 +78,23 @@ case, the release stays blocked.
    and artifact digests without writing. For an initial release, account for
    the full component history. Derive included changes from trusted history
    and build inputs, including shared code. Resolve every covered change to
-   its PRs and tasks. Block on unknown scope, missing links or partial tasks.
+   its PRs and tasks. Block on unknown scope or missing links. Require
+   acceptance of the complete task, including work in other components.
+   For this component check that the build contains all its required changes
+   and works with the versions of its peers that will be in use.
 2. Show each blocking task with its issue, reason, next action and who can
    take it. Recheck acceptance after changes to the task, evidence or policy.
    If a later change could alter the tested outcome, repeat the affected
    checks and renew acceptance. Treat unknown impact as affected.
-3. Before publishing, the trusted release workflow rechecks the exact inputs
-   and current decisions. Block on missing, stale, withdrawn or unverifiable
-   acceptance. Require separate permission to publish. Keep the decision
-   summary with the release. Acceptance grants no merge or deployment rights.
+3. Require separate permission to publish. The trusted workflow must order
+   changes to acceptance and the final decision to publish through the same
+   authority. In one atomic operation, verify the exact inputs and current
+   decisions and commit to one publication. Missing, stale, withdrawn or
+   unverifiable acceptance blocks that operation. Show this cutoff to the
+   human. A later withdrawal raises an alert for the release owner and
+   blocks future attempts. It cannot recall a write already committed.
+   Keep the decision summary with the release. Acceptance grants no merge
+   or deployment rights.
 
 An advisory CLI check alone cannot enforce this rule. Before claiming
 enforcement, restrict publication to the checked path and demonstrate that
@@ -100,6 +108,11 @@ Keep deployment and agent scheduling outside PRetorium.
   starting rows and build each time. Refuse a mismatched build.
 - Include two tasks in one release. Accepting one leaves the second blocking.
   An unrelated task outside the release has no effect.
+- Accept a task spanning a CLI and a service. Allow the CLI to ship alone
+  when it works with the deployed service. Block a missing CLI change or
+  a dependency on an unavailable service version.
+- Pause after preview. A withdrawal recorded before the publication cutoff
+  must prevent the write. A withdrawal just after it must alert the owner.
 - Merge a follow-up that changes the export after the human watched the video.
   Reject the old decision, even if the recap issue is closed.
 - Omit the export PR, remove its issue link or substitute a bot's acceptance.
