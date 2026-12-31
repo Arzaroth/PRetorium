@@ -1,25 +1,79 @@
-# Component boundaries (Planned)
+# Component boundaries (planned)
 
-[Milestones M0 and M1](../../ROADMAP.md) put the contracts beside their implementations. One change to a review record can then exercise its producer and consumers together.
+PRetorium is one repository with three independently shipped programs. A change
+that affects all three gets one diff, one review history and one set of checks.
+The [authority decision](../decisions/DEC-20261230-9218f0-boundaries.md) keeps
+the programs separate where they act on the world.
 
-| Component | Input | Output | Boundary |
-| --- | --- | --- | --- |
-| sOCRates | PR snapshot, trusted policy and review attempts | Review evidence tied to a head | Workers assess the change. Only the publisher can post the result. |
-| Mergeval | Trusted forge state, evidence, approvals and queue state | A merge decision and a verified integration | Own App, merge policy, queue, recovery ledger and credentials. |
-| Gitruvius | Trusted desired state and observed Git objects | Explainable differences and an exit status | No service identity or merge power. A future repair mode would need explicit, scoped access. |
+| Program | Responsibility | Authority |
+| --- | --- | --- |
+| Gitruvius | Prepare and inspect candidates, run checks, audit repositories and handle explicit PR, baseline, forge and release operations | Read by default. A mutation requires an explicit command, named scope and the caller's existing permissions. No service identity or independent merge power. |
+| sOCRates | Assess a particular change and publish evidence of scope, attempts and findings | Isolated workers assess. Only the publisher can post using the review App. |
+| Mergeval | Verify eligibility, serialize integration, reconcile writes and verify the result | Separate merge App, policy, approvals, queue and recovery ledger. Only an authorized operator can enqueue a reviewed head. |
 
-## One change through the system
+## One workspace
 
-A contributor updates a PR. sOCRates reviews that head and publishes a result. Mergeval reads the actual PR and authenticates the result, rechecks approvals, required CI, policy, current head and target, then decides whether it may merge. A new push invalidates old evidence for that decision. Gitruvius can flag a missing workflow in the same repository without participating in the merge.
+| Planned location | Contents |
+| --- | --- |
+| Repository root | One baseline, toolchain pins, dependency resolution, task entry points, CI, security policy, handbook, roadmap and decision history |
+| `apps/socrates/`, `apps/mergeval/`, `cmd/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
+| `libs/` | Shared implementations where callers agree on semantics, such as stable forge IDs, evidence decoding and pure policy checks |
+| `contracts/` | Versioned schemas and shared examples with independently defined expected results |
+| `assets/baseline/` | Templates Gitruvius distributes to managed repositories |
+| `tests/` | Cross-program integration, parity, migration and evaluation cases |
 
-## What to share
+Run tasks from the root, with optional component selection for development.
+A component can need its own build manifest, browser tests or data migrations.
+Register those requirements in the root build. Do not copy the baseline,
+workflow suite, tool pins, skill set or governance scripts into component
+directories. Generate consumer templates from the same rules the root checks
+use and test them in disposable repositories.
 
-Start with fixtures. Extract repository IDs, PR references, commit identities, read-only Git operations, evidence decoding and pure policy predicates when two consumers use the same semantics. Keep the callers responsible for authorization and side effects. A repository's current name is a display value. Use the forge and stable repository ID for identity.
+A change to a shared parser runs the producer and every consuming suite. A UI
+change exercises the affected UI and its program. Changes to tool selection,
+root policy or dependency mapping run all suites. Unknown impact also selects
+all suites. A fast local selection cannot narrow the trusted CI requirements.
 
-Build three separate executables. Pin the toolchain at the root. Give each component its own tests, deployment manifest, change history and independently reversible version. Run every affected suite when shared code changes. Keep signing keys, installation tokens, writable state, queues and deployment jobs separate. Review workers must never receive publisher or merge credentials.
+Give each program a version namespace, artifact digest, release history and
+rollback build. Test the supported combinations of released producers and
+consumers. A shared commit never implies a coordinated deployment. Keep keys,
+writable state, signing, release permissions and recovery records separate.
 
-A candidate layout is `apps/socrates`, `apps/mergeval`, `cmd/gitruvius` and `contracts`. Confirm it against real build paths in the rehearsal. Share dashboard controls only if both Vue frontends benefit. Keep their authentication and data access separate.
+## How PRetorium checks itself
+
+The candidate can demonstrate that a new checker works. It cannot grant that
+checker authority over the PR that introduces it.
+
+1. **Bootstrap.** Keep the existing reviewed root checks and normal forge
+   review until separately approved builds exist. Use an independently
+   controlled reference workflow, policy and fixtures to qualify the first
+   build. Record the approved revision and artifact digest outside candidate
+   control. No first build depends on an earlier Gitruvius binary.
+2. **Check a change.** Run the pinned trusted Gitruvius and policy against the
+   candidate. Run the proposed tools separately on the same fixtures, with
+   disposable state, no production credentials and no write access to the
+   trusted results. Compare decisions, work actually performed and intended
+   effects. A passing candidate run cannot substitute for a missing trusted run.
+3. **Review and integrate.** Where enrolled, the deployed sOCRates reviews
+   changes to sOCRates. The deployed Mergeval integrates changes to Mergeval
+   after fresh consent. Proposed builds can replay events but cannot publish,
+   enqueue or merge. Require independent scrutiny of any intended change to
+   the rules or expected results.
+4. **Promote separately.** After integration and release verification, an
+   authorized operator can advance the pin for subsequent changes. Preserve
+   the previous build and a tested recovery path. If the trusted path fails,
+   hold the operation and restore it. Never fall back to the candidate.
+
+For example, a PR removes a required test and edits the selector to report
+success on an empty set. The previous trusted policy still expects that test.
+The missing result blocks the change even if the new selector reports green.
+
+This is a target design. PRetorium has no deployed checker of its own today.
+Enrolling a service, promoting a build and changing merge policy each require
+separate authorization.
 
 ## Sources
 
-[Project scope](../../README.md), [delivery order](../../ROADMAP.md) and [migration evidence](../migration.md).
+- [Workspace trust decision](../decisions/DEC-20261231-2e9da2-trusted-workspace.md) and [verification contract](verification.md)
+- [Existing root checks](../../mise-tasks/check), [delivery gate](../../mise-tasks/gate) and [documentation tests](../../.repo/test)
+- [Migration and parity tests](../migration.md) and [private operator inputs](../inventory.md)

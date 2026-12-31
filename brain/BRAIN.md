@@ -3,6 +3,9 @@
 - [What are we trying to improve?](../VISION.md) Start with the engineering principles and the lost-response example.
 - [What should I work on next?](../TODO.md) The [roadmap](../ROADMAP.md) gives the order and completion criteria.
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
+- [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
+- [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
+- [How will we evaluate skills, reviewers and checks?](architecture/evaluations.md)
 - [What moves, and how do we roll back?](migration.md) Start with the pinned sources and the review contract.
 - [Why Blood? What happens to Python and Lua?](languages.md)
 - [Which records belong outside this repository?](inventory.md)
