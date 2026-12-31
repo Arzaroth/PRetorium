@@ -35,6 +35,68 @@ Distinguish waiting for CI, a reproducible defect, a decision requiring an
 operator and an unknown write outcome. Avoid making agents parse PR comments
 or reconstruct eligibility from a sequence of shell commands.
 
+## Preserve intent across PRs
+
+Before work starts, record the goal, excluded work, behavior to preserve,
+settled decisions and observable acceptance cases. Pin the reference build
+and link the agreed plan version to the task. Reuse the caller's plan.
+Keep this record available after a restart or a change of agent.
+
+At each PR, show which cases the cumulative change satisfies, contradicts
+or leaves open. At milestones and before acceptance, give an independent
+reviewer the original plan, approved amendments and combined diff. Flag
+scope growth, reversed decisions and weaker checks. Let the designated
+human amend the plan explicitly. Keep the reason and prior version, then
+recheck affected evidence and acceptance. A builder editing a test cannot
+change the agreed outcome.
+
+On return, show the operator what changed since the last checkpoint. Group
+related questions by decision. Identify the steps each answer blocks and
+leave unrelated work free to proceed. Reading this summary cannot approve
+a change or start a new run.
+
+For example, one PR adds a retry. The next replaces "exactly one write"
+with "eventually succeeds". Replay the original lost-response case with
+an independent count of writes. Report a duplicate even if both PRs pass.
+Also test a legitimate change to the expected message. An approved wording
+change leaves the single-write rule intact.
+
+## Keep capacity for urgent work
+
+Let the operator reserve capacity in each shared quota window and decide
+who can use it. Background work cannot promote itself to urgent. Gitruvius
+should report the limiting window, observation time, outstanding commitments,
+reserve and earliest useful recheck when known. Keep account details private.
+
+For each fixed window, divide the available background allowance by the
+time left until reset to estimate a sustainable rate. For rolling limits,
+use the provider's replenishment schedule. Let the caller slow down or
+checkpoint at a safe boundary when it gets ahead of that pace.
+
+Before each step, verify who can draw on the reserve. In every applicable
+window subtract outstanding commitments absent from the usage reading,
+including parallel builders, retries and reviews. Withhold the reserve from
+background work. Authorized urgent work can draw on it up to the remaining
+uncommitted allowance. Require the step's maximum cost to fit every window.
+A short window resetting does not replenish the weekly allowance.
+
+A guarantee requires exclusive control over spending or a provider-enforced
+partition. Reserve capacity atomically across callers and windows. Reconcile
+actual usage before returning unused capacity. If another client can spend
+the same allowance outside that control, the cost is unbounded or usage is
+stale or unknown, report advisory status. Pause unattended steps that require
+a guarantee. Save progress and recheck before resuming.
+Quota pressure never relaxes a mandatory check or increases a review budget.
+
+In a rehearsal, leave 30 units in the weekly allowance and reserve 20 for
+urgent work. Give the short window enough capacity for both kinds of work.
+Two background callers each request 8. Admit one and hold the other.
+Verify that an authorized urgent task can still use 20 after the short
+window resets. Restart during a reservation without losing or counting it
+twice. Repeat with a stale reading and with another client spending between
+readings. In both cases require advisory status and hold work that needs a
+guaranteed reserve.
+
 ## What stays with the caller
 
 Skills describe priorities, tradeoffs, investigation and escalation. The
@@ -54,5 +116,6 @@ A second model or service name alone does not establish independence.
 
 ## Sources
 
+- [Autonomous work decision](../decisions/DEC-20261231-efc5fa-autonomous-work.md)
 - [Engineering principles](../../VISION.md) and [component boundaries](platform.md)
 - [Candidate evidence decision](../decisions/DEC-20261231-229250-candidate-evidence.md) and [recovery rehearsal](../migration.md)

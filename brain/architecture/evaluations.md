@@ -31,6 +31,7 @@ detected the defect and produced a false alarm. Record both outcomes.
 | --- | --- | --- |
 | Skill edit | Current skill, proposed edit and a version with the rule removed | Task success, missed defects, unnecessary interventions and context cost |
 | Reviewer | Blind independent reviewers versus one reviewer at the same budget | Confirmed catches, misses and false blockers by defect class |
+| Domain knowledge | Automate testable rules first. Give a general reviewer and a specialist the same checks, domain examples and budget. | Confirmed catches beyond the shared checks, false blocks and time spent verifying claims |
 | Competing builders | Independent implementations versus a single builder at equal total cost | Correctness on held-out tasks, rework and time to an acceptable result |
 | Mechanical check | Existing gate and proposed gate in parallel on recorded cases | Newly caught violations, valid changes blocked and added runtime |
 
@@ -49,6 +50,17 @@ abandoned attempts, rework, model cost, runner minutes and time waiting for
 review, queue admission and integration separately. State the denominator
 and include costs from failed attempts. A rise in catches can also mean more
 defects were introduced. Check downstream outcomes before crediting a gate.
+
+Count interruptions separately from minutes. A ten-minute planning session
+and twenty thirty-second questions take the same time. Only one scatters
+interruptions throughout the day. Track repeated decisions, time blocked on a human, longest
+uninterrupted run and rework after a late discovery of misunderstood intent.
+
+Replay the same workload with and without [quota pacing](agents.md#keep-capacity-for-urgent-work).
+Inject an urgent request late in the week. Measure its wait, reserve breaches,
+background tasks completed or abandoned and unused capacity at reset. Include
+the cost of retries and resuming paused work. A system that stops all background
+work would protect the reserve while delivering nothing.
 
 ## Sources
 

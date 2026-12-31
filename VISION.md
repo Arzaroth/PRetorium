@@ -27,6 +27,11 @@ open the same test queue just before the write and interrupt it yourself.
 You should never have to rebuild the agent's test environment. The release
 record distinguishes what you tried, what you watched and what went untested.
 
+If the fix takes several days, you should be able to leave it running and
+still have quota for an urgent incident. When you return, you can see which
+decisions need you and compare the same failure on the original and fixed
+builds, even if a different agent finished the work.
+
 This is the experience we want, including when the proposed change is to
 PRetorium itself. The [roadmap](ROADMAP.md) tracks what exists.
 
