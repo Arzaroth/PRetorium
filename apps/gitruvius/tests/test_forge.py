@@ -96,7 +96,8 @@ print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
         (self.root / "calls").write_text("")
         result = self.ours(*args)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-        self.assertEqual(result.stderr, error and error + "\n")
+        if error is not None:
+            self.assertEqual(result.stderr, error and error + "\n")
         return result.stdout
 
     def calls(self):

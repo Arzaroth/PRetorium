@@ -1,5 +1,6 @@
 import json
 
+from test_gitruvius import ROOT
 from test_forge import HEAD, HUB, LAB, PROJECT, TIP, Forge, page, pull, note, thread
 
 BASE = "repos/owner/name"
@@ -68,6 +69,22 @@ class Refusals(Change):
                 self.answers[place] = answer
                 self.pr("comment", "Done", code=code, error=says)
                 self.assertEqual(self.sent(), [("POST", place, {"body": "Done"})])
+
+    def test_the_operator_contract(self):
+        cases = json.loads((ROOT / "contracts/operations/cases.json").read_text())["cases"]
+        cases = [case for case in cases if case["steps"][0]["helper"].endswith("prctl.py")]
+        self.assertEqual(len(cases), 6)
+        for case in cases:
+            with self.subTest(case["id"]):
+                (step,), wanted = case["steps"], case.get("expect", case["steps"])[0]
+                repo = step["args"][:2] if step["args"][0] == "--repo" else []
+                action = step["args"][len(repo):]
+                head = ["--head", HEAD] if case["id"] == "merge-reply-lost" else []
+                self.answers = {place.split(" ")[1]: reply for place in wanted["writes"] for reply in step["replies"] if "fail" in reply}
+                self.answers["repos/example-owner/example/pulls/1"] = {"merged": False, "head": {"sha": HEAD, "ref": "topic", "repo": {"id": 5}}, "base": {"repo": {"id": 5}}}
+                result = self.ask("pr", *action, *repo, *head, code=wanted["exit"], error=None)
+                self.assertEqual([f"{method} {place}" for method, place, _ in self.sent()], wanted["writes"], result)
+                self.assertEqual(len(self.calls()) > len(wanted["writes"]) + 1, "reads_back" in wanted)
 
 
 class Conversations(Change):

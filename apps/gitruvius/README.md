@@ -50,8 +50,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 
 Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
 commands, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
-The ten commands from `pr create` to `pr refresh-diff` change a PR. The others only read. The exit status is 0 for success, 1 for a refusal
-or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
+The ten commands from `pr create` to `pr refresh-diff` change a PR. The others only read. The exit status is 0 for
+success, 1 for a refusal or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
 address ends with 64. The release commands also use 2 when the tag starts nothing and 3 when time runs out.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
