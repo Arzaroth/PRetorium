@@ -15,7 +15,9 @@ LEAK = {"tool": "betterleaks", "path": "a\n##[x", "line": 3, "column": 0, "rule"
 MEASURED = {"version": 1, "base": "b" * 40, "head": "a" * 40, "measured_base": "c" * 40, "workload": "sample", "samples": 11, "metrics": [[1.5, 2, 3], [2, 3.25, 4]]}
 
 
-class Tools(Parity):
+class Installed(Parity):
+    """A project that pins a stand-in for TarsCI."""
+
     def setUp(self):
         super().setUp()
         self.bin = self.root / "bin"
@@ -37,8 +39,10 @@ class Tools(Parity):
             self.pin({"tarsci": {"version": version, "digest": "sha256:" + sha256(program.read_bytes()).hexdigest()}})
 
     def pin(self, tools, version=3):
-        self.write(".repo/baseline.json", json.dumps({"version": version, "tools": tools, "files": {}}))
+        self.write(".repo/baseline.json", json.dumps({"version": version, "tools": tools, "files": {}, "executable": []}))
 
+
+class Tools(Installed):
     def refuse(self, says, *args, ran=False):
         result = self.ours(*(args or ("security", "scan")))
         self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)

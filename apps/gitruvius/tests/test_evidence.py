@@ -17,7 +17,9 @@ def rest(row):
     return {"context": "OCR / review", "state": row["state"], "description": row["description"], "creator": {"login": row["creator"]}}
 
 
-class Evidence(Forge):
+class Prepared(Forge):
+    """Answers what GitHub would for a shared review case."""
+
     def prepare(self, case):
         head = case.get("head_after_read", HEAD)
         target = case.get("target", {"merge_base": VALUES["$BASE"]})
@@ -37,6 +39,8 @@ class Evidence(Forge):
         }
         return head
 
+
+class Evidence(Prepared):
     def evidence(self, *args, **options):
         return self.ask("review", "evidence", "1", "--repo", "github.com/example-owner/example", "--publisher", PUBLISHER, *args, **options)
 
