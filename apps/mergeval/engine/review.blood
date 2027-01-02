@@ -28,8 +28,11 @@ priv fn verdict(body: str) -> bool {
     let pieces = body.split("Actionable comments posted: ")
     for i in 1..pieces.len() {
         let s = pieces[i]
-        let at: u64 = if s.starts_with("[") { 1 } else { 0 }
-        if s.len() > at && s.byte(at) >= 48 && s.byte(at) <= 57 { return true }
+        let linked = s.starts_with("[")
+        let start: u64 = if linked { 1 } else { 0 }
+        let end = start
+        while end < s.len() && s.byte(end) >= 48 && s.byte(end) <= 57 { end += 1 }
+        if end > start && (!linked || s[end..].starts_with("](")) { return true }
     }
     false
 }
@@ -128,7 +131,8 @@ test "CodeRabbit verdict requires an actual count or explicit zero" {
     assert verdict("<!-- actionable-findings-layout:v1 -->\n\n<!-- review-body-findings -->")
     assert !verdict("Actionable comments posted: pending")
     assert !verdict("Actionable comments posted: [pending](<https://example.com>)")
-    assert !verdict("Actionable comments posted: [")
+    assert !verdict("Actionable comments posted: [2 pending](<https://example.com>)")
+    assert !verdict("Actionable comments posted: [2")
     assert !verdict("<!-- actionable-findings-layout:v1 -->")
     assert verdict("No actionable comments were generated")
 }
