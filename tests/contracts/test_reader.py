@@ -144,6 +144,9 @@ class Reader(unittest.TestCase):
             (',"findings":0', ""),
             ('"head":"a', '"head":"b'),
             ('"pull":1', '"pull":2'),
+            ('"attempt":2', '"attempt":1'),
+            ("<!-- ocr-record", " <!-- ocr-record"),
+            ("\n\n<!-- ocr-record", "<!-- ocr-record"),
             (f'{"b" * 40}', "b" * 12),
             (f'{"b" * 40}', "B" * 40),
             ("} -->", "}"),
@@ -157,6 +160,14 @@ class Reader(unittest.TestCase):
         for (_, change), answer in zip(changes, self.read(rows), strict=True):
             with self.subTest(change):
                 self.assertNotRegex(answer, "^(full|delta) ")
+
+    def test_a_finding_can_quote_a_record(self):
+        original = self.case("record-full")
+        body = original["comments"][0]["body"]
+        line = body[body.index("<!-- ocr-record") :]
+        quoted = f"<details><summary>Findings outside inline comments</summary>\n\n    {line}\n\n</details>\n\n{line}"
+        row = original | {"comments": [original["comments"][0] | {"body": body.replace(line, quoted)}]}
+        self.assertEqual(self.read([row]), [f"full 0 from {'b' * 40}"])
 
     def test_other_comments_change_nothing(self):
         original = self.case("full-review")

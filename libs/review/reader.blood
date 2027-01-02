@@ -24,6 +24,7 @@ priv struct Record {
 /// A delta counts only if `published` confirms the commit it starts from.
 pub enum Verdict { Full(Review), Delta(Review), Rejected(str) }
 
+priv const FIRST: str = "Initial review · One follow-up available on new commits."
 priv const FOLLOWUP: str = "Final review (2/2) · "
 
 priv struct Claim { label: str, files: u64, excluded: u64, findings: u64 }
@@ -83,8 +84,12 @@ priv const RECORD: str = "<!-- ocr-record-"
 
 priv fn recorded(subject: Subject, claim: Claim, lines: Vec<str>, move reading: Reading) -> Reading {
     let .Report(review) = reading.clone() else { return reading }
-    for i in 1..lines.len() - 1 { if lines[i].starts_with(RECORD) { return .Broken("malformed-record") } }
     let last = lines[lines.len() - 1].clone()
+    // Findings are quoted in indented blocks and can mention a record.
+    for i in 1..lines.len() {
+        let own = i + 1 == lines.len() && last.starts_with(RECORD)
+        if !own && !lines[i].starts_with("    ") && lines[i].contains(RECORD) { return .Broken("malformed-record") }
+    }
     if !last.starts_with(RECORD) { return reading }
     let opening = "${RECORD}v1 "
     if !last.starts_with(opening) { return .Broken("unknown-record") }
@@ -95,7 +100,8 @@ priv fn recorded(subject: Subject, claim: Claim, lines: Vec<str>, move reading: 
     if record.version != 1 { return .Broken("unknown-record") }
     if record.forge != subject.forge || record.repository != subject.repository_id || record.pull != subject.number ||
         record.head != subject.head { return .Broken("wrong-subject") }
-    if record.files != claim.files || record.excluded != claim.excluded || record.findings != claim.findings {
+    let attempt: u64 = if claim.files == 0 { 0 } else if lines[1] == FIRST { 1 } else { 2 }
+    if record.attempt != attempt || record.files != claim.files || record.excluded != claim.excluded || record.findings != claim.findings {
         return .Broken("conflicting")
     }
     let count: u64 = if review.start.is_empty() { 1 } else { 2 }
@@ -138,7 +144,7 @@ priv fn covered(short: str, claim: Claim) -> str { "\x60$short\x60 · ${claim.fi
 priv fn report(head: str, claim: Claim, lines: Vec<str>) -> Reading {
     if lines.len() < 3 { return .Broken("malformed-report") }
     let short = head[0..12].clone()
-    let first = lines[1] == "Initial review · One follow-up available on new commits." ||
+    let first = lines[1] == FIRST ||
         lines[1] == "Initial review · No follow-up remains for this PR."
     let start = if first { "" } else { started(lines[1], FOLLOWUP, "..$short only. Earlier findings were not rechecked.") }
     let label = titled(lines[2])
