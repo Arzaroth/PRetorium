@@ -11,9 +11,9 @@ for the source ledger, parity cases, cutover sequence and rollback.
 - [x] Confirm the [frozen revisions](brain/migration.md#source-ledger).
 - [x] Resolve source and artwork rights. Rehearse [history preservation](brain/migration.md#m1---import-in-reviewable-parts).
 - [x] Define the [operator commands, permissions and baseline format](contracts/operations/README.md).
-- [ ] Inventory consumers, external references and baseline variants.
+- [x] Inventory consumers, external references and baseline variants privately. Repeat it at M4.
 - [x] Capture [review fixtures](contracts/review/README.md) and expected authorization decisions. Reproduce the heading mismatch and the full review on the last attempt.
-- [ ] Capture sanitized examples of agent friction, missed defects and false alarms.
+- [x] Capture sanitized examples of [agent friction, missed defects and false alarms](contracts/evaluation/README.md).
 
 ## M1 - Establish the Blood workspace
 
