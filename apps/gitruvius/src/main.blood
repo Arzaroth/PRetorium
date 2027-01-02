@@ -3,12 +3,13 @@ namespace gitruvius
 priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]"
 
 /// What one command accepts besides its two words.
-priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
+priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str>, optional: bool = false }
 
 priv fn shape(name: str) -> Option<Shape> {
     match name {
-        "decisions new" => .Some(Shape { words: 1, values: [], flags: ["--adr"] })
-        "decisions why" | "version locations" | "version verify" | "release preflight" => .Some(Shape { words: 1, values: [], flags: [] })
+        "decisions new" => .Some(Shape { words: 1, values: [], flags: ["--adr"], optional: true })
+        "decisions why" => .Some(Shape { words: 1, values: [], flags: [], optional: true })
+        "version locations" | "version verify" | "release preflight" => .Some(Shape { words: 1, values: [], flags: [] })
         "decisions check" | "review limits" => .Some(Shape { words: 0, values: ["--base"], flags: [] })
         "brain check" => .Some(Shape { words: 0, values: ["--base"], flags: ["--audit"] })
         "docs scope" | "docs impacted" => .Some(Shape { words: 0, values: ["--since"], flags: ["--full"] })
@@ -49,7 +50,7 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         if value.starts_with("-") { return .None }
         out.options.insert(name, value)
     }
-    if out.name.is_empty() || words.len() != 2 + allowed.words || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
+    if out.name.is_empty() || words.len() > 2 + allowed.words || (allowed.words == 1 && !allowed.optional && out.word.is_empty()) || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
 }
 
 /// What a command prints, why it refuses and its exit code.

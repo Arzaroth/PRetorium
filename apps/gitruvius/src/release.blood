@@ -48,8 +48,23 @@ priv fn trigger(doc: yaml.Doc, tag: str) -> Option<Trigger> {
     .Some(any)
 }
 
-priv fn publishes(text: str) -> bool {
-    for part in ["action-gh-release", "gh release create", "softprops", "create-release"] { if text.contains(part) { return true } }
+priv fn creates(text: str) -> bool {
+    for line in text.lines() {
+        if line.trim().starts_with("#") { continue }
+        for part in ["action-gh-release", "gh release create", "softprops", "create-release"] { if line.contains(part) { return true } }
+    }
+    false
+}
+
+/// Whether a job or one of its steps uses an action or runs a command that creates a release.
+priv fn publishes(doc: yaml.Doc) -> bool {
+    let jobs = child(doc, doc.root_id() ?? return false, "jobs") ?? return false
+    for i in 0..doc.child_count(jobs) {
+        let job = doc.resolve(doc.at(jobs, i) ?? continue) ?? continue
+        let parts = [job].to_vec()
+        if child(doc, job, "steps") is .Some(steps) { for j in 0..doc.child_count(steps) { parts.push(doc.resolve(doc.at(steps, j) ?? continue) ?? continue) } }
+        for part in parts { for key in ["uses", "run"] { if child(doc, part, key) is .Some(value) { if creates(doc.as_str(value) ?? "") { return true } } } }
+    }
     false
 }
 
@@ -69,7 +84,7 @@ priv fn release_preflight(tag: str) -> Report needs { std.sys.Fs } fails { Probl
         out.push("workflow=$name patterns=${std.text.join(found.patterns, ",")} matches=${if found.matches { "yes" } else { "no" }}\n")
         if !found.matches { continue }
         matched += 1
-        if publishes(text) { ready = true }
+        if publishes(doc) { ready = true }
     }
     if ready { return plain("${out}result=ok\n") }
     out.push(
@@ -122,10 +137,10 @@ priv fn started(repo: str, tag: str) -> Vec<Started> needs { std.sys.Process } f
     out
 }
 
-priv fn released(repo: str, tag: str) -> str needs { std.sys.Process } {
+priv fn released(repo: str, tag: str) -> str needs { std.sys.Process } fails { Problem } {
     let name = ""
     std.enc.push_percent(mut name, tag, .Path)
-    let answer = forge("repos/$repo/releases/tags/$name") catch { Problem { .. } => return "" }
+    let answer = forge("repos/$repo/releases/tags/$name") catch { Problem { message } => if message.contains("HTTP 404") { return "" } else { fail problem(message) } }
     if text_of(answer, "tag_name") == tag { text_of(answer, "html_url") } else { "" }
 }
 
@@ -133,6 +148,15 @@ priv fn seconds(call: Call, name: str, usual: u64) -> u64 fails { Problem } {
     let text = option(call, name)
     if text.is_empty() { return usual }
     std.num.parse_u64(text) catch { _ => fail problem("Expected a number of seconds for $name") }
+}
+
+priv fn rest(seconds: u64) needs { std.sys.Clock } { std.time.sleep(std.time.Duration { ns: (seconds * 1000000000).to_i64() }) }
+
+priv struct Poll { url: str, runs: Vec<Started> }
+
+priv fn poll(repo: str, tag: str) -> Poll needs { std.sys.Process } fails { Problem } {
+    let url = released(repo, tag)?
+    Poll { url, runs: if url.is_empty() { started(repo, tag)? } else { [] } }
 }
 
 /// Waits until the release exists, a workflow fails or nothing started.
@@ -144,11 +168,21 @@ priv fn release_watch(call: Call) -> Report needs { std.sys.Env, std.sys.Process
     let grace = seconds(call, "--grace", 90)?
     let start = std.sys.Clock.now()
     std.sys.Stdio.eprintln("watching $repo@$tag (timeout=${timeout}s interval=${interval}s)")
+    let failures: u64 = 0
     loop {
+        let found = poll(repo, tag) catch {
+            Problem { message } => {
+                failures += 1
+                if failures == 3 { fail problem(message) }
+                std.sys.Stdio.eprintln(message)
+                rest(interval)
+                continue
+            }
+        }
+        failures = 0
         let elapsed = (std.sys.Clock.now() - start) / 1000000000
-        let url = released(repo, tag)
-        if !url.is_empty() { return plain("verdict=released url=$url elapsed=${elapsed}s\n") }
-        let runs = started(repo, tag)?
+        if !found.url.is_empty() { return plain("verdict=released url=${found.url} elapsed=${elapsed}s\n") }
+        let runs = found.runs.clone()
         let going = runs.filter { item => item.status != "completed" }
         let failed = runs.filter { item => item.status == "completed" && item.conclusion != "success" && item.conclusion != "skipped" && item.conclusion != "neutral" }
         if runs.is_empty() && elapsed >= grace { return verdict("verdict=no_run elapsed=${elapsed}s hint=check_tag_pattern_with_preflight\n", 2) }
@@ -163,6 +197,7 @@ priv fn release_watch(call: Call) -> Report needs { std.sys.Env, std.sys.Process
             else if going.is_empty() { "t+${elapsed}s workflows passed, waiting for the release to appear" }
             else { "t+${elapsed}s run ${going[0].status}" }
         )
-        std.time.sleep(std.time.Duration { ns: (interval * 1000000000).to_i64() })
+        let limit = if runs.is_empty() && grace < timeout { grace } else { timeout }
+        rest(if limit - elapsed < interval { limit - elapsed } else { interval })
     }
 }

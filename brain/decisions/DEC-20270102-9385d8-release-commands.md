@@ -16,7 +16,7 @@
 
 **Tests** `apps/gitruvius/tests/test_releases.py` covers version files, tag patterns and a fake GitHub CLI that replays a release step by step. `apps/gitruvius/tests/run` can also run only the chosen cases.
 
-**Evidence** On 30 local repositories 111 of 120 answers were identical to the helpers. Eight of the others also list a workflow that every push starts. In the ninth the helper rejects a tag whose release exists. Both programs find that release on GitHub.
+**Evidence** On 30 local repositories 109 of 120 answers were identical to the helpers. Eight of the others also list a workflow that every push starts. Two no longer take `stage` for `tag`. In the last one the helper rejects a tag whose release exists. Both programs find that release on GitHub.
 
 **Revisit** When Gitruvius gets a forge library for the PR commands.
 

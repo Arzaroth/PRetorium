@@ -2,8 +2,14 @@ namespace gitruvius
 
 priv fn releasing(name: str) -> bool {
     let lowered = std.text.lower(name)
-    for word in ["release", "bump", "version", "publish", "tag"] { if lowered.contains(word) { return true } }
-    false
+    for word in ["release", "bump", "version", "publish"] { if lowered.contains(word) { return true } }
+    let last = ""
+    for c in lowered.chars() {
+        if std.text.is_alphanumeric(c) { std.text.push_char(mut last, c); continue }
+        if last == "tag" { return true }
+        last = ""
+    }
+    last == "tag"
 }
 
 priv struct Tool { kind: str, name: str, path: str, hint: str }
@@ -107,7 +113,7 @@ priv struct Hit { path: str, text: str }
 
 /// A literal search, because the key is not always spelled "version".
 priv fn hits(version: str) -> Vec<Hit> needs { std.sys.Process } fails { Problem } {
-    let found = run("git", ["grep", "-n", "-z", "--fixed-strings", "-e", version.clone()])?
+    let found = run("git", ["grep", "-n", "-z", "-I", "--fixed-strings", "-e", version.clone()])?
     if found.status != (.Code { code: 0 }) && found.status != (.Code { code: 1 }) { fail problem("git grep failed: ${found.stderr.trim()}") }
     let out: Vec<Hit> = []
     for line in found.stdout.split("\n") {

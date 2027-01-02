@@ -15,7 +15,8 @@ priv fn check_pattern(name: str) fails { Problem } {
 priv enum Dialect { Plain, Shell, Workflow }
 
 /// One step of a pattern and how often it repeats. An inverted empty set matches any character.
-priv struct Step { inverted: bool, set: Vec<(std.text.Char, std.text.Char)>, optional: bool, many: bool }
+/// A `folders` step matches any number of whole directories.
+priv struct Step { inverted: bool, set: Vec<(std.text.Char, std.text.Char)>, optional: bool, many: bool, folders: bool = false }
 
 priv fn points(text: str) -> Vec<std.text.Char> {
     let out: Vec<std.text.Char> = []
@@ -49,7 +50,13 @@ priv fn compile(pattern: str, dialect: Dialect) -> Vec<Step> {
         }
         if c == '*' {
             let deep = !workflow || (at < rule.len() && rule[at] == '*')
+            let first = at < 2 || rule[at - 2] == '/'
             if workflow && deep { at += 1 }
+            if workflow && deep && first && at < rule.len() && rule[at] == '/' {
+                at += 1
+                out.push(Step { inverted: true, set: [], optional: true, many: true, folders: true })
+                continue
+            }
             let slash: std.text.Char = '/'
             out.push(Step { inverted: true, set: if deep { [] } else { [(slash, slash)] }, optional: true, many: true })
             continue
@@ -82,7 +89,13 @@ priv fn matches(pattern: str, name: str, dialect: Dialect) -> bool {
     reached[0] = true
     for step in compile(pattern[head..].clone(), dialect) {
         let before = reached.clone()
+        let begun = false
         for j in 0..text.len() + 1 {
+            if step.folders {
+                reached[j] = before[j] || (begun && text[j - 1] == '/')
+                begun = begun || before[j]
+                continue
+            }
             reached[j] = (step.optional && before[j]) || (j > 0 && (before[j - 1] || (step.many && reached[j - 1])) && allows(step, text[j - 1]))
         }
     }

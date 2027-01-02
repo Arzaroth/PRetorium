@@ -38,7 +38,7 @@ class Versions(Commands):
         self.write("package.json", "{not json")
         self.assertEqual(self.answer("version", "discover", code=1), none)
         for name, text in {
-            ".claude/skills/release/SKILL.md": "", "mise-tasks/release": "", "scripts/bump.sh": "", "bin/publish": "", "tools/Tag": "",
+            ".claude/skills/release/SKILL.md": "", "mise-tasks/release": "", "scripts/bump.sh": "", "bin/publish": "", "tools/Tag": "", "tools/stage.sh": "", "bin/vintage": "",
             "mise.toml": '[tasks.release]\n[tasks."bump:minor"]\n[tasks.release.env]\n[tasks."release]\n', ".config/mise.toml": "[tasks.tag]\n",
             "package.json": '{"scripts": {"test": "x", "bump:minor": "y", "release": "z"}}',
             "Makefile": "release: build\nrelease.all::\n", ".justfile": "release version:\nbump:\n", "cliff.toml": "", "release.toml": "",
@@ -67,16 +67,16 @@ class Versions(Commands):
         self.write("other", "1x2x3\n")
         self.commit("files")
         self.assertEqual(self.answer("version", "locations", "1.2.3"), [
-            {"kind": "edit", "path": "Binary file blob matches", "hits": "1"}, {"kind": "edit", "path": "a:b.json", "hits": "1"},
+            {"kind": "edit", "path": "a:b.json", "hits": "1"},
             {"kind": "changelog", "path": "docs/CHANGELOG.md", "hits": "1", "hint": "handled as the changelog, not a bump"},
             {"kind": "edit", "path": "long.txt", "hits": "1"},
-            {"kind": "regenerate", "path": "sub/Cargo.lock", "hits": "2", "hint": "cargo update -w"}, {"result": "found", "files": "5"},
+            {"kind": "regenerate", "path": "sub/Cargo.lock", "hits": "2", "hint": "cargo update -w"}, {"result": "found", "files": "4"},
         ])
         result = self.ours("version", "verify", "1.2.3")
         self.assertEqual(result.returncode, 1)
         self.assertIn('stale=a:b.json line="1:  "Version": "1.2.3","\n', result.stdout)
         self.assertIn(f"stale=long.txt line=2:{'é' * 78}\n", result.stdout)
-        self.assertTrue(result.stdout.endswith("result=STALE files=3\n"))
+        self.assertTrue(result.stdout.endswith("result=STALE files=2\n"))
         for name in ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "poetry.lock", "uv.lock", "Gemfile.lock", "composer.lock",
                      "CHANGELOG.rst", "CHANGES.md", "NEWS.md", "HISTORY.md"):
             self.write(name, "4.5.6")
@@ -84,7 +84,7 @@ class Versions(Commands):
         self.assertEqual({row.get("kind") for row in self.answer("version", "locations", "4.5.6")}, {"regenerate", "changelog", None})
         self.answer("version", "verify", "4.5.6")
         self.answer("version", "verify", "--", "-O=x")
-        for args in (["locations"], ["verify", "1", "2"], ["discover", "1"]):
+        for args in (["locations"], ["locations", ""], ["verify", "1", "2"], ["discover", "1"]):
             self.assertEqual(self.ours("version", *args).returncode, 2)
         shutil.rmtree(self.repo / ".git")
         self.assertIn("git grep failed: fatal", self.ours("version", "verify", "1.2.3").stderr)
@@ -95,8 +95,17 @@ class Preflight(Commands):
         self.write(".github/workflows/release.yml", f"{trigger}\n{text}")
         return self.answer("release", "preflight", tag, **options)
 
+    def chosen(self, triggers, tag):
+        """The answer for each trigger, from one run over one workflow file per trigger."""
+        shutil.rmtree(self.repo / ".github", ignore_errors=True)
+        for number, trigger in enumerate(triggers):
+            self.write(f".github/workflows/{number:02}.yml", trigger)
+        answers = [row["matches"] for row in rows(self.ours("release", "preflight", tag).stdout) if "workflow" in row]
+        self.assertEqual(len(answers), len(triggers))
+        return [answer == "yes" for answer in answers]
+
     def test_which_tags_start_a_workflow(self):
-        for trigger, chosen in (
+        cases = (
             ("on:\n  push:\n    tags:\n      - 'v*'\n  workflow_dispatch:", True), ("on: {push: {tags: ['rel-*', \"v*\"]}}", True),
             ("on:\n  push:\n    # only releases\n    tags:   # here\n    - v*  # all", True), ("on: {push: {tags: v*}}", True),
             ("on: {push: {tags: ['v[0-9]+.[0-9]+.[0-9]+']}}", True), ("on: {push: {tags: ['v[0-9]+.[0-9]+']}}", False),
@@ -106,14 +115,30 @@ class Preflight(Commands):
             ("on: {push: {tags: []}}", False), ("on: {push: {tags-ignore: ['v2*']}}", True), ("on: {push: {tags-ignore: ['v*']}}", False),
             ("x: &tags ['v*']\non: {push: {tags: *tags}}", True), ("on: push", True), ("on: [pull_request, push]", True), ("on:\n  push:", True),
             ('"on": {push: {paths: [src]}}', True),
-        ):
-            with self.subTest(trigger=trigger):
-                found = self.check(trigger, code=0 if chosen else 2)
-                self.assertEqual(found[1]["matches"], "yes" if chosen else "no")
-                self.assertEqual(found[2]["result"], "ok" if chosen else "NO_MATCH")
+        )
+        answers = self.chosen([trigger for trigger, _ in cases], "v1.2.3")
+        for (trigger, wanted), answer in zip(cases, answers):
+            self.assertEqual(answer, wanted, trigger)
+        shutil.rmtree(self.repo / ".github")
+        self.assertEqual(self.check("on: {push: {tags: ['x']}}", code=2)[2]["result"], "NO_MATCH")
         found = self.check("on: {push: {tags: ['v*', 'x/**']}}", tag="x/1/2")
         self.assertEqual(found, [{"tag": "x/1/2"}, {"workflow": "release.yml", "patterns": "v*,x/**", "matches": "yes"}, {"result": "ok"}])
         self.check("on: {push: {tags: ['x/*']}}", tag="x/1/2", code=2)
+        patterns = ("**/v*", "a/**/v1", "a**/v1")
+        triggers = [f"on: {{push: {{tags: ['{pattern}']}}}}" for pattern in patterns]
+        for tag, wanted in (("v1", "**/v*"), ("a/v1", "**/v* a/**/v1 a**/v1"), ("a/b/v1", "**/v* a/**/v1 a**/v1"), ("ab/v1", "**/v* a**/v1"),
+                            ("av1", ""), ("a/b", ""), ("a/bv1", "")):
+            self.assertEqual([p for p, answer in zip(patterns, self.chosen(triggers, tag)) if answer], wanted.split(), tag)
+
+    def test_what_creates_a_release(self):
+        for jobs, creates in (
+            ("{a: {uses: o/r/.github/workflows/create-release.yml@v1}}", True), ("{a: {steps: [{run: x}]}, b: {steps: [{run: 'gh release create $T'}]}}", True),
+            ("{a: {name: gh release create, steps: [{name: softprops, run: make}]}}", False), ("{a: {steps: [{run: '# gh release create'}]}}", False),
+            ("{a: {steps: []}} # gh release create", False), ("", False),
+        ):
+            with self.subTest(jobs=jobs):
+                found = self.check("on: push", text=f"jobs: {jobs}\n", code=0 if creates else 2)
+                self.assertEqual(found[2]["result"], "ok" if creates else "match_but_no_release_step")
 
     def test_other_events_start_nothing(self):
         for trigger in ("on: {push: {branches: [main]}}", "on: {push: {branches-ignore: [main]}}", "on: {pull_request: {tags: ['v*']}}",
@@ -150,8 +175,8 @@ turn = (here / "calls").read_text().count("/actions/")
 steps = json.loads((here / "steps").read_text())
 runs, url = steps[min(turn, len(steps)) - 1 if "/actions/" in sys.argv[2] else min(turn, len(steps) - 1)]
 if "/releases/" in sys.argv[2]:
-    if not url:
-        sys.exit("HTTP 404")
+    if not url or url.startswith("HTTP"):
+        sys.exit(url or "gh: Not Found (HTTP 404)")
     print(json.dumps({{"tag_name": "v1", "html_url": url}}))
 elif isinstance(runs, str):
     sys.exit(runs) if runs.startswith("HTTP") else print(runs)
@@ -198,7 +223,9 @@ else:
 
     def test_refusals(self):
         for runs, says in (("HTTP 500", "gh failed: HTTP 500"), ("{}", "unreadable answer"), ("{", "unreadable answer")):
-            self.assertIn(says, self.watch([runs, ""], code=1)[1])
+            self.assertEqual(self.watch([runs, ""], code=1)[1].count(says), 3)
+        self.assertEqual(self.watch([[], "HTTP 403"], code=1)[1].count("gh failed: HTTP 403"), 3)
+        self.assertIn("released", self.watch(["HTTP 502", ""], ["HTTP 502", ""], [[], "https://release"])[0])
         self.assertIn("Expected a number of seconds for --grace", self.watch([[], ""], args=("--repo", "a/b", "--grace", "x"), code=1)[1])
         for name in ("a", "a/b/c", "a/", "a/b?x", "../b c"):
             self.assertIn("Name the repository", self.watch([[], ""], args=("--repo", name), code=1)[1])

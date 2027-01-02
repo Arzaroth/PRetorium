@@ -44,9 +44,12 @@ current directory and have no `--dir` option. They read only documents inside th
 checkout and count every file of a repository with a single commit as changed.
 
 `release preflight` follows GitHub's rules for tag patterns, where `+` repeats the character
-before it and `!` excludes a tag. It also lists workflows that every push starts.
+before it and `!` excludes a tag. It also lists workflows that every push starts. Only
+an action or a command of a job counts as a release step, not a comment.
 `release watch` looks at the latest run of each workflow. It reports a failure once no
-other run is in progress, and a skipped workflow is no failure.
+other run is in progress, and a skipped workflow is no failure. It gives up after three
+failed requests in a row. `version` commands skip binary files, and `stage` is no longer
+taken for `tag`.
 
 ## Check
 
