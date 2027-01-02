@@ -44,12 +44,12 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         let equals = position(arg, "=", 0) ?? arg.len()
         let name = arg[0..equals].clone()
         if !allowed.values.contains(name) { return .None }
-        if equals < arg.len() { out.options.insert(name, arg[equals + 1..].clone()); continue }
-        if i == args.len() || args[i].starts_with("-") { return .None }
-        out.options.insert(name, args[i].clone())
-        i += 1
+        let value = if equals < arg.len() { arg[equals + 1..].clone() } else { args.get_cloned(i) ?? return .None }
+        if equals == arg.len() { i += 1 }
+        if value.starts_with("-") { return .None }
+        out.options.insert(name, value)
     }
-    if words.len() < 2 { .None } else { .Some(out) }
+    if words.len() < 2 || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
 }
 
 /// What a command prints, why it refuses and whether it succeeds.

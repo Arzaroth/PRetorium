@@ -14,6 +14,7 @@ priv fn run(program: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Proc
     command.timeout_ns = 300000000000
     let out = std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
     if out.timed_out { fail problem("$program did not finish") }
+    if out.status is .Signal { number } { fail problem("$program was stopped by signal $number") }
     out
 }
 
