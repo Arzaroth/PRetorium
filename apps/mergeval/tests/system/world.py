@@ -5,6 +5,7 @@ import os
 import re
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from copy import deepcopy
@@ -195,6 +196,13 @@ class World:
             return reply(401)
         if not issued["iat"] <= time.time() < issued["exp"] <= issued["iat"] + 600:
             return reply(401)
+        owned = {
+            r.number
+            for r in self.repositories.values()
+            if r.installation == installation
+        }
+        if not body["repository_ids"] or not owned.issuperset(body["repository_ids"]):
+            return reply(422)
         secret = f"ghs_{len(self.tokens)}_" + oid(len(self.tokens), time.time())
         self.tokens[secret] = dict(
             installation=installation,
@@ -237,6 +245,8 @@ class World:
             return dict(type="file", sha=PREVIEW if found[1] else BLOB)
         if found := re.fullmatch(r"/actions/runs/(\d+)(/jobs\?per_page=100)?", path):
             run = self.runs.get(int(found[1]))
+            if run and run["repository"] != repository.name:
+                return None
             if found[2] and run:
                 job = dict(name="validate", run_attempt=1, conclusion=run["conclusion"])
                 return dict(total_count=1, jobs=[job])
@@ -393,7 +403,9 @@ class Forge(ThreadingHTTPServer):
         ).start()
 
     def handle_error(self, request, client_address):
-        pass
+        error = sys.exception()
+        if not isinstance(error, (ssl.SSLError, ConnectionError)):
+            self.world.broken.append(("request", repr(error)))
 
     def stop(self):
         self.shutdown()

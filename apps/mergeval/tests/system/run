@@ -8,10 +8,9 @@ MERGEVAL=$(printf '%q ' "$@")
 export here MERGEVAL
 
 jail() {
-    local work
+    set -euo pipefail
     work=$(mktemp -d)
-    # shellcheck disable=SC2064
-    trap "rm -rf '$work'" EXIT
+    trap 'rm -rf "$work"' EXIT
     openssl genrsa -out "$work/github.pem" 2048 2>/dev/null
     openssl rsa -in "$work/github.pem" -pubout -out "$work/public.pem" 2>/dev/null
     openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.github.com \
