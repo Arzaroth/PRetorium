@@ -292,7 +292,8 @@ def rollout(kit, target, checkouts, inventories, adaptations=None, lint=False):
     with ThreadPoolExecutor(4) as pool:
         report = list(pool.map(lambda project: project.rehearse(lint), projects))
     (target / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    shutil.rmtree(target / "copies", ignore_errors=True)
+    if (target / "copies").exists():
+        shutil.rmtree(target / "copies")
     return report
 
 

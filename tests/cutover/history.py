@@ -8,6 +8,7 @@ Reads the forge only. Keep the target private."""
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,12 @@ def call(*command, cwd=None):
 
 def listing(path):
     pages = json.loads(call("gh", "api", "--paginate", "--slurp", path + ("&" if "?" in path else "?") + "per_page=100"))
-    return [row for page in pages for row in (page if isinstance(page, list) else page["check_runs"])]
+    if pages and isinstance(pages[0], dict):
+        rows = [row for page in pages for row in page["check_runs"]]
+        if len(rows) != pages[0]["total_count"]:
+            raise SystemExit(f"{path} has {pages[0]['total_count']} entries and gave {len(rows)}")
+        return rows
+    return [row for page in pages for row in page]
 
 
 def totals(repository):
@@ -50,6 +56,8 @@ def totals(repository):
     pulls, issues = answer["pullRequests"], answer["issues"]
     if pulls["pageInfo"]["hasNextPage"] or issues["pageInfo"]["hasNextPage"]:
         raise SystemExit(f"{repository} has more than 100 issues or PRs, which this export cannot count")
+    if any(pull["reviewThreads"]["totalCount"] > len(pull["reviewThreads"]["nodes"]) for pull in pulls["nodes"]):
+        raise SystemExit(f"{repository} has a PR with more than 100 review threads, which this export cannot count")
     threads = [thread for pull in pulls["nodes"] for thread in pull["reviewThreads"]["nodes"]]
     return {
         "issues": issues["totalCount"] + pulls["totalCount"],
@@ -64,7 +72,7 @@ def totals(repository):
 def refs(text):
     """Branches, tags and PR heads. A bundle also lists HEAD, and GitHub lists its own merge previews."""
     rows = [line.split() for line in text.splitlines()]
-    return {name: commit for commit, name in rows if name.startswith("refs/") and not name.endswith(("/merge", "^{}"))}
+    return {name: commit for commit, name in rows if name.startswith("refs/") and not re.search(r"^refs/pull/\d+/merge$|\^\{\}$", name)}
 
 
 def restore(bundle, scratch):
@@ -83,7 +91,7 @@ def export(repository, target, address="https://github.com/"):
     found["reviews"] = [row for pull in found["pulls"] for row in listing(f"repos/{repository}/pulls/{pull['number']}/reviews")]
     heads = sorted({pull["head"]["sha"] for pull in found["pulls"]} | {pull["merge_commit_sha"] for pull in found["pulls"] if pull["merged_at"]})
     found["statuses"] = [row | {"commit": head} for head in heads for row in listing(f"repos/{repository}/commits/{head}/statuses")]
-    found["check-runs"] = [row for head in heads for row in listing(f"repos/{repository}/commits/{head}/check-runs")]
+    found["check-runs"] = [row for head in heads for row in listing(f"repos/{repository}/commits/{head}/check-runs?filter=all")]
     for name, rows in found.items():
         (folder / f"{name}.json").write_text(json.dumps(rows, indent=1) + "\n")
     with tempfile.TemporaryDirectory() as scratch:

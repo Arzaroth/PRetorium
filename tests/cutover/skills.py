@@ -35,7 +35,7 @@ def asked(text):
     """The commands in code of a page, with their options."""
     spans = re.findall(r"`(gitruvius [^`]+)`", re.sub(r"```.*?```", "", text, flags=re.S))
     for block in re.findall(r"```.*?```", text, re.S):
-        spans += re.findall(r"(?:^|\| )(gitruvius .+?)(?:\s{2,}|\s+#|$)", block, re.M)
+        spans += re.findall(r"(?:^\s*|\| +)(gitruvius\s.+?)(?:\s+#|$)", block, re.M)
     return [" ".join(span.split()) for span in spans]
 
 
