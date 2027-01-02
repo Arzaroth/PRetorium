@@ -180,12 +180,16 @@ def prepare(root):
             result = self.run_program("sample", str(limit), "sh", "-c", f"sleep 30 & echo $! > {child}; {script}", env=repo.env)
             stat = Path("/proc", child.read_text().strip(), "stat")
             for _ in range(100):
-                if not stat.exists() or stat.read_text().split()[2] == "Z":
+                try:
+                    if stat.read_text().split()[2] == "Z":
+                        return result
+                except OSError:
                     return result
                 time.sleep(0.02)
             self.fail("A child survived the sample")
 
-        self.assertGreater(json.loads(sample("exit 0").stdout)["kib"], 0)
+        # kcov reports the child it saw being killed after the answer.
+        self.assertGreater(json.loads(sample("exit 0").stdout.splitlines()[0])["kib"], 0)
         self.assertIn("The workload did not finish", sample("wait", 500_000_000).stderr)
         self.assertIn("The workload failed", sample("exit 3").stderr)
         result = self.run_program("sample", "60000000000", sys.executable, "-c", "x = bytearray(80 << 20)")
