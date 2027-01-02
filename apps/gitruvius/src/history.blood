@@ -1,8 +1,8 @@
 namespace gitruvius
 
-priv fn quoted(names: Vec<str>) -> str {
+priv fn listing(names: Vec<str>) -> str {
     let out: Vec<str> = []
-    for name in names { out.push("'$name'") }
+    for name in names { out.push(quoted(name)) }
     "[${std.text.join(out, ", ")}]"
 }
 
@@ -20,7 +20,7 @@ priv fn earlier_numbers(text: str) -> Set<str> {
         else if after(rest, "DEC-") is .Some(tail) { rest = tail }
         let end: u64 = 0
         while end < rest.len() && digit(rest.byte(end)) { end += 1 }
-        if end >= 4 && (end == rest.len() || !word(rest.byte(end))) { let _ = found.insert(rest[0..end].clone()) }
+        if end >= 4 && !word(rest, end) { let _ = found.insert(rest[0..end].clone()) }
     }
     found
 }
@@ -66,14 +66,14 @@ priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, st
         for row in records { if row.path == name { kept = true } }
         if !kept { lost.push(name.clone()) }
     }
-    require(lost.is_empty(), "Keep historical decisions and supersede them: ${quoted(lost)}")?
+    require(lost.is_empty(), "Keep historical decisions and supersede them: ${listing(lost)}")?
     let legacy = ""
     if !git(["ls-tree", "--name-only", base.clone(), "--", LEGACY.clone()])?.trim().is_empty() { legacy = git(["show", "$base:$LEGACY"])? }
     let numbers = earlier_numbers(legacy)
-    if !legacy.is_empty() && kind(LEGACY) != .Some(.File) {
+    if !legacy.is_empty() && !regular(LEGACY) {
         let missing: Vec<str> = []
         for number in sorted(numbers) { if find(records, "DEC-$number") is .None { missing.push(number.clone()) } }
-        require(missing.is_empty(), "Migrate $LEGACY entries before removing it: ${quoted(missing)}")?
+        require(missing.is_empty(), "Migrate $LEGACY entries before removing it: ${listing(missing)}")?
     }
     let target = listed(["ls-tree", "-r", "--name-only", "-z", reference.clone(), "--", ROOT.clone()])?
     let deleted = listed(["diff", "--diff-filter=D", "--no-renames", "--name-only", "-z", base.clone(), "HEAD"])?
@@ -82,7 +82,7 @@ priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, st
     let coverage: Vec<Vec<str>> = []
     for row in records {
         let covered = row.covers.items()
-        if active(row) { covered.append_cloned(retired_paths(row.fields, deleted)?) }
+        if active(row) && !deleted.is_empty() { covered.append_cloned(retired_paths(row.fields, deleted)?) }
         let updated = false
         if changed.contains(row.path) {
             if previous.contains(row.path) {
@@ -90,8 +90,10 @@ priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, st
                 require(old.starts_with("# ${row.key} "), "Keep the original ID of ${row.path}")?
                 if active(row) && old != git(["show", "HEAD:${row.path}"])? {
                     updated = true
-                    let before = read_fields(row.path, old)?
-                    if before.get_cloned("Status") == .Some("active") { covered.append_cloned(retired_paths(before, deleted)?) }
+                    if !deleted.is_empty() {
+                        let before = read_fields(row.path, old)?
+                        if before.get_cloned("Status") == .Some("active") { covered.append_cloned(retired_paths(before, deleted)?) }
+                    }
                 }
             } else {
                 updated = active(row)
@@ -116,7 +118,7 @@ priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, st
             }
             if explained(line) is .Some(path) { covered.push(path) }
         }
-        if !covered.is_empty() {
+        if covered.any({ path => pending.contains(path) }) {
             let later = listed(["diff", "--name-only", "-z", "--no-renames", entries[at].clone(), "HEAD"])?
             drop_all(mut pending, covered.filter { path => !later.contains(path) })
         }

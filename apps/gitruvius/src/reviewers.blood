@@ -3,7 +3,7 @@ namespace gitruvius
 priv const LIMITS: str = ".repo/reviewers.json"
 
 priv fn limits() -> Map<str, u64> needs { std.sys.Fs } fails { Problem } {
-    if kind(LIMITS) is .None { fail problem("Add $LIMITS with a file limit per reviewer, for example {\"ocr\": 30}") }
+    if !regular(LIMITS) { fail problem("Add $LIMITS with a file limit per reviewer, for example {\"ocr\": 30}") }
     let value = std.json.Value.parse(read(LIMITS)?) catch { _ => fail problem("Invalid JSON in $LIMITS") }
     let refusal = "$LIMITS maps reviewers (coderabbit, ocr) to positive file limits"
     let found = std.json.decode<Map<str, u64>>(std.json.encode(value)) catch { _ => fail problem(refusal) }

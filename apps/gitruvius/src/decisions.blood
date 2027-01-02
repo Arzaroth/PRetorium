@@ -30,7 +30,7 @@ priv fn cite(mut row: Record, files: Set<str>) needs { std.sys.Fs } fails { Prob
             }
             require(files.contains(name) && direct(name), "${row.key}: missing or unsafe $part file $name")?
             if !item.symbol.is_empty() {
-                let text = content(name) ?? ""
+                let text = lossy(name)?
                 for word in names(item.symbol) { require(mentions(text, word), "${row.key}: $name no longer contains ${item.symbol}")? }
             }
             let _ = row.covers.insert(name)
@@ -56,8 +56,7 @@ priv fn registry(files: Set<str>) -> Vec<Record> needs { std.sys.Fs } fails { Pr
     let replaced: Map<str, str> = Map.new()
     for i in 0..records.len() {
         let key = records[i].key.clone()
-        for other in field(records[i], "Supersedes").split(" ") {
-            if other.trim().is_empty() { continue }
+        for other in std.text.split_whitespace(field(records[i], "Supersedes")) {
             require(find(records, other) is .Some(_) && other != key && !replaced.contains(other), "$key: invalid predecessor $other")?
             replaced.insert(other.clone(), key.clone())
         }
@@ -87,18 +86,18 @@ priv fn render(records: Vec<Record>) -> str needs { std.sys.Fs } {
             rows.push("- ${field(row, "When")} [${row.key} ${row.title}]($file) (${field(row, "Kind")}, ${field(row, "Status")})\n")
         }
     }
-    let earlier = if kind(LEGACY) == .Some(.File) { "[Earlier decisions and original identifiers](../decisions.md)\n\n" } else { "" }
+    let earlier = if regular(LEGACY) { "[Earlier decisions and original identifiers](../decisions.md)\n\n" } else { "" }
     "# Decisions\n\nUse `mise run why -- <path-or-term>` to find the reason for a rule.\n\n$earlier${std.text.join(rows, "")}"
 }
 
 priv fn explain(records: Vec<Record>, query: str) -> str needs { std.sys.Fs } fails { Problem } {
     if find(records, std.text.ascii_upper_str(query)) is .Some(i) { return "${records[i].text.trim()}\n" }
-    let needle = std.text.lower(query)
+    let needle = fold(query)
     let path = after(query.trim(), "./") ?? query.trim().clone()
     let out = ""
     for row in records {
         let stem = row.path[ROOT.len() + 1..row.path.len() - 3].clone()
-        if row.covers.contains(path) || std.text.lower(row.text).contains(needle) || std.text.lower(stem).contains(needle) {
+        if row.covers.contains(path) || fold(row.text).contains(needle) || fold(stem).contains(needle) {
             out.push("${row.text.trim()}\n\n")
         }
     }
@@ -106,13 +105,13 @@ priv fn explain(records: Vec<Record>, query: str) -> str needs { std.sys.Fs } fa
         let section = ""
         for line in "${read(LEGACY)?}\n## ".split("\n") {
             if line.starts_with("## ") || line.starts_with("### ") {
-                if std.text.lower(section).contains(needle) { out.push("${section.trim()}\n\n") }
+                if fold(section).contains(needle) { out.push("${section.trim()}\n\n") }
                 section = ""
             }
             section.push("$line\n")
         }
     }
-    require(!out.is_empty(), "No recorded decision for '$query'. Check git history and record any gap.")?
+    require(!out.is_empty(), "No recorded decision for ${quoted(query)}. Check git history and record any gap.")?
     out
 }
 
@@ -159,10 +158,10 @@ priv fn targets(name: str, line: str) -> Vec<str> {
     found
 }
 
-priv fn content(path: str) -> Option<str> needs { std.sys.Fs } {
+priv fn content(path: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
     let info = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
     if info.kind != .File || info.len > 2000000 { return .None }
-    let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
     let count = if data.len() < 8192 { data.len() } else { 8192 }
     for i in 0..count { if data[i] == 0 { return .None } }
     .Some(std.text.from_utf8_lossy(data))
@@ -182,12 +181,11 @@ priv fn managed() -> Set<str> needs { std.sys.Fs } fails { Problem } {
 
 priv fn numbered(line: str) -> bool {
     let count: u64 = 0
-    for i in 0..line.len() + 1 {
-        if i < line.len() && word(line.byte(i)) {
-            count = if digit(line.byte(i)) && count < 5 { count + 1 } else { 5 }
-        } else { if count == 4 { return true }; count = 0 }
+    for c in line.chars() {
+        if !lettered(c) { if count == 4 { return true }; count = 0; continue }
+        count = if c >= '0' && c <= '9' && count < 5 { count + 1 } else { 5 }
     }
-    false
+    count == 4
 }
 
 priv fn stale_guidance(files: Set<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
@@ -198,14 +196,14 @@ priv fn stale_guidance(files: Set<str>) -> Vec<str> needs { std.sys.Fs } fails {
         let parts = name.split("/")
         if skipped.contains(name) || name == LEGACY || name == ".repo/baseline.json" || name.starts_with("$ROOT/") { continue }
         if std.text.ascii_upper_str(parts[parts.len() - 1]).starts_with("CHANGELOG") { continue }
-        let .Some(text) = content(name) else { continue }
+        let .Some(text) = content(name)? else { continue }
         let number: u64 = 0
         for line in text.lines() {
             number += 1
             let linked = targets(name, line)
             if line.contains(placeholder) { problems.push("$name:$number uses a $placeholder placeholder") }
             if line.contains(RETIRED) || linked.contains(RETIRED) { problems.push("$name:$number cites the retired $RETIRED") }
-            if (line.contains(LEGACY) || linked.contains(LEGACY)) && !(kind(LEGACY) == .Some(.File) && numbered(line)) {
+            if (line.contains(LEGACY) || linked.contains(LEGACY)) && !(regular(LEGACY) && numbered(line)) {
                 problems.push("$name:$number sends readers to $LEGACY")
             }
         }
@@ -260,7 +258,7 @@ priv fn audit(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) -> Repor
             }
         }
     }
-    if kind(LEGACY) == .Some(.File) { out.push("$LEGACY: migrate its entries into $ROOT, keeping their numbers\n") }
+    if regular(LEGACY) { out.push("$LEGACY: migrate its entries into $ROOT, keeping their numbers\n") }
     for line in problems { out.push("$line\n") }
     out.push("${gaps.len()} tracked files without a decision\n")
     for line in gaps { out.push("$line\n") }

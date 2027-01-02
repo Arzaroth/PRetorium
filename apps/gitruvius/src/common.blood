@@ -61,13 +61,41 @@ priv fn unlinked(path: str) -> bool needs { std.sys.Fs } {
     true
 }
 
+/// Whether the path leads to a regular file, directly or through links.
+priv fn regular(path: str) -> bool needs { std.sys.Fs } {
+    let target = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }
+    kind(target) == .Some(.File)
+}
+
+priv fn lossy(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
+    std.text.from_utf8_lossy(data)
+}
+
 priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
     let text = std.sys.Fs.read_text(path) catch { _ => fail problem("Cannot read $path") }
     text.replace("\r\n", "\n").replace("\r", "\n")
 }
 
-priv fn word(byte: u8) -> bool {
-    byte >= 128 || byte == '_' || digit(byte) || (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')
+priv fn lettered(c: std.text.Char) -> bool { c == '_' || std.text.is_alphanumeric(c) }
+
+/// Whether the character that starts here belongs to a word.
+priv fn word(text: str, at: u64) -> bool { at < text.len() && lettered(std.text.decode_char(text, at).c) }
+
+priv fn inside(text: str, at: u64) -> bool { at > 0 && word(text, text.floor_char_boundary(at - 1)) }
+
+priv fn fold(text: str) -> str {
+    let out = ""
+    for c in text.chars() { std.text.push_char(mut out, std.text.fold_char(c)) }
+    out.replace("ß", "ss")
+}
+
+/// The text between quotes, as the frozen helpers print it.
+priv fn quoted(text: str) -> str {
+    let mark = if text.contains("'") && !text.contains("\"") { "\"" } else { "'" }
+    let body = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+    if mark == "'" { body = body.replace("'", "\\'") }
+    "$mark$body$mark"
 }
 
 priv fn digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }

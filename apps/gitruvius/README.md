@@ -21,6 +21,8 @@ for success, 1 for a refusal and 2 for a command Gitruvius does not know.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
 JSON file or a Git call is invalid, or when a file cannot be read.
+Two cases are stricter: a date must be written as `YYYY-MM-DD`, and OCR must report its file
+count as a number. Windows is not supported yet.
 
 ## Check
 

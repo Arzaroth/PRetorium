@@ -111,6 +111,7 @@ class Registry(Parity):
             ("# DEC-0101", "# DEC-101", "matching filename"),
             ("# DEC-0101 Sample", "DEC-0101 Sample", "matching filename"),
             ("# DEC-0101 Sample cutoff", "# DEC-0101", "matching filename"),
+            ("# DEC-0101 Sample cutoff", "# DEC-0101 \t", "matching filename"),
             ("2026-12-18", "unknown", ""),
         ):
             with self.subTest(change=new):
@@ -173,20 +174,25 @@ class Registry(Parity):
             ("`folder/decisions/README.md`", "missing or unsafe"), ("``", "needs a repository path"),
             ("`app.py#bad name`", "Invalid symbol"), ("`app.py#1`", "Invalid symbol"),
             ("`app.py#a..b`", "Invalid symbol"), ("`app.py#MAX`", "no longer contains MAX"),
-            ("`app.py#AGE`", "no longer contains AGE"),
+            ("`app.py#AGE`", "no longer contains AGE"), ("`app.py#éclair`", "Invalid symbol"),
+            ("`app.py#foo—bar`", "Invalid symbol"),
         ):
             with self.subTest(cited=cited):
                 self.doc.write_text(record().replace("`app.py` MAX_AGE", cited))
                 self.check(says=says)
         (self.repo / "link.py").unlink()
         (self.repo / "folder").unlink()
-        self.write("app.py", "class Cache:\n    MAX_AGE = 60")
+        self.write("app.py", "éMAX_AGE MAX_AGEé")
+        self.doc.write_text(record().replace("`app.py` MAX_AGE", "`app.py#MAX_AGE`"))
+        self.check(says="no longer contains MAX_AGE")
+        self.write("app.py", b"\xff\0class Cache:\n    " + "—MAX_AGE—".encode() + b" " * 2_000_000)
         for cited in ("`app.py#MAX_AGE`", "`app.py#Cache.MAX_AGE`", "`app.py#Cache::MAX_AGE`", "`app.py#`", "``` `app.py`"):
             with self.subTest(cited=cited):
                 self.doc.write_text(record().replace("`app.py` MAX_AGE", cited))
                 self.check(ok="``" not in cited)
 
     def test_patterns(self):
+        self.write("tests/" + "a" * 60, "").unlink()
         for name in ("tests/a.py", "tests/unit/b.py", "tests/unit/deep/c.py", "tests/é.py", ".agents/skills/brain"):
             self.write(name, "case")
         self.check(says="5 tracked files are not cited")
@@ -195,7 +201,8 @@ class Registry(Parity):
             ("`tests/*.py`", "3 tracked"), ("`tests/?.py`", "3 tracked"), ("`tests/*/*`", "4 tracked"),
             ("`tests/**/c*`", "4 tracked"), ("`**/*.py`", "named file"), ("`*`", "named file"),
             ("`tests/**.py`", "whole path segment"), ("`docs/*.py`", "matches no"), ("`tests/*#run`", "single file"),
-            ("`t**s/a`", "named file"),
+            ("`t**s/a`", "named file"), ("`🔥*/**`", "named file"), ("`é*`", "matches no"),
+            ("`tests/a*a*a*a*a*a*a*a*a*a*a*a*b`", "matches no"),
         ):
             with self.subTest(cited=cited):
                 self.doc.write_text(record().replace("`test.py`", f"`test.py` {cited}"))
@@ -212,6 +219,10 @@ class Registry(Parity):
             with self.subTest(before=before):
                 following.write_text(record("0102", "ADR", extra=extra.replace("DEC-0101", before)))
                 self.check(says="invalid predecessor")
+        third = self.write(RECORDS / "DEC-0103-old.md", record("0103", status="superseded"))
+        following.write_text(record("0102", "ADR", extra=extra.replace("DEC-0101", "DEC-0101\tDEC-0103")))
+        self.check(ok=True)
+        third.unlink()
         following.write_text(record("0102", "ADR", "superseded", extra))
         self.doc.write_text(record(status="superseded", extra="**Supersedes** DEC-0102\n"))
         self.check(says="circular supersession")
@@ -253,7 +264,9 @@ class Answers(Parity):
             with self.subTest(query=query):
                 self.same("decisions", "why", query, ok=True)
         self.same("decisions", "why", "--", "sample", ok=True)
-        for query in ("nothing here", "gone.py"):
+        self.doc.write_text(record().replace("Local fixture", "Straße"))
+        self.same("decisions", "why", "STRASSE", ok=True)
+        for query in ("nothing here", "gone.py", "doesn't", 'say "no"', "it's \"both\"", "a\\b\n\tc"):
             self.same("decisions", "why", query, says="No recorded decision")
         self.same("decisions", "why", " ", says="Supply a path")
         self.same("decisions", "why", says="Supply a path")
@@ -296,6 +309,12 @@ class Answers(Parity):
         self.check(says="Update guidance")
         (self.repo / LEGACY).unlink()
         self.same("decisions", "audit", says="GUIDE.md:1 sends readers")
+        (self.repo / "AGENTS.md").chmod(0)
+        self.same("decisions", "audit", says="Cannot read AGENTS.md", reworded=True)
+        (self.repo / "AGENTS.md").chmod(0o644)
+        (self.repo / LEGACY).symlink_to("BRAIN.md")
+        self.same("decisions", "audit", says="migrate its entries")
+        self.same("decisions", "index", ok=True, says="Earlier decisions")
         self.write(".repo/baseline.json", "{")
         self.same("decisions", "audit", says="Unreadable baseline manifest", reworded=True)
 
@@ -306,12 +325,17 @@ class Answers(Parity):
 
     def test_usage(self):
         for args in ((), ("decisions",), ("decisions", "drop"), ("decisions", "check", "extra"), ("release", "cut"),
-                     ("decisions", "check", "--base"), ("decisions", "index", "--force"), ("decisions", "index", "--adr"),
+                     ("decisions", "check", "--base"), ("decisions", "index", "--force"), ("decisions", "check", "--base", "--stat"), ("decisions", "index", "--adr"),
                      ("decisions", "index", "--base", "HEAD"), ("baseline", "check", "a", "b")):
             with self.subTest(args=args):
                 result = self.ours(*args)
                 self.assertEqual((result.returncode, result.stdout), (2, ""))
                 self.assertIn("Usage: gitruvius", result.stderr)
+        for args in (("--help",), ("decisions", "check", "-h")):
+            result = self.ours(*args)
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+            self.assertIn("Usage: gitruvius", result.stdout)
+        self.same("decisions", "why", "--", "--help", says="No recorded decision")
 
 
 class History(Parity):
@@ -346,7 +370,7 @@ class History(Parity):
         self.span(says="per path:\napp.py")
 
     def test_records_stay(self):
-        self.write(LEGACY, "### 0007 Old\n## DEC-0008 Two\n# 0001 top\n## ADR 0009 x\n## ADR0010\n## 00x\n## 0011a\n##0012\n####### 0013\n")
+        self.write(LEGACY, "## 0014—Dash\n### 0007 Old\n## DEC-0008 Two\n# 0001 top\n## ADR 0009 x\n## ADR0010\n## 00x\n## 0011a\n##0012\n####### 0013\n")
         base = self.commit("archive")
         self.doc.unlink()
         self.write(RECORDS / "DEC-0102-next.md", record("0102"))
@@ -356,8 +380,8 @@ class History(Parity):
         (self.repo / RECORDS / "DEC-0102-next.md").unlink()
         (self.repo / LEGACY).unlink()
         self.commit("drop")
-        self.span(base, says=f"Migrate {LEGACY} entries before removing it: ['0007', '0008', '0009']")
-        for number in ("0007", "0008", "0009"):
+        self.span(base, says=f"Migrate {LEGACY} entries before removing it: ['0007', '0008', '0009', '0014']")
+        for number in ("0007", "0008", "0009", "0014"):
             self.write(RECORDS / f"DEC-{number}-kept.md", record(number))
         self.commit("migrate")
         self.span(base, ok=True)
@@ -379,6 +403,12 @@ class History(Parity):
         base = self.commit("name that fits two records")
         name.write_text(record("0101").replace("60", "50"))
         self.commit("edit")
+        self.span(base, ok=True)
+        broken = name.read_text()
+        name.write_text(broken + "**Who** again\n")
+        base = self.commit("duplicate")
+        name.write_text(broken.replace("50", "40"))
+        self.commit("repair")
         self.span(base, ok=True)
         self.git("checkout", "-q", "--orphan", "fresh")
         name.write_text("# DEC-0999 Broken\n")
@@ -454,6 +484,13 @@ class Reviewers(Parity):
             with self.subTest(config=config):
                 self.limits(config, base=False, says="maps reviewers (coderabbit, ocr)")
         self.limits({"ocr": 30, "coderabbit": 149}, base=False, ok=True)
+        config = self.repo / ".repo/reviewers.json"
+        config.rename(self.repo / "limits.json")
+        config.symlink_to("../limits.json")
+        self.same("review", "limits", ok=True)
+        config.unlink()
+        os.mkfifo(config)
+        self.same("review", "limits", says="Add .repo/reviewers.json")
 
     def test_coderabbit(self):
         self.change(3)

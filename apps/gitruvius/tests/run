@@ -27,14 +27,14 @@ with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     os.environ.update(GITRUVIUS=str(work / "gitruvius"), GITRUVIUS_TRACE="")
     build = ["blood", "build", "--frozen", "gitruvius.main", "--dev", "--symbols", "-o", work / "gitruvius"]
-    subprocess.run(build, cwd=HERE.parents[2], check=True, capture_output=True)
+    subprocess.run(build, cwd=HERE.parents[2], check=True, stdout=sys.stderr)
     names = sorted(cases(unittest.defaultTestLoader.discover(str(HERE))))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(run, enumerate(names)))
     failures = [f"{name}\n{result.stderr}" for name, result in results if result.returncode]
     if failures:
         raise SystemExit("\n".join(failures))
-    subprocess.run(["kcov", "--merge", work / "merged", *work.glob("trace*")], check=True, capture_output=True)
+    subprocess.run(["kcov", "--merge", work / "merged", *work.glob("trace*")], check=True, stdout=subprocess.DEVNULL)
     (path,) = work.glob("merged/*/coverage.json")
     report = json.loads(path.read_text())
     lines = {Path(row["file"]).name: float(row["percent_covered"]) for row in report["files"]}

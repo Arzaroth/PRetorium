@@ -102,7 +102,7 @@ priv fn filename(key: str, path: str) -> bool {
 priv fn parse_record(path: str) -> Record needs { std.sys.Fs } fails { Problem } {
     let text = read(path)?
     let words = text.split("\n")[0].split(" ")
-    let key = if words.len() > 2 && words[0] == "#" && !words[2].is_empty() { words[1].clone() } else { "" }
+    let key = if words.len() > 2 && words[0] == "#" && !words[2].trim_start().is_empty() && words[2].trim_start() == words[2] { words[1].clone() } else { "" }
     require(identifier(key) && filename(key, path), "$path: expected # DEC-<id> Title matching filename")?
     if dated(key) { require(calendar(key[4..8].clone(), key[8..10].clone(), key[10..12].clone()), "$path: invalid date in $key")? }
     let found = read_fields(path, text)?
@@ -118,7 +118,7 @@ priv fn parse_record(path: str) -> Record needs { std.sys.Fs } fails { Problem }
     require(status == "active" || status == "superseded", "$path: invalid status")?
     let when = found.get_cloned("When") ?? ""
     if when == "unknown" { require(std.text.lower(found.get_cloned("Evidence") ?? "") != "unknown", "$path: cite historical evidence")? }
-    else { require(iso(when), "$path: invalid date $when")? }
+    else { require(iso(when), "$path: invalid date $when, expected YYYY-MM-DD")? }
     let title = text.split("\n")[0][key.len() + 3..].clone()
     Record { key, title, path: path.clone(), text, fields: found, covers: Set.new() }
 }
@@ -146,8 +146,8 @@ priv fn names(symbol: str) -> Vec<str> { symbol.replace("::", ".").split(".") }
 
 priv fn symbolic(symbol: str) -> bool {
     for part in names(symbol) {
-        if part.is_empty() || digit(part.byte(0)) { return false }
-        for i in 0..part.len() { if !word(part.byte(i)) { return false } }
+        if part.is_empty() || digit(part.byte(0)) || part.byte(0) >= 128 { return false }
+        for c in part.chars() { if !lettered(c) { return false } }
     }
     true
 }
@@ -158,7 +158,7 @@ priv fn mentions(text: str, name: str) -> bool {
     loop {
         let .Some(start) = position(text, name, at) else { return false }
         let end = start + name.len()
-        if (start == 0 || !word(text.byte(start - 1))) && (end == text.len() || !word(text.byte(end))) { return true }
+        if !inside(text, start) && !word(text, end) { return true }
         at = start + 1
     }
 }
