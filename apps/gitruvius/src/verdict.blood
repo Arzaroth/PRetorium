@@ -1,0 +1,137 @@
+namespace gitruvius
+
+/// What CodeRabbit has said about the head so far. `bot` is done, skip, inprogress, stale or none.
+priv struct Opinion {
+    bot: str = "none"
+    actionable: str = ""
+    outside: u64 = 0
+    blocked: str = ""
+    credits: bool = false
+    retry: Option<std.time.Timestamp> = .None
+    stale: bool = false
+    running: bool = false
+    unread: u64 = 0
+    sample: str = ""
+    people: Vec<str> = []
+    last: str = ""
+}
+
+priv fn notice(name: str) -> bool { name == "already" || name == "ratelimit" || name == "failed" || name == "needsreq" }
+
+priv fn rule(pattern: str) -> regex.Matcher fails { Problem } {
+    regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime }) catch { _ => fail problem("Cannot read the pattern $pattern") }
+}
+
+priv fn matched(pattern: str, text: str) -> bool fails { Problem } { rule(pattern)?.captures(text) is .Some(_) }
+
+priv fn number_in(pattern: str, text: str) -> Option<u64> fails { Problem } {
+    let found = rule(pattern)?.captures(text) ?? return .None
+    .Some(std.num.parse_u64(found.text(text, 1) ?? "") ?? 0)
+}
+
+/// The messages in one comment. CodeRabbit edits its summary in place, so several can stand in it.
+priv fn messages(body: str) -> Vec<str> fails { Problem } {
+    let out: Vec<str> = []
+    for (name, pattern) in [
+        ("done", r"Actionable comments posted:\s*(\d+)"), ("clean", r"No actionable comments were generated"),
+        ("skip", r"Too many files|files exceed the limit"), ("already", r"Already reviewed the last commit"),
+        ("inprogress", r"Currently processing new changes|review in progress|Currently reviewing|Review triggered"),
+        ("ratelimit", r"(?i)Review limit reached|rate limit"), ("failed", r"Action failed\W+Review failed|Review failed\."), ("needsreq", r"Auto reviews are disabled"),
+    ] { if matched(pattern, body)? { out.push(name.clone()) } }
+    if out.is_empty() && outside_start(body) is .Some(_) { out.push("outside") }
+    out
+}
+
+/// When the text of a comment became true.
+priv fn said_at(remark: std.json.Value) -> Option<std.time.Timestamp> {
+    let (made, edited) = (moment(text_of(remark, "created_at")), moment(text_of(remark, "updated_at")))
+    if edited is .Some(late) && (made is .None || (made is .Some(early) && late > early)) { edited } else { made }
+}
+
+/// How long the reviewer asks to wait, in seconds.
+priv fn wait_in(body: str) -> Option<i64> fails { Problem } {
+    let pattern = r"(?i)(?:available|wait|try again|retry|resets?)\b[^.\n]{0,40}?(\d+)\s*(second|minute|hour|day)s?(?:\s*(?:and|,)\s*(\d+)\s*(second|minute|hour|day)s?)?"
+    let found = rule(pattern)?.captures(body) ?? return .None
+    let total: i64 = 0
+    for i in [1u64, 3] {
+        let amount = std.num.parse_i64(found.text(body, i) ?? "0") ?? return .None
+        let unit = match std.text.ascii_lower_str(found.text(body, i + 1) ?? "") { "day" => 86400, "hour" => 3600, "minute" => 60, _ => 1 }
+        if amount > 100000 { return .None }
+        total += amount * unit
+    }
+    .Some(total)
+}
+
+/// Reads the newest verdict. A notice says that no review started, so it never hides an earlier one.
+priv fn opinion(remarks: Vec<std.json.Value>, head: str, since: str, ignored: Vec<str>) -> Opinion fails { Problem } {
+    let out = Opinion {}
+    let start = moment(since)
+    let bots = remarks.filter({ remark => is_bot(text_of(remark, "author")) })
+    let recent: Vec<std.json.Value> = []
+    for remark in bots {
+        if start is .Some(from) { if said_at(remark) is .Some(when) && when > from { recent.push(remark.clone()) } } else { recent.push(remark.clone()) }
+    }
+    if start is .Some(_) { if recent.is_empty() && !bots.is_empty() { out.bot = "stale" } } else { out.stale = !bots.is_empty() }
+    let refused: Option<std.time.Timestamp> = .None
+    for i in 0..recent.len() {
+        let remark = recent[recent.len() - 1 - i].clone()
+        let body = text_of(remark, "body")
+        let found = messages(body)?
+        if found.is_empty() {
+            out.unread += 1
+            if out.unread == 1 { out.sample = first_line(body) }
+            continue
+        }
+        let refusals = found.filter({ name => notice(name) })
+        let name = if found.contains("inprogress") { "inprogress" } else if refusals.is_empty() { found[0].clone() } else { refusals[0].clone() }
+        if notice(name) {
+            if out.blocked.is_empty() {
+                out.blocked = name.clone()
+                refused = moment(text_of(remark, "created_at"))
+            }
+            if matched(r"(?i)--use-credits|use\s+credits", body)? { out.credits = true }
+            continue
+        }
+        if name == "inprogress" { out.bot = name.clone(); break }
+        if name == "skip" { out.bot = name.clone() } else {
+            out.bot = "done"
+            out.outside = number_in(r"Outside diff range comments\W*\((\d+)\)", body)? ?? 0
+            let posted = number_in(r"Actionable comments posted:\s*(\d+)", body)? ?? 0
+            out.actionable = "${if posted > 0 { posted } else { out.outside }}"
+        }
+        if found.len() > 1 { out.stale = true } else if !head.is_empty() && body.contains(head) { out.stale = false }
+        break
+    }
+    if refused is .Some(when) && asked_after(remarks, when)? { out.blocked = "" }
+    if out.blocked == "already" { out.stale = false }
+    for remark in bots { if matched(r"Currently processing new changes|review in progress|Currently reviewing", text_of(remark, "body"))? { out.running = true } }
+    for remark in bots {
+        let wait = wait_in(text_of(remark, "body"))? ?? continue
+        let base = said_at(remark) ?? continue
+        out.retry = .Some(std.time.add(base, std.time.Duration { ns: wait * 1000000000 }) ?? continue)
+    }
+    for remark in remarks {
+        let author = text_of(remark, "author")
+        if is_bot(author) || ignored.contains(std.text.ascii_lower_str(author)) || is_command(text_of(remark, "body")) { continue }
+        out.people.push(text_of(remark, "id"))
+        out.last = author
+    }
+    out
+}
+
+/// Whether somebody asked for another review since. The notice then no longer describes the newest request.
+priv fn asked_after(remarks: Vec<std.json.Value>, when: std.time.Timestamp) -> bool fails { Problem } {
+    for remark in remarks {
+        if is_bot(text_of(remark, "author")) || !matched(r"(?i)@coderabbit(ai)?\s+(full\s+)?review", text_of(remark, "body"))? { continue }
+        if moment(text_of(remark, "created_at")) is .Some(asked) && asked > when { return true }
+    }
+    false
+}
+
+priv fn first_line(body: str) -> str {
+    for line in body.lines() {
+        let text = line.trim()
+        if !text.is_empty() && !text.starts_with("<!--") { return text[0..text.floor_char_boundary(if text.len() < 160 { text.len() } else { 160 })].clone() }
+    }
+    ""
+}

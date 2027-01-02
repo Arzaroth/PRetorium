@@ -1,0 +1,201 @@
+namespace gitruvius
+
+/// Reads in a row that may fail before the watch gives up.
+priv const PATIENT: u64 = 5
+
+priv struct Watch {
+    forge: Forge
+    number: str
+    name: str
+    branch: str
+    coderabbit: bool
+    human: bool
+    since: str
+    ignored: Vec<str>
+}
+
+/// What the first look found. Later ones report what is new.
+priv struct Before { people: Vec<str>, unresolved: u64 }
+
+priv struct Look { facts: Map<str, str>, opinion: Opinion, before: Before, ending: Option<Report> }
+
+priv fn ending(word: str, fields: Vec<(str, str)>) -> Option<Report> {
+    let out = "verdict=$word"
+    for (key, value) in fields { if !value.is_empty() { out.push(" $key=${if value.contains(" ") { quoted(value) } else { value }}") } }
+    let code: u8 = match word { "giveup" => 2, "still_waiting" => 3, "rate_limited" => 4, "review_failed" => 5, _ => 0 }
+    .Some(verdict(out, code))
+}
+
+priv fn fact(facts: Map<str, str>, key: str) -> str { facts.get_cloned(key) ?? "" }
+
+priv fn flag(condition: bool) -> str { if condition { "1" } else { "" } }
+
+priv fn watched(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in text.split(",") { if !part.trim().is_empty() { out.push(std.text.ascii_lower_str(part.trim())) } }
+    out
+}
+
+/// True the first time. A watch that starts again does not repeat a failure somebody already knows.
+priv fn first_time(watch: Watch, what: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    keep(state_path("watch", "$what ${watch.name}")?, "")?
+}
+
+/// The files of this PR that also changed on its base since the last look at it, also by an earlier watch.
+priv fn base_change(watch: Watch, facts: Map<str, str>) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let now = fact(facts, "base_sha")
+    if now.is_empty() { return [] }
+    let path = state_path("watch", "base ${watch.name}")?
+    if keep(path, now)? { return [] }
+    let old = read(path)?
+    if old == now { return [] }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(now)) catch { _ => fail problem("Cannot write $path") }
+    if !commit_id(old) { return [] }
+    let moved = compared(watch.forge, old, now) catch { Problem { message } => { std.sys.Stdio.eprintln("cannot compare the base: $message"); return [] } }
+    let out: Vec<str> = []
+    for name in changed_files(watch.forge, watch.number)? { if moved.contains(name) && !out.contains(name) { out.push(name.clone()) } }
+    out.sort()
+    out
+}
+
+priv fn paths(found: Vec<std.json.Value>, keys: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in found { for key in keys { if !text_of(row, key).is_empty() { out.push(text_of(row, key)) } } }
+    out
+}
+
+priv fn changed_files(forge: Forge, number: str) -> Vec<str> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    if forge.host == .GitHub { paths(every(forge, "pulls/$number/files?per_page=100")?, ["filename", "previous_filename"]) }
+    else { paths(every(forge, "merge_requests/$number/diffs?per_page=100")?, ["new_path", "old_path"]) }
+}
+
+priv fn compared(forge: Forge, old: str, new: str) -> Vec<str> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    if forge.host == .GitHub { paths(rows(at(ask(forge, "compare/$old...$new")?, "files")), ["filename", "previous_filename"]) }
+    else { paths(rows(at(ask(forge, "repository/compare?from=$old&to=$new&straight=true")?, "diffs")), ["new_path", "old_path"]) }
+}
+
+/// Whether the newest decision of at least one person is an approval.
+priv fn approved(forge: Forge, number: str) -> bool needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let newest: Map<str, str> = Map.new()
+    for row in approvals(forge, number)? { newest.insert(text_of(row, "author"), text_of(row, "state")) }
+    for name in newest.keys_view() { if newest.get_cloned(name) == .Some("approved") { return true } }
+    false
+}
+
+/// What already ends the watch whatever a reviewer says.
+priv fn settled_by(watch: Watch, facts: Map<str, str>, first: bool) -> Option<Report> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let (head, ci, state) = (fact(facts, "head"), fact(facts, "ci"), fact(facts, "state"))
+    if !watch.branch.is_empty() && fact(facts, "head_branch") != watch.branch {
+        return ending("giveup", [("reason", "wrong_pr"), ("expected", watch.branch.clone()), ("actual", fact(facts, "head_branch"))])
+    }
+    if state == "merged" { return ending("merged", [("head", head), ("already", flag(first))]) }
+    if state == "closed" { return ending("closed", [("already", flag(first))]) }
+    if fact(facts, "mergeable") == "conflict" { return ending("conflict", [("head", head), ("base", fact(facts, "base"))]) }
+    let bad: Vec<str> = ["failure", "error", "failed", "canceled"]
+    if bad.contains(ci) && first_time(watch, "ci $head")? { return ending("ci_failed", [("ci", ci), ("head", head)]) }
+    let moved = base_change(watch, facts)?
+    if moved.is_empty() { return .None }
+    let sample = std.text.join(moved.slice(0, if moved.len() < 3 { moved.len() } else { 3 }), ",")
+    ending("base_moved", [("base", fact(facts, "base")), ("moved_to", fact(facts, "base_sha")), ("files", "${moved.len()}"), ("sample", sample), ("head", head)])
+}
+
+priv fn retry_fields(found: Opinion, now: std.time.Timestamp) -> Vec<(str, str)> {
+    let .Some(when) = found.retry else { return [("credits_offered", flag(found.credits))] }
+    let left = std.time.between(now, when).ns / 1000000000
+    [("retry_in", if left > 0 { "${left}s" } else { "" }), ("retry_at", std.time.format_rfc3339(when)), ("credits_offered", flag(found.credits))]
+}
+
+/// What CodeRabbit's newest answer means for somebody who waits for it.
+priv fn reviewed(facts: Map<str, str>, found: Opinion, now: std.time.Timestamp) -> Option<Report> {
+    let head = fact(facts, "head")
+    let unread = ("unparsed_sample", found.sample.clone())
+    if found.bot == "done" {
+        return ending("review_done", [
+            ("actionable", found.actionable.clone()), ("outside", if found.outside > 0 { "${found.outside}" } else { "" }), ("unresolved", fact(facts, "unresolved")),
+            ("ci", fact(facts, "ci")), ("merge_state", fact(facts, "merge_state")), ("head", head), ("stale_risk", if found.stale { "1" } else { "0" }),
+        ])
+    }
+    if found.bot == "skip" { return ending("review_skipped", [("reason", "too_many_files"), ("head", head)]) }
+    if found.blocked == "already" && !found.running { return ending("review_unread", [("unparsed_bot_comments", "${found.unread}"), unread, ("head", head)]) }
+    if found.blocked == "failed" { return ending("review_failed", [("head", head)]) }
+    let over = found.retry is .Some(when) && when <= now
+    if found.blocked != "ratelimit" || over { return .None }
+    let fields: Vec<(str, str)> = [("head", head)]
+    fields.append_move(retry_fields(found, now))
+    ending("rate_limited", fields)
+}
+
+priv fn look(watch: Watch, before: Option<Before>) -> Look needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Problem } {
+    let state: Map<str, str> = Map.new()
+    for (key, value) in facts(watch.forge, watch.number)? { state.insert(key.clone(), value.clone()) }
+    let found = opinion(remarks(watch.forge, watch.number)?, fact(state, "head"), watch.since, watch.ignored)?
+    let unresolved = std.num.parse_u64(fact(state, "unresolved")) ?? 0
+    let known = if before is .Some(first) { first.clone() } else { Before { people: found.people.clone(), unresolved } }
+    let open = fact(state, "unresolved")
+    let out = settled_by(watch, state, before is .None)?
+    if out is .None {
+        if found.people.any({ id => !known.people.contains(id) }) { out = ending("human_activity", [("author", found.last.clone()), ("unresolved", open)]) }
+        else if unresolved > known.unresolved { out = ending("new_threads", [("unresolved", open), ("was", "${known.unresolved}")]) }
+        else if watch.human && approved(watch.forge, watch.number)? { out = ending("approved", [("unresolved", open), ("merge_state", fact(state, "merge_state"))]) }
+        else if watch.coderabbit { out = reviewed(state, found, std.sys.Clock.wall()) }
+    }
+    Look { facts: state, opinion: found, before: known, ending: out }
+}
+
+/// The answer at the end of the time. It says what the reviewer wrote that Gitruvius does not understand.
+priv fn waiting(last: Option<Look>, elapsed: u64, now: std.time.Timestamp) -> Option<Report> {
+    let fields = [("elapsed", "${elapsed}s")].to_vec()
+    if last is .Some(seen) {
+        let found = seen.opinion.clone()
+        fields.append_move([("bot", found.bot.clone()), ("blocked", found.blocked.clone())])
+        fields.append_move(retry_fields(found, now))
+        if (found.bot == "none" || found.bot == "stale") && found.unread > 0 { fields.append_move([("unparsed_bot_comments", "${found.unread}"), ("unparsed_sample", found.sample.clone())]) }
+    }
+    ending("still_waiting", fields)
+}
+
+/// Waits until something happens to a PR that needs somebody. It only reads.
+priv fn pull_watch(call: Call) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Problem } {
+    if !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    let forge = forge_at(call, whole_address(option(call, "--repo"))?)?
+    let timeout = seconds(call, "--timeout", 1740)?
+    let interval = seconds(call, "--interval", 30)?
+    let since = option(call, "--after")
+    require(since.is_empty() || moment(since) is .Some(_), "--after needs a time such as 2027-01-02T10:00:00Z")?
+    let reviewers = watched(if call.options.contains("--reviewers") { option(call, "--reviewers") } else { "coderabbit" })
+    for name in reviewers { if name != "coderabbit" && name != "human" && name != "none" { fail misuse("--reviewers takes coderabbit, human or none") } }
+    let place = "${forge.name}/${forge.path}"
+    let watch = Watch {
+        forge, number: call.word.clone(), name: std.text.ascii_lower_str("$place#${call.word}"), branch: option(call, "--expect-branch")
+        coderabbit: reviewers.contains("coderabbit"), human: reviewers.contains("human"), since, ignored: watched(option(call, "--ignore"))
+    }
+    std.sys.Stdio.eprintln("watching ${watch.name} (timeout=${timeout}s interval=${interval}s)")
+    let start = std.sys.Clock.now()
+    let last: Option<Look> = .None
+    let before: Option<Before> = .None
+    let failures: u64 = 0
+    let where = " repo=$place"
+    loop {
+        let found = try look(watch, before)
+        let elapsed = (std.sys.Clock.now() - start) / 1000000000
+        let done: Option<Report> = .None
+        match found {
+            .Ok(seen) => {
+                failures = 0
+                done = seen.ending.clone()
+                before = .Some(seen.before.clone())
+                where = " repo=$place url=${fact(seen.facts, "url")}"
+                std.sys.Stdio.eprintln("t+${elapsed}s bot=${seen.opinion.bot} blocked=${seen.opinion.blocked} ci=${fact(seen.facts, "ci")} unresolved=${fact(seen.facts, "unresolved")}")
+                last = .Some(seen)
+            }
+            .Err(why) => {
+                failures += 1
+                std.sys.Stdio.eprintln("read failed ($failures of $PATIENT): ${why.message}")
+                if failures == PATIENT { done = ending("giveup", [("reason", "forge_error"), ("error", why.message.replace("\n", " "))]) }
+            }
+        }
+        if done is .None && elapsed >= timeout { done = waiting(last, elapsed, std.sys.Clock.wall()) }
+        if done is .Some(report) { return verdict("${report.text}$where\n", report.code) }
+        rest(interval, timeout - elapsed)
+    }
+}
