@@ -1,7 +1,9 @@
 namespace review
 
 @derive(std.Json)
-pub struct Subject { pub repository: str, pub number: u64, pub head: str, pub publisher: str }
+pub struct Subject {
+    pub forge: str, pub repository_id: u64, pub repository: str, pub number: u64, pub head: str, pub publisher: str,
+}
 
 /// A commit status in the review context. Pass the newest first.
 @derive(std.Json)
@@ -10,7 +12,14 @@ pub struct Status { pub creator: str, pub state: str, pub description: str }
 @derive(std.Json)
 pub struct Comment { pub author: str, pub body: str }
 
-pub struct Review { pub start: str, pub files: u64, pub findings: u64 }
+/// `origin` is the merge base the first review started from. It is empty for a report without a record.
+pub struct Review { pub origin: str, pub start: str, pub files: u64, pub findings: u64 }
+
+@derive(std.Json)
+priv struct Record {
+    version: u64, forge: str, repository: u64, pull: u64, head: str, ranges: Vec<Vec<str>>,
+    attempt: u64, files: u64, excluded: u64, findings: u64,
+}
 
 /// A delta counts only if `published` confirms the commit it starts from.
 pub enum Verdict { Full(Review), Delta(Review), Rejected(str) }
@@ -21,7 +30,7 @@ priv struct Claim { label: str, files: u64, excluded: u64, findings: u64 }
 
 priv enum Reading { Report(Review), Broken(str), Other(str), Unrelated }
 
-/// The marker carries no owner and no forge. The caller has to read the comments of the right PR.
+/// A report without a record names no owner, forge or base. The caller has to read the comments of the right PR.
 pub fn read(subject: Subject, statuses: Vec<Status>, comments: Vec<Comment>) -> Verdict {
     let problem = "missing"
     if !statuses.is_empty() {
@@ -66,8 +75,50 @@ priv fn inspect(subject: Subject, claim: Option<Claim>, comment: Comment) -> Rea
     }
     if lines[0] != marker || !comment.body.starts_with(marker) { return .Other(misplaced(subject, lines)) }
     let .Some(stated) = claim else { return .Broken("missing") }
-    if stated.files == 0 { return nothing(subject.head, stated, lines) }
-    report(subject.head, stated, lines)
+    if stated.files == 0 { return recorded(subject, stated, lines, move nothing(subject.head, stated, lines)) }
+    recorded(subject, stated, lines, move report(subject.head, stated, lines))
+}
+
+priv const RECORD: str = "<!-- ocr-record-"
+
+priv fn recorded(subject: Subject, claim: Claim, lines: Vec<str>, move reading: Reading) -> Reading {
+    let .Report(review) = reading.clone() else { return reading }
+    for i in 1..lines.len() - 1 { if lines[i].starts_with(RECORD) { return .Broken("malformed-record") } }
+    let last = lines[lines.len() - 1].clone()
+    if !last.starts_with(RECORD) { return reading }
+    let opening = "${RECORD}v1 "
+    if !last.starts_with(opening) { return .Broken("unknown-record") }
+    if !last.ends_with(" -->") || last.len() < opening.len() + 4 { return .Broken("malformed-record") }
+    let record = std.json.decode<Record>(last[opening.len()..last.len() - 4].clone()) catch {
+        std.json.Bad { .. } => return .Broken("malformed-record")
+    }
+    if record.version != 1 { return .Broken("unknown-record") }
+    if record.forge != subject.forge || record.repository != subject.repository_id || record.pull != subject.number ||
+        record.head != subject.head { return .Broken("wrong-subject") }
+    if record.files != claim.files || record.excluded != claim.excluded || record.findings != claim.findings {
+        return .Broken("conflicting")
+    }
+    let count: u64 = if review.start.is_empty() { 1 } else { 2 }
+    if !chained(record.ranges, record.head) { return .Broken("malformed-record") }
+    if record.ranges.len() != count || (count == 2 && !record.ranges[1][0].starts_with(review.start)) { return .Broken("conflicting") }
+    let start = if count == 2 { record.ranges[1][0].clone() } else { "" }
+    .Report(Review { origin: record.ranges[0][0].clone(), start, files: review.files, findings: review.findings })
+}
+
+priv fn chained(ranges: Vec<Vec<str>>, head: str) -> bool {
+    let end = ""
+    for range in ranges {
+        if range.len() != 2 || !full(range[0]) || !full(range[1]) || (!end.is_empty() && range[0] != end) { return false }
+        end = range[1].clone()
+    }
+    end == head
+}
+
+priv fn full(id: str) -> bool { id.len() == 40 && hexadecimal(id) }
+
+priv fn hexadecimal(text: str) -> bool {
+    for c in text.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false } }
+    true
 }
 
 /// An empty follow-up leaves the earlier review complete. An empty first review proves nothing.
@@ -79,7 +130,7 @@ priv fn nothing(head: str, claim: Claim, lines: Vec<str>) -> Reading {
     let agrees = claim.label == "No supported files" && claim.findings == 0 && titled(lines[2]) == claim.label &&
         lines[3] == covered(short, claim) && lines[4] == "Review skipped. No supported files."
     if start.is_empty() || !agrees { return .Broken("empty") }
-    .Report(Review { start, files: 0, findings: 0 })
+    .Report(Review { origin: "", start, files: 0, findings: 0 })
 }
 
 priv fn covered(short: str, claim: Claim) -> str { "\x60$short\x60 · ${claim.files} reviewed · ${claim.excluded} excluded" }
@@ -102,7 +153,7 @@ priv fn report(head: str, claim: Claim, lines: Vec<str>) -> Reading {
     let clear = if first { "No findings reported" } else { "No new blockers in follow-up" }
     if label != claim.label || fresh > claim.findings || claim.findings - fresh != recurring ||
         (claim.findings == 0) != (label == clear) { return .Broken("conflicting") }
-    .Report(Review { start, files: claim.files, findings: claim.findings })
+    .Report(Review { origin: "", start, files: claim.files, findings: claim.findings })
 }
 
 priv fn misplaced(subject: Subject, lines: Vec<str>) -> str {
@@ -143,8 +194,7 @@ priv fn counted(text: str, suffix: str) -> Option<u64> {
 priv fn started(line: str, opening: str, closing: str) -> str {
     if line.len() != opening.len() + 12 + closing.len() || !line.starts_with(opening) || !line.ends_with(closing) { return "" }
     let start = line[opening.len()..opening.len() + 12].clone()
-    for c in start.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return "" } }
-    start
+    if hexadecimal(start) { start } else { "" }
 }
 
 priv fn titled(line: str) -> str {
@@ -160,4 +210,4 @@ priv fn filled(body: str) -> Vec<str> {
     result
 }
 
-priv fn same(a: Review, b: Review) -> bool { a.start == b.start && a.files == b.files && a.findings == b.findings }
+priv fn same(a: Review, b: Review) -> bool { a.origin == b.origin && a.start == b.start && a.files == b.files && a.findings == b.findings }

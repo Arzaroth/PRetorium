@@ -68,6 +68,13 @@ def gate(case):
             if row["commit"] == HEAD
         ),
     ]
+    target = case.get("target", dict(merge_base=VALUES["$BASE"]))
+    fork = target["merge_base"]
+    branch = f"/compare/{api.policy.branch}...{HEAD}?per_page=1"
+    api.paths[branch] = dict(merge_base_commit=dict(sha=fork))
+    if "relation" in target:
+        span = f"/compare/{VALUES['$BASE']}...{fork}?per_page=1"
+        api.paths[span] = dict(status=target["relation"])
     api.paths["/issues/1/comments?per_page=100"] = [
         dict(user=dict(login=row["author"]), body=row["body"])
         for row in case["comments"]

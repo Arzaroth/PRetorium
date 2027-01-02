@@ -144,6 +144,54 @@
       "follow-up-without-supported-files-unspent": {
         "mergeval": "Missing hosted OCR overview for head",
         "skills": "incomplete"
+      },
+      "record-full": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-delta": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "delta-clear"
+      },
+      "record-empty-follow-up": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "record-base-advanced": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-retargeted": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-namesake": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-another-forge": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-unknown-version": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-contradicts-report": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-hides-delta": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "record-broken-chain": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "delta-clear"
+      },
+      "record-repeated": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
       }
     },
     "Open Code Review": {
@@ -290,6 +338,54 @@
       "follow-up-without-supported-files-unspent": {
         "mergeval": "Missing hosted OCR overview for head",
         "skills": "incomplete"
+      },
+      "record-full": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-delta": {
+        "mergeval": "accepted",
+        "skills": "delta-clear"
+      },
+      "record-empty-follow-up": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "record-base-advanced": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-retargeted": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-namesake": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-another-forge": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-unknown-version": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-contradicts-report": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-hides-delta": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "record-broken-chain": {
+        "mergeval": "accepted",
+        "skills": "delta-clear"
+      },
+      "record-repeated": {
+        "mergeval": "accepted",
+        "skills": "clear"
       }
     }
   },

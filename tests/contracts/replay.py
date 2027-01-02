@@ -129,7 +129,7 @@ def producer(probe, contract, cases):
         "pull": {
             "number": subject["pull_request"],
             "head": {"sha": subject["head"]},
-            "base": {"sha": subject["base"]},
+            "base": {"sha": subject["base"], "repo": {"id": subject["repository_id"]}},
         },
         "reports": [
             case["report"] | {"link": contract["values"]["$LINK"]} for case in cases

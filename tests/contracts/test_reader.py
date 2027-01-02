@@ -32,6 +32,8 @@ def request(case):
     ]
     return {
         "subject": {
+            "forge": subject["forge"],
+            "repository_id": subject["repository_id"],
             "repository": subject["repository"].split("/")[1],
             "number": subject["pull_request"],
             "head": head,
@@ -45,12 +47,16 @@ def request(case):
 
 def label(case):
     expect = case["expect"]
+    recorded = " from " + load("evidence")["subject"]["base"] if case["id"].startswith("record-") else ""
+    if expect.get("reason") == "uncovered-base":
+        return "full 0" + recorded
     if not expect["recognized"]:
         return expect["reason"]
     count = int(case["statuses"][0]["description"].split(" · ")[3].split()[0])
     if expect["scope"] == "delta":
-        return f"delta {count} {expect['range'][0][:12]}"
-    return f"full {count}"
+        start = expect["range"][0]
+        return f"delta {count} {start if recorded else start[:12]}{recorded}"
+    return f"full {count}{recorded}"
 
 
 class Reader(unittest.TestCase):
@@ -127,6 +133,30 @@ class Reader(unittest.TestCase):
         start = comment["body"].split("· ")[1].split("..")[0]
         other = comment | {"body": comment["body"].replace(start, "0" * 12, 1)}
         self.assertEqual(self.read([original | {"comments": [comment, other]}]), ["conflicting"])
+
+    def test_a_damaged_record_is_never_accepted(self):
+        original = self.case("record-delta")
+        body = original["comments"][0]["body"]
+        changes = [
+            ("[[", "["),
+            ('"version":1', '"version":2'),
+            ('"files":3', '"files":"3"'),
+            (',"findings":0', ""),
+            ('"head":"a', '"head":"b'),
+            ('"pull":1', '"pull":2'),
+            (f'{"b" * 40}', "b" * 12),
+            (f'{"b" * 40}', "B" * 40),
+            ("} -->", "}"),
+            ("} -->", "} --> "),
+            (body[body.index("<!-- ocr-record") :], "<!-- ocr-record-v1 -->"),
+            (body[body.index("<!-- ocr-record") :], "<!-- ocr-record-v1 {} -->"),
+        ]
+        bodies = [body.replace(old, new) for old, new in changes]
+        self.assertNotIn(body, bodies)
+        rows = [original | {"comments": [original["comments"][0] | {"body": text}]} for text in bodies]
+        for (_, change), answer in zip(changes, self.read(rows), strict=True):
+            with self.subTest(change):
+                self.assertNotRegex(answer, "^(full|delta) ")
 
     def test_other_comments_change_nothing(self):
         original = self.case("full-review")

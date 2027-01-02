@@ -10,6 +10,8 @@
   },
   "values": {
     "$HEAD": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "$BASE": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "$OLDER": "2222222222222222222222222222222222222222",
     "$PREVIOUS": "1111111111111111111111111111111111111111",
     "$NEXT": "cccccccccccccccccccccccccccccccccccccccc",
     "$PUBLISHER": "example-reviewer[bot]",
@@ -1524,6 +1526,579 @@
         "previous": "$PREVIOUS"
       },
       "producer": "workspace"
+    },
+    {
+      "id": "record-full",
+      "why": "The report ends with a record that agrees with it and names the repository and range.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [],
+        "absent": [],
+        "ranges": [
+          [
+            "$BASE",
+            "$HEAD"
+          ]
+        ],
+        "attempt": 1
+      },
+      "producer": "workspace"
+    },
+    {
+      "id": "record-delta",
+      "why": "The record joins the follow-up to the full review before it.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No new blockers in follow-up · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · No new blockers in follow-up",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$PREVIOUS\"],[\"$PREVIOUS\",\"$HEAD\"]],\"attempt\":2,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "delta",
+          "outcome": "published",
+          "start": "$PREVIOUS"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [],
+        "absent": [],
+        "previous": "$PREVIOUS",
+        "ranges": [
+          [
+            "$BASE",
+            "$PREVIOUS"
+          ],
+          [
+            "$PREVIOUS",
+            "$HEAD"
+          ]
+        ],
+        "attempt": 2
+      },
+      "producer": "workspace"
+    },
+    {
+      "id": "record-empty-follow-up",
+      "why": "No attempt was used, and the record still shows what the full review covered.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No supported files · 0 reviewed · 4 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Follow-up · $PREVIOUS12..$HEAD12 only. No review attempt was used.",
+            "### $REVIEWER · No supported files",
+            "`$HEAD12` · 0 reviewed · 4 excluded",
+            "Review skipped. No supported files.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$PREVIOUS\"],[\"$PREVIOUS\",\"$HEAD\"]],\"attempt\":0,\"files\":0,\"excluded\":4,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "empty",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 0,
+        "excluded": 4,
+        "comments": [],
+        "absent": [],
+        "skipped": true,
+        "previous": "$PREVIOUS",
+        "ranges": [
+          [
+            "$BASE",
+            "$PREVIOUS"
+          ],
+          [
+            "$PREVIOUS",
+            "$HEAD"
+          ]
+        ],
+        "attempt": 0
+      },
+      "producer": "workspace"
+    },
+    {
+      "id": "record-base-advanced",
+      "why": "The branch took in newer commits from its target after the review started. The PR contains nothing older than the reviewed range.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "target": {
+        "merge_base": "$NEXT",
+        "relation": "ahead"
+      }
+    },
+    {
+      "id": "record-retargeted",
+      "why": "The PR moved to an older base without a new commit. It now contains commits below the reviewed range.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "uncovered-base",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      },
+      "target": {
+        "merge_base": "$OLDER",
+        "relation": "behind"
+      }
+    },
+    {
+      "id": "record-namesake",
+      "why": "A repository with the same name but another ID.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":2,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "wrong-subject",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-another-forge",
+      "why": "The same IDs on another forge.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"git.example.org\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "wrong-subject",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-unknown-version",
+      "why": "A newer record can mean something this reader does not know.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v2 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "unknown-record",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-contradicts-report",
+      "why": "The record counts more files than the report.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":5,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "conflicting",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-hides-delta",
+      "why": "The report claims a full review and the record a follow-up.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$PREVIOUS\"],[\"$PREVIOUS\",\"$HEAD\"]],\"attempt\":2,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "conflicting",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-broken-chain",
+      "why": "The follow-up does not start where the full review ended.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No new blockers in follow-up · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · No new blockers in follow-up",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$NEXT\"],[\"$PREVIOUS\",\"$HEAD\"]],\"attempt\":2,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "delta",
+          "outcome": "published",
+          "start": "$PREVIOUS"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-record",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": false
+      }
+    },
+    {
+      "id": "record-repeated",
+      "why": "Two records leave open which one counts.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->",
+            "<!-- ocr-record-v1 {\"version\":1,\"forge\":\"github.com\",\"repository\":1,\"pull\":1,\"head\":\"$HEAD\",\"ranges\":[[\"$BASE\",\"$HEAD\"]],\"attempt\":1,\"files\":3,\"excluded\":1,\"findings\":0} -->"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-record",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
     }
   ]
 }
