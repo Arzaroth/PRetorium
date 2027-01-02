@@ -1,0 +1,14 @@
+{
+  "skills": {
+    "url": "https://github.com/Arzaroth/skills",
+    "commit": "581f2b0a39523310922a89d705e79e8e61bff9ec"
+  },
+  "mergeval": {
+    "url": "https://github.com/Arzaroth/Mergeval",
+    "commit": "23a23b592b3a3df0de883b65e732c4ca75a153fe"
+  },
+  "socrates": {
+    "url": "https://github.com/Arzaroth/sOCRates",
+    "commit": "83f67f09a50b48e7fba60297e3d52a5bbc2fa560"
+  }
+}

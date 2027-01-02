@@ -1,0 +1,71 @@
+[
+  {
+    "program": "mergeval",
+    "cases": [
+      "full-review",
+      "full-review-findings",
+      "full-review-last-attempt",
+      "delta-review",
+      "delta-review-findings",
+      "replayed-event"
+    ],
+    "reviewer_names": ["sOCRates"],
+    "effect": "blocks",
+    "why": "The engine looks for the old heading and never finds it in a current report.",
+    "change": "Read the whole report. Accept either published name in the heading line only."
+  },
+  {
+    "program": "mergeval",
+    "cases": ["finding-quotes-skip"],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "blocks",
+    "why": "The engine searches the whole comment for the skip notice, including quoted findings.",
+    "change": "Read the outcome from the report fields."
+  },
+  {
+    "program": "mergeval",
+    "cases": [
+      "heading-only-in-quote",
+      "marker-trailing-text",
+      "truncated-report",
+      "counts-disagree",
+      "reports-disagree"
+    ],
+    "reviewer_names": ["Open Code Review"],
+    "effect": "accepts",
+    "why": "The old heading anywhere in the publisher's comment is enough. The engine never reads the coverage, the counts or a second report. The missing heading hides this for current reports, so adding the new name alone would expose them too.",
+    "change": "Require a complete report that agrees with its status. Refuse conflicting reports."
+  },
+  {
+    "program": "mergeval",
+    "cases": ["delta-unknown-ancestor"],
+    "reviewer_names": ["Open Code Review"],
+    "effect": "accepts",
+    "why": "The engine does not read the reviewed range.",
+    "change": "Record the reviewed ranges and require the delta to start at a published review."
+  },
+  {
+    "program": "skills",
+    "cases": ["delta-unknown-ancestor"],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "accepts",
+    "why": "The publisher replaces its first report, so a comment alone cannot show whether the ancestor was reviewed.",
+    "change": "Record the reviewed ranges and require the delta to start at a published review."
+  },
+  {
+    "program": "skills",
+    "cases": ["reports-disagree"],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "accepts",
+    "why": "The reader returns the first report that matches the status.",
+    "change": "Refuse conflicting reports."
+  },
+  {
+    "program": "socrates",
+    "cases": ["empty-selection"],
+    "reviewer_names": [""],
+    "effect": "spends an attempt",
+    "why": "The publisher records a selection with no supported files as a review and offers a delta from it.",
+    "change": "Report zero work without spending an attempt or creating a reviewed ancestor."
+  }
+]

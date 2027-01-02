@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "limit": 2,
+  "commits": {
+    "A": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "B": "dddddddddddddddddddddddddddddddddddddddd",
+    "C": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "cases": [
+    {
+      "id": "first-request",
+      "why": "Nothing has run yet.",
+      "before": [],
+      "request": "A",
+      "expect": {
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "next": "full"
+      }
+    },
+    {
+      "id": "same-head-again",
+      "why": "A replayed event for a reviewed head starts nothing.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        }
+      ],
+      "request": "A",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "none"
+      }
+    },
+    {
+      "id": "push-after-review",
+      "why": "The follow-up covers the commits after the reviewed head.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "delta",
+        "start": "A"
+      }
+    },
+    {
+      "id": "backend-failure-retry",
+      "why": "A backend failure can use the last attempt on the same head, for the full range.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "backend-failure"
+        }
+      ],
+      "request": "A",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "full"
+      }
+    },
+    {
+      "id": "backend-failure-push",
+      "why": "The retry belongs to the failed head. A push gives it up.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "backend-failure"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "none"
+      }
+    },
+    {
+      "id": "budget-stop-same-head",
+      "why": "The same head would exhaust the budget again.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "budget-stop"
+        }
+      ],
+      "request": "A",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "none"
+      }
+    },
+    {
+      "id": "budget-stop-push",
+      "why": "A new head can use the last attempt for the full range.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "budget-stop"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "full"
+      }
+    },
+    {
+      "id": "full-review-on-last-attempt",
+      "why": "A full review on the last attempt leaves no follow-up.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "backend-failure"
+        },
+        {
+          "commit": "A",
+          "result": "published"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "next": "none"
+      }
+    },
+    {
+      "id": "third-after-two-reviews",
+      "why": "A full review and a delta use both attempts.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        },
+        {
+          "commit": "B",
+          "result": "published"
+        }
+      ],
+      "request": "C",
+      "expect": {
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "next": "none"
+      }
+    },
+    {
+      "id": "third-after-two-failures",
+      "why": "Failures count toward the limit.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "backend-failure"
+        },
+        {
+          "commit": "A",
+          "result": "backend-failure"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "next": "none"
+      }
+    },
+    {
+      "id": "size-refusal-same-head",
+      "why": "The size check runs before the model and costs nothing. The refusal stands for this head.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "size-refusal"
+        }
+      ],
+      "request": "A",
+      "expect": {
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "next": "none"
+      }
+    },
+    {
+      "id": "size-refusal-push",
+      "why": "A smaller head keeps both attempts.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "size-refusal"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "next": "full"
+      }
+    },
+    {
+      "id": "size-refusal-follow-up",
+      "why": "A refused follow-up keeps the delta available from the reviewed head.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        },
+        {
+          "commit": "B",
+          "result": "size-refusal"
+        }
+      ],
+      "request": "C",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "delta",
+        "start": "A"
+      }
+    },
+    {
+      "id": "rewritten-range",
+      "why": "A rebased follow-up costs nothing and stays refused for that head.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        },
+        {
+          "commit": "B",
+          "result": "range-refusal"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "none"
+      }
+    },
+    {
+      "id": "rewritten-range-push",
+      "why": "The next linear head can still use the delta.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "published"
+        },
+        {
+          "commit": "B",
+          "result": "range-refusal"
+        }
+      ],
+      "request": "C",
+      "expect": {
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "next": "delta",
+        "start": "A"
+      }
+    },
+    {
+      "id": "empty-selection",
+      "why": "No file was selected, so no attempt is spent and nothing counts as reviewed.",
+      "before": [
+        {
+          "commit": "A",
+          "result": "no-supported-files"
+        }
+      ],
+      "request": "B",
+      "expect": {
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "next": "full"
+      }
+    }
+  ]
+}

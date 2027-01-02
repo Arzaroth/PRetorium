@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added review evidence fixtures and a replay against the frozen publisher and readers. They reproduce the heading mismatch and show which invalid reports the merge check accepts.
 - Adopted the black and ivory Paradox mark for TarsCI.
 - Added TarsCI as the fourth planned program. Defined how it will run checks, report evidence and qualify results for reuse while Gitruvius keeps the operator commands.
 - Added plans for paired demonstrations, checks against the original task, quota reserves for urgent work and measurement of human interruptions.

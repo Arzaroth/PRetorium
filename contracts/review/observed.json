@@ -1,0 +1,342 @@
+{
+  "evidence": {
+    "sOCRates": {
+      "full-review": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "full-review-findings": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "findings"
+      },
+      "finding-quotes-old-name": {
+        "mergeval": "accepted",
+        "skills": "findings"
+      },
+      "finding-quotes-skip": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "findings"
+      },
+      "full-review-last-attempt": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "delta-review": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "delta-clear"
+      },
+      "delta-review-findings": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "delta-findings"
+      },
+      "replayed-event": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "delta-unknown-ancestor": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "delta-clear"
+      },
+      "heading-only-in-quote": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "copied-by-contributor": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "status-by-contributor": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "wrong-repository": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "wrong-pull-request": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "previous-head": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "previous-head-new-status": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "head-moved": {
+        "mergeval": "PR moved during review",
+        "skills": "incomplete"
+      },
+      "marker-unclosed": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "marker-trailing-text": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "marker-not-first": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "truncated-report": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "counts-disagree": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "reports-disagree": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "clear"
+      },
+      "status-without-report": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "report-without-status": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "status-pending": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "status-failed-later": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "execution-failed": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "attempts-exhausted": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "too-many-files": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "baseline-only": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "skipped-by-author": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "skipped"
+      },
+      "no-supported-files": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      }
+    },
+    "Open Code Review": {
+      "full-review": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "full-review-findings": {
+        "mergeval": "accepted",
+        "skills": "findings"
+      },
+      "finding-quotes-old-name": {
+        "mergeval": "accepted",
+        "skills": "findings"
+      },
+      "finding-quotes-skip": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "findings"
+      },
+      "full-review-last-attempt": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "delta-review": {
+        "mergeval": "accepted",
+        "skills": "delta-clear"
+      },
+      "delta-review-findings": {
+        "mergeval": "accepted",
+        "skills": "delta-findings"
+      },
+      "replayed-event": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "delta-unknown-ancestor": {
+        "mergeval": "accepted",
+        "skills": "delta-clear"
+      },
+      "heading-only-in-quote": {
+        "mergeval": "accepted",
+        "skills": "incomplete"
+      },
+      "copied-by-contributor": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "status-by-contributor": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "wrong-repository": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "wrong-pull-request": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "previous-head": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "previous-head-new-status": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "head-moved": {
+        "mergeval": "PR moved during review",
+        "skills": "incomplete"
+      },
+      "marker-unclosed": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "marker-trailing-text": {
+        "mergeval": "accepted",
+        "skills": "incomplete"
+      },
+      "marker-not-first": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "truncated-report": {
+        "mergeval": "accepted",
+        "skills": "incomplete"
+      },
+      "counts-disagree": {
+        "mergeval": "accepted",
+        "skills": "incomplete"
+      },
+      "reports-disagree": {
+        "mergeval": "accepted",
+        "skills": "clear"
+      },
+      "status-without-report": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      },
+      "report-without-status": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "status-pending": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "status-failed-later": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "execution-failed": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "attempts-exhausted": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "too-many-files": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "baseline-only": {
+        "mergeval": "Missing or unsuccessful status: OCR / review",
+        "skills": "incomplete"
+      },
+      "skipped-by-author": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "skipped"
+      },
+      "no-supported-files": {
+        "mergeval": "Missing hosted OCR overview for head",
+        "skills": "incomplete"
+      }
+    }
+  },
+  "attempts": {
+    "first-request": {
+      "attempts_used": 0,
+      "next": "full"
+    },
+    "same-head-again": {
+      "attempts_used": 1,
+      "next": "none"
+    },
+    "push-after-review": {
+      "attempts_used": 1,
+      "next": "delta",
+      "start": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "backend-failure-retry": {
+      "attempts_used": 1,
+      "next": "full"
+    },
+    "backend-failure-push": {
+      "attempts_used": 1,
+      "next": "none"
+    },
+    "budget-stop-same-head": {
+      "attempts_used": 1,
+      "next": "none"
+    },
+    "budget-stop-push": {
+      "attempts_used": 1,
+      "next": "full"
+    },
+    "full-review-on-last-attempt": {
+      "attempts_used": 2,
+      "next": "none"
+    },
+    "third-after-two-reviews": {
+      "attempts_used": 2,
+      "next": "none"
+    },
+    "third-after-two-failures": {
+      "attempts_used": 2,
+      "next": "none"
+    },
+    "size-refusal-same-head": {
+      "attempts_used": 0,
+      "next": "none"
+    },
+    "size-refusal-push": {
+      "attempts_used": 0,
+      "next": "full"
+    },
+    "size-refusal-follow-up": {
+      "attempts_used": 1,
+      "next": "delta",
+      "start": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "rewritten-range": {
+      "attempts_used": 1,
+      "next": "none"
+    },
+    "rewritten-range-push": {
+      "attempts_used": 1,
+      "next": "delta",
+      "start": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "empty-selection": {
+      "attempts_used": 1,
+      "next": "delta",
+      "start": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+}

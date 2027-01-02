@@ -12,18 +12,20 @@ credentials, backups and target lists outside Git.
 
 ## Source ledger
 
-| Observed on 2026-12-31 | Bring across | Leave in place |
+| Frozen on 2027-01-02 | Bring across | Leave in place |
 | --- | --- | --- |
 | [sOCRates, main](https://github.com/Arzaroth/sOCRates/tree/83f67f09a50b48e7fba60297e3d52a5bbc2fa560) · 111 files | Blood sources, tests, testkit, web UI and portable service definitions after clearance | Live configuration, keys, installation state, queues and caches |
 | [Mergeval, master](https://github.com/Arzaroth/Mergeval/tree/23a23b592b3a3df0de883b65e732c4ca75a153fe) · 131 files | Blood engine, current Python adapter, tests, dashboard and [upgrade verification](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.repo/verify_upgrade.py) | Active queues, approvals, policies, merge ledger and deployment state |
-| [skills, master](https://github.com/Arzaroth/skills/tree/e1654a3641ceb4c02f4290a104a343a63af4fb48) | 18 helper responsibilities, tests, baseline templates, workflows and scanner configurations | Agent guidance, install paths, permissions, Pandoc filters. Move inventory to private configuration at cutover |
+| [skills, master](https://github.com/Arzaroth/skills/tree/581f2b0a39523310922a89d705e79e8e61bff9ec) | 18 helper responsibilities, tests, baseline templates, workflows and scanner configurations | Agent guidance, install paths, permissions, Pandoc filters. Move inventory to private configuration at cutover |
 
 TarsCI starts inside PRetorium. Its first workloads come from the skills
 reference. There is no fourth upstream repository or service to transfer.
 
-These are reference candidates. Confirm the freeze at M0 and verify the pins
-again at import and cutover. Stop on drift and account for the difference
-before accepting a new reference. Compared with the original [sOCRates](https://github.com/Arzaroth/sOCRates/tree/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f)
+These are the reference revisions for the replay and every parity check.
+Verify them again at import and cutover. Stop on drift and account for the
+difference before accepting a new reference. The skills pin moved once before
+the freeze, from e1654a3 to add two entries to its public inventory. No helper
+changed. Compared with the original [sOCRates](https://github.com/Arzaroth/sOCRates/tree/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f)
 and [skills](https://github.com/Arzaroth/skills/tree/e81d8744efffed95d2347619ccab25a4abc94963)
 snapshots, capture the review size limits and the full review that consumes
 the last attempt. Updating this ledger does not update the installed baseline.
@@ -32,7 +34,9 @@ Preserve authors, original tags, issue and PR references and licence notices. Me
 
 ## M0 - Freeze and capture
 
-The [publisher](https://github.com/Arzaroth/sOCRates/blob/83f67f09a50b48e7fba60297e3d52a5bbc2fa560/src/report.blood#L91) emits `### sOCRates`. See [a public example](https://github.com/Arzaroth/sOCRates/pull/5). The [hosted merge check](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/engine/review.blood#L76) looks for `### Open Code Review` after checking the author and marker. Its [test fixture](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/tests/test_github.py#L108) uses the old name. The [skills reader](https://github.com/Arzaroth/skills/blob/e1654a3641ceb4c02f4290a104a343a63af4fb48/skills/babysit-pr/scripts/ocr.py#L50) recognizes both. The hosted check can miss a legitimate report. This comparison alone cannot establish that a live merge failed.
+The [publisher](https://github.com/Arzaroth/sOCRates/blob/83f67f09a50b48e7fba60297e3d52a5bbc2fa560/src/report.blood#L91) emits `### sOCRates`. See [a public example](https://github.com/Arzaroth/sOCRates/pull/5). The [hosted merge check](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/engine/review.blood#L76) looks for `### Open Code Review` after checking the author and marker. Its [test fixture](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/tests/test_github.py#L108) uses the old name. The [skills reader](https://github.com/Arzaroth/skills/blob/581f2b0a39523310922a89d705e79e8e61bff9ec/skills/babysit-pr/scripts/ocr.py#L50) recognizes both. The hosted check can miss a legitimate report. This comparison alone cannot establish that a live merge failed.
+
+[The fixtures](../contracts/review/README.md) reproduce the mismatch against the frozen programs. The hosted check also accepts truncated, contradictory and quoted reports under the old name. The missing heading currently hides that for new reports, so M1 has to read the whole report. See the [recorded differences](../contracts/review/differences.json).
 
 | Synthetic input | Required result |
 | --- | --- |

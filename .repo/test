@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import urlsplit
 
 
@@ -38,3 +39,5 @@ for name in sorted(tracked):
             check(link.fragment in anchors, f"{page} links to missing {target}#{link.fragment}")
 
 print("Documentation links, source revisions and skill aliases verified.")
+tests = [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests/contracts"]
+raise SystemExit(subprocess.run(tests).returncode)

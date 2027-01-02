@@ -1,0 +1,59 @@
+namespace socrates.probe
+
+priv fn report(p: socrates.Pull, input: str) -> str {
+    let n = socrates.list(input,"comments").len()
+    let files = socrates.number(input,"files")
+    let excluded = socrates.number(input,"excluded")
+    socrates.obj([
+        socrates.kv("body",socrates.summary(p,input,socrates.text(input,"link"),false)),
+        socrates.kv("description","${socrates.verdict(input)} · ${files} reviewed · ${excluded} excluded · ${n} findings"),
+    ])
+}
+
+// Mirrors the ledger writes in the frozen controller, which needs a live forge to run.
+priv fn apply(before: str, event: str, base: str) -> str {
+    let head = socrates.text(event,"commit")
+    let first = socrates.attempts(before,"").is_empty()
+    let ran = socrates.reserve(before,"",head)
+    match socrates.text(event,"result") {
+        "published" => {
+            let history = socrates.list(before,"history")
+            history.push(socrates.obj([socrates.kv("head",head)]))
+            socrates.change(ran,"history",socrates.array(history))
+        },
+        "no-supported-files" => socrates.change(ran,"history",socrates.array([socrates.obj([socrates.kv("head",head)])])),
+        "backend-failure" => if first { socrates.change(ran,"worker_502",socrates.q(head)) } else { ran },
+        "budget-stop" => if first { socrates.change(ran,"budget_stop",socrates.q(head)) } else { ran },
+        "size-refusal" => socrates.change(before,"too_large",socrates.array([socrates.q(head),socrates.q(base)])),
+        "range-refusal" => socrates.change(before,"baseline_head",socrates.q(head)),
+        _ => "",
+    }
+}
+
+priv fn next(input: str) -> str {
+    let base = socrates.text(input,"base")
+    let state = "{\"attempted\":[]}"
+    for event in socrates.list(input,"before") {
+        state = apply(state,event,base)
+        assert state != ""
+    }
+    let used = socrates.num("attempts_used",socrates.attempts(state,"").len())
+    match socrates.plan(state,"",socrates.text(input,"request"),base,false) {
+        .Initial => socrates.obj([used,socrates.kv("next","full")]),
+        .Followup { previous } => socrates.obj([used,socrates.kv("next","delta"),socrates.kv("start",previous)]),
+        _ => socrates.obj([used,socrates.kv("next","none")]),
+    }
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, socrates.Problem } {
+    let input = std.sys.Stdio.read_all_bytes(4194304)?.to_str()?
+    let p = socrates.pull("example",socrates.get(input,"pull"),false)?
+    let reports: Vec<str> = []
+    for row in socrates.list(input,"reports") { reports.push(report(p,row)) }
+    let attempts: Vec<str> = []
+    for row in socrates.list(input,"attempts") { attempts.push(next(row)) }
+    std.sys.Stdio.write_out(socrates.obj([
+        socrates.pair("reports",socrates.array(reports)),
+        socrates.pair("attempts",socrates.array(attempts)),
+    ]))?
+}
