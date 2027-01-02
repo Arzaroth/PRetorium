@@ -47,8 +47,9 @@ the expected head, and read the PR back after a lost reply.
 
 The draft manifest replaces copied validators with two pinned tools. `retired`
 keeps the digest of the last copy so that an upgrade can recognize an edited file
-and a rollback can restore the original. No implementation runs these cases yet.
-M2 has to. A missing or wrong tool always fails the check.
+and a rollback can restore the original. A missing or wrong tool always fails the
+check. Gitruvius passes these cases. Those about identity and attribution have no
+implementation yet.
 
 Author identity and the attribution rule stay with the operator. They apply
 before the first commit, even without a remote, and never enter a tracked file.

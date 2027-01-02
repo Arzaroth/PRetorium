@@ -15,7 +15,7 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius decisions check [--base REF]` | Fails on the same gaps. With a base, every changed file also needs an updated record or a commit trailer. |
 | `gitruvius review limits [--base REF]` | Checks the reviewers file, then the size of the branch. |
 | `gitruvius baseline check` | Fails if a managed file differs from the baseline manifest. |
-| `gitruvius baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks \| --no-group-pr-checks]` | Lists the managed files that differ from the templates. `--apply` writes them, and `--adopt` also replaces local edits. |
+| `gitruvius baseline sync --from DIRECTORY [--apply] [--adopt] [--rollback] [--group-pr-checks \| --no-group-pr-checks]` | Lists the managed files that differ from the templates. `--apply` writes them, and `--adopt` also replaces local edits. |
 | `gitruvius audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] \| --remote)` | Compares every repository of an inventory with the templates and its tool pins. |
 | `gitruvius brain check [--base REF] [--audit]` | Fails on a broken link, an unreachable page or a feature page without sources. With a base, a change also needs its mapped pages updated or a commit trailer. `--audit` lists the pages to read again. |
 | `gitruvius docs scope [--since REF \| --full]` | Lists the files of the last merged branch, the last commit or the given range. |
@@ -103,7 +103,11 @@ taken for `tag`.
 `baseline sync` and `audit` compare with the templates in the directory `--from` names, here
 [`assets/baseline`](../../assets/baseline). `baseline sync` checks every path before it writes
 the first file. It refuses local edits, unmanaged files, symbolic links and a manifest from a
-newer version. `audit` changes nothing. An inventory of private repositories must be a separate
+newer version. If a `tools.json` lies next to that directory, the sync moves the repository to version 3 of the
+manifest. It then pins the tools named there and deletes the scripts they replace. It keeps every file in place if one of those
+scripts has local edits or if a project file still uses one. An interrupted sync can run again. `--rollback` goes back to
+version 2 and needs templates with the same scripts. In version 3, `baseline check` also fails for a deleted script that
+is back and for a tool that is missing or is another build. `audit` changes nothing. An inventory of private repositories must be a separate
 file with a `private` key, and works only with `--root`.
 
 A repository is `HOST/OWNER/NAME`, a remote URL, or `OWNER/NAME` on the host of `origin`. A

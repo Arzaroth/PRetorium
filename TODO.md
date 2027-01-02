@@ -5,7 +5,7 @@ Work in PRetorium only. Keep skills, sOCRates, Mergeval and managed baselines
 frozen. Existing services continue unchanged. This list authorizes no service
 enrollment, deployment, release or deletion.
 
-1. **Move to the next manifest.** Upgrade, roll back and check version 3 of the baseline manifest, with pinned tools in place of copied scripts.
+1. **Apply the operator's identity.** Set the commit author and the attribution rule from private settings, before the first commit and without a remote.
 
 Leave result reuse disabled until a fresh full run confirms it. Gitruvius follows the
 [operator contract](contracts/operations/README.md).
