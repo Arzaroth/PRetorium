@@ -207,6 +207,6 @@ fn scan(home: str) needs { std.sys.Host } fails { Problem } {
         }
     }
     finish_scan(mut board,failed)
-    note(home,obj([pair("end",obj([if failed { kv("error","scan failed") } else { pair("ok","true") }]))]))
+    finish_journal(home,failed)
     if failed { fail problem("scan failed") }
 }

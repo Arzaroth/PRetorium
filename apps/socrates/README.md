@@ -175,14 +175,14 @@ A source change does not deploy the service. Back up the current state and deplo
 
 ## Compare two versions
 
-With `SOCRATES_JOURNAL_MIB` set, the publisher records each scan in `~/.ocr-pending/journal`. A recording holds the settings, the ledgers, every request and every reply. It never holds the App key or an access token. It does contain review text and comments, so only the service account can read it. Keep recordings out of Git. The oldest go first when the total passes the limit.
+With `SOCRATES_JOURNAL_MIB` set, the publisher records each scan in `~/.ocr-pending/journal`. A recording holds the settings, the ledgers, every request and every reply. It never holds the App key or an access token. It does contain review text and comments, so only the service account can read it. Keep recordings out of Git. The oldest go first. One scan can use half of the limit. Recording stops there, and the scan continues.
 
 ```sh
 blood build socrates.replay.main --frozen -o target/replay
 tests/replay /private/other-socrates target/replay /private/journal/*.jsonl
 ```
 
-Each scan runs in a sandbox without network access and gets the recorded replies. `same` means the same writes in the same order, with the same content and outcome. `different` names the first changed write, or every write whose text changed. Explain each one before switching versions. `incomplete` means the recording was cut short or the program asked something new. Check that case by hand.
+Each scan runs in a sandbox without network access and gets the recorded replies. `same` means the same writes in the same order, with the same content and outcome. `different` names the first changed write, or every write whose text changed. Explain each one before switching versions. `incomplete` means the recording is damaged, has a gap or ends early, or the program asked something new or did not finish. Check that case by hand.
 
 The replay covers the publisher. The worker's own model calls are not recorded, only its answer.
 

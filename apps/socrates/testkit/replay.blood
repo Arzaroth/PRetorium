@@ -17,22 +17,30 @@ priv fn call(raw: str) -> Call fails { socrates.Problem } {
     Call { route: "${method} ${decoded(parts[1])}", body: decoded(parts[2]), effect: method != "GET", reply: "" }
 }
 
-priv struct Trace { request: str, calls: Vec<Call>, end: str }
+priv struct Trace { request: str, calls: Vec<Call>, end: str, gap: str }
+
+priv fn only(line: str, key: str) -> bool { socrates.valid(line) && socrates.keys(line) == [key.clone()] }
 
 priv fn trace(path: str) -> Trace needs { std.sys.Fs } fails { socrates.Problem } {
+    let out = Trace { request: "", calls: [], end: "", gap: "" }
     let all = lines(path)?
-    if all.is_empty() || socrates.number(all[0],"trace") != 1 || socrates.text(all[0],"service") != "socrates" {
-        fail socrates.problem("Not an sOCRates trace")
+    if all.is_empty() || !socrates.valid(all[0]) || socrates.number(all[0],"trace") != 1 || socrates.text(all[0],"service") != "socrates" {
+        out.gap = "Not an sOCRates recording"
+        return out
     }
-    let calls: Vec<Call> = []
-    let end = ""
-    for i in 1..all.len() {
-        let line = all[i].clone()
-        if socrates.get(line,"ask") != "" { calls.push(call(socrates.get(line,"ask"))?) }
-        else if socrates.get(line,"reply") != "" && !calls.is_empty() { calls[calls.len()-1].reply = socrates.get(line,"reply") }
-        else if socrates.get(line,"end") != "" { end = socrates.get(line,"end") }
+    out.request = socrates.get(all[0],"request")
+    let count = all.len() - 1
+    for i in 0..count / 2 {
+        let asked = all[i*2+1].clone()
+        let answer = all[i*2+2].clone()
+        if !only(asked,"ask") || !only(answer,"reply") { out.gap = "Recording has a gap"; return out }
+        let item = call(socrates.get(asked,"ask"))?
+        item.reply = socrates.get(answer,"reply")
+        out.calls.push(item)
     }
-    Trace { request: socrates.get(all[0],"request"), calls, end }
+    if count % 2 == 0 || !only(all[count],"end") { out.gap = "Recording has no outcome"; return out }
+    out.end = socrates.get(all[count],"end")
+    out
 }
 
 priv fn option(args: Vec<str>, key: str) -> str {
@@ -52,36 +60,46 @@ priv fn curl(args: Vec<str>) -> u8 needs { std.sys.Host } fails { socrates.Probl
     let body = if payload == "" { "" } else { socrates.load(payload[1..].clone())? }
     let route = "${method} ${url}"
     let seen: u64 = 0
-    for line in lines("/work/calls")? { if call(line)?.route == route { seen += 1 } }
-    socrates.append("/work/calls",socrates.array([socrates.q(method),socrates.q(url),socrates.q(body)]))?
-    for found in trace("/work/trace")?.calls {
-        if found.route != route { continue }
+    for line in lines("/work/seen")? { if line == route { seen += 1 } }
+    socrates.append("/work/seen",route,std.u64.MAX)?
+    socrates.append("/work/calls",socrates.array([socrates.q(method),socrates.q(url),socrates.q(body)]),std.u64.MAX)?
+    let routes = lines("/work/routes")?
+    for i in 0..routes.len() {
+        if routes[i] != route { continue }
         if seen > 0 { seen -= 1; continue }
-        let file = socrates.text(found.reply,"file")
+        let answer = socrates.load("/work/reply-${i}")?
+        let file = socrates.text(answer,"file")
         if file != "" {
             std.sys.Fs.write(option(args,"-o"),std.enc.base64_decode_vec(std.bytes.of_str(file),.Standard)?)?
             return 0
         }
-        let answer = socrates.text(found.reply,"ok")
-        if answer == "" { return 1 }
-        std.sys.Stdio.write_out(answer)?
+        if socrates.get(answer,"ok") == "" { return 1 }
+        std.sys.Stdio.write_out(socrates.text(answer,"ok"))?
         return 0
     }
-    socrates.append("/work/unrecorded",route)?
+    socrates.append("/work/unrecorded",route,std.u64.MAX)?
     1
 }
 
 priv fn prepare(path: str, work: str) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
-    let request = trace(path)?.request
+    for name in ["calls","seen","unrecorded","routes"] { socrates.save("${work}/${name}","")? }
+    let found = trace(path)?
     socrates.dir("${work}/.ocr-pending")?
-    let ledgers = socrates.get(request,"ledgers")
+    let ledgers = socrates.get(found.request,"ledgers")
     for name in socrates.keys(ledgers) {
         if !socrates.component(name) { fail socrates.problem("Invalid ledger name") }
         socrates.save("${work}/.ocr-pending/${name}",socrates.text(ledgers,name))?
     }
-    let settings = socrates.get(request,"settings")
-    for key in socrates.keys(settings) { std.sys.Stdio.write_out("SOCRATES_${key}=${socrates.text(settings,key)}\n")? }
-    for name in ["calls","unrecorded"] { socrates.save("${work}/${name}","")? }
+    for i in 0..found.calls.len() {
+        socrates.append("${work}/routes",found.calls[i].route,std.u64.MAX)?
+        socrates.save("${work}/reply-${i}",found.calls[i].reply)?
+    }
+    let settings = socrates.get(found.request,"settings")
+    for key in socrates.journaled() {
+        let value = socrates.text(settings,key)
+        if value.contains("\n") { fail socrates.problem("Invalid setting") }
+        std.sys.Stdio.write_out("SOCRATES_${key}=${value}\n")?
+    }
 }
 
 priv fn effects(calls: Vec<Call>) -> Vec<Call> {
@@ -90,24 +108,24 @@ priv fn effects(calls: Vec<Call>) -> Vec<Call> {
     out
 }
 
-priv fn verdict(path: str, work: str, status: str) -> (str, str) needs { std.sys.Fs } fails { socrates.Problem } {
+priv fn verdict(path: str, work: str) -> (str, str) needs { std.sys.Fs } fails { socrates.Problem } {
     let recorded = trace(path)?
+    if recorded.gap != "" { return ("incomplete",recorded.gap) }
+    let status = (socrates.load("${work}/status") ?? "").trim()
+    if status != "0" && status != "1" { return ("incomplete","The program did not finish") }
     let made: Vec<Call> = []
     for line in lines("${work}/calls")? { made.push(call(line)?) }
     let before = effects(recorded.calls)
     let after = effects(made)
     for i in 0..after.len() {
-        if i >= before.len() {
-            if recorded.end == "" { return ("incomplete","Recording stops before ${after[i].route}") }
-            return ("different","New effect ${after[i].route}")
-        }
+        if i >= before.len() { return ("different","New effect ${after[i].route}") }
         if after[i].route != before[i].route { return ("different","Effect ${after[i].route} instead of ${before[i].route}") }
     }
     let missing = lines("${work}/unrecorded")?
     if !missing.is_empty() { return ("incomplete","No recorded reply to ${missing[0]}") }
     if before.len() > after.len() { return ("different","Missing effect ${before[after.len()].route}") }
-    if recorded.end == "" { return ("incomplete","Recording has no outcome") }
-    if (status == "0") != (socrates.get(recorded.end,"ok") != "") { return ("different","Exit status ${status}") }
+    let expected = if socrates.yes(recorded.end,"ok") { "0" } else { "1" }
+    if status != expected { return ("different","Exit status ${status}") }
     let changed: Vec<str> = []
     for i in 0..after.len() { if after[i].body != before[i].body { changed.push(after[i].route.clone()) } }
     if !changed.is_empty() { return ("different","Same effects with changed content: ${std.text.join(changed,", ")}") }
@@ -120,8 +138,8 @@ pub fn main() -> u8 needs { std.sys.Host } fails { std.sys.IoError, std.Malforme
     if name.to_str()?.ends_with("curl") { return curl(args)? }
     if name.to_str()?.ends_with("openssl") { std.sys.Stdio.write_out("signature")?; return 0 }
     if args.len() == 3 && args[0] == "prepare" { prepare(args[1],args[2])?; return 0 }
-    if args.len() != 4 || args[0] != "judge" { fail socrates.problem("expected prepare or judge") }
-    let (result,detail) = verdict(args[1],args[2],args[3])?
+    if args.len() != 3 || args[0] != "judge" { fail socrates.problem("expected prepare or judge") }
+    let (result,detail) = verdict(args[1],args[2])?
     let parts = args[1].split("/")
     std.sys.Stdio.write_out(socrates.obj([socrates.kv("trace",parts[parts.len()-1]),socrates.kv("result",result),socrates.kv("detail",detail)]))?
     std.sys.Stdio.write_out("\n")?

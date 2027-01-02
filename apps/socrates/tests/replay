@@ -10,15 +10,13 @@ failed=0
 for trace in "$@"; do
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    cp "$trace" "$work/trace"
     settings=$("$tool" prepare "$trace" "$work")
     vars=()
     while IFS= read -r line; do vars+=(--setenv "${line%%=*}" "${line#*=}"); done <<<"$settings"
-    status=0
     "${jail[@]}" "${vars[@]}" --ro-bind "$program" /socrates --ro-bind "$tool" /usr/local/bin/curl \
         --ro-bind "$tool" /usr/local/bin/openssl --bind "$work" /work --chdir /work \
-        /socrates scan >/dev/null 2>"$work/errors" || status=$?
-    "$tool" judge "$trace" "$work" "$status" || failed=1
+        /bin/sh -c '/socrates scan; echo $? >/work/status' >/dev/null 2>"$work/errors" || true
+    "$tool" judge "$trace" "$work" || failed=1
     rm -rf "$work"
 done
 exit "$failed"

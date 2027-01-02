@@ -19,7 +19,8 @@ priv fn judged(trace: str, calls: Vec<str>, unrecorded: str, status: str) -> (st
     socrates.save("/w/trace",trace)?
     socrates.save("/w/calls",std.text.join(calls,"\n"))?
     socrates.save("/w/unrecorded",unrecorded)?
-    verdict("/w/trace","/w",status)?
+    socrates.save("/w/status",status)?
+    verdict("/w/trace","/w")?
 }
 
 test "only the recorded writes and outcome are the same" {
@@ -41,17 +42,36 @@ test "a gap in the recording is never the same" {
     provide { std.sys.MemFs } {
         let whole = recording([READ.clone(),STATUS.clone()],END)
         assert judged(whole,[READ.clone()],"GET https://a/other","1")? == ("incomplete","No recorded reply to GET https://a/other")
-        let cut = recording([READ.clone(),STATUS.clone()],"")
-        assert judged(cut,[READ.clone(),STATUS.clone()],"","0")? == ("incomplete","Recording has no outcome")
-        assert judged(cut,[STATUS.clone(),COMMENT.clone()],"","0")? == ("incomplete","Recording stops before POST https://a/comments")
-        assert judged(recording([],"{\"end\":{\"error\":\"scan failed\"}}\n"),[],"","1")?.0 == "same"
+        for cut in [recording([READ.clone(),STATUS.clone()],""),recording([],"")] {
+            assert judged(cut,[READ.clone(),STATUS.clone()],"","0")? == ("incomplete","Recording has no outcome")
+        }
+        let failed = "{\"end\":{\"error\":\"scan failed\"}}\n"
+        assert judged(recording([],failed),[],"","1")?.0 == "same"
+        let silent = "${HEADER}{\"ask\":${READ}}\n${failed}"
+        assert judged(silent,[READ.clone()],"","1")?.0 == "incomplete"
+        let lost = "${HEADER}{\"ask\":${READ}}\n{\"ask\":${READ}}\n${REPLY}${failed}"
+        assert judged(lost,[READ.clone()],"","1")? == ("incomplete","Recording has a gap")
+        for status in ["","130","139"] {
+            assert judged(recording([],failed),[],"",status)? == ("incomplete","The program did not finish")
+        }
+        for text in ["","{\"trace\":1",HEADER.replace("socrates","mergeval"),HEADER.replace(":1",":2")] {
+            assert judged(text,[],"","0")? == ("incomplete","Not an sOCRates recording")
+        }
     }
 }
 
-test "only an sOCRates recording is accepted" {
+test "the journal stays within its limit and scope" {
     provide { std.sys.MemFs } {
-        for text in ["",HEADER.replace("socrates","mergeval"),HEADER.replace(":1",":2")] {
-            assert try { judged(text,[],"","0")? } is .Err(_)
-        }
+        socrates.append("/j","12345",12)?
+        socrates.append("/j","12345",12)?
+        assert try { socrates.append("/j","1",12)? } is .Err(_)
+        assert socrates.load("/j")? == "12345\n12345\n"
+        socrates.dir("/f")?
+        for name in ["1","2","3"] { socrates.save("/f/${name}","12345")? }
+        socrates.prune("/f",10)?
+        assert !std.sys.Fs.exists("/f/1")? && std.sys.Fs.exists("/f/2")? && std.sys.Fs.exists("/f/3")?
+        let scope: Vec<str> = ["demo","demo-two"]
+        for name in ["demo-7","demo-7.history","demo-two-8.comparison"] { assert socrates.ledger_name(name,scope) }
+        for name in ["journal","app.pem","demo-7.pem","demo-","other-7","demo-0"] { assert !socrates.ledger_name(name,scope) }
     }
 }
