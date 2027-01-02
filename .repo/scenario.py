@@ -8,13 +8,19 @@ import tarfile
 import tempfile
 import urllib.request
 
-APPS = ("apps/socrates", "apps/mergeval")
-PATHS = tuple(
-    f"{APPS[0]}/{name}" for name in ("src/", "testkit/measure.blood", "package.blood", "package.lock")
-) + tuple(f"{APPS[1]}/{name}" for name in ("mergeval/", "engine/"))
+INPUTS = {
+    "apps/socrates": ("src/", "testkit/measure.blood", "package.blood", "package.lock"),
+    "apps/mergeval": ("mergeval/", "engine/"),
+}
+PATHS = tuple(f"{app}/{name}" for app, names in INPUTS.items() for name in names)
 NODE = False
-WORKLOAD = "1,000 added-line checks in sOCRates, then 1,000 dry-run policies in Mergeval"
+TITLES = {
+    "apps/socrates": "1,000 added-line checks in sOCRates",
+    "apps/mergeval": "1,000 dry-run policies in Mergeval",
+}
+WORKLOAD = ", then ".join(TITLES.values())
 SCENE = None
+ABSENT = []
 VERSION = "0.0.28"
 DIGEST = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
 PATCH = "@@ -1 +1,2 @@\n-old\n+one\n+two\n@@ -9 +10 @@\n-a\n+b\n"
@@ -42,22 +48,40 @@ def install():
     os.environ["PATH"] = str(next(folder.rglob("blood")).parent) + os.pathsep + os.environ["PATH"]
 
 
+def affected():
+    span = f"{os.environ['BASE']}...{os.environ['HEAD']}"
+    files = subprocess.check_output(["git", "diff", "--name-only", "-z", span], text=True).split("\0")
+    hit = [
+        app for app, names in INPUTS.items()
+        if any(f.startswith(tuple(f"{app}/{name}" for name in names)) for f in files)
+    ]
+    return hit or list(INPUTS)
+
+
+def socrates(root, app):
+    workload = Path(__file__).resolve().parents[1] / "apps/socrates/testkit/measure.blood"
+    (app / "testkit").mkdir(exist_ok=True)
+    shutil.copyfile(workload, app / "testkit" / workload.name)
+    subprocess.run(
+        ["blood", "build", "socrates.measure.main", "-o", str(root / "measure")],
+        cwd=app, check=True, env={**os.environ, "BLOOD_CPU": "x86-64"},
+    )
+    return './measure "$1"'
+
+
+def mergeval(_root, app):
+    subprocess.run(["bash", ".repo/build-engine"], cwd=app, check=True)
+    return '(cd apps/mergeval && "$2" -c "$3")'
+
+
 def prepare(root):
     global WORKLOAD
-    socrates, mergeval = (root / app for app in APPS)
-    script = []
-    if socrates.is_dir():
-        workload = Path(__file__).resolve().parents[1] / APPS[0] / "testkit" / "measure.blood"
-        (socrates / "testkit").mkdir(exist_ok=True)
-        shutil.copyfile(workload, socrates / "testkit" / workload.name)
-        subprocess.run(
-            ["blood", "build", "socrates.measure.main", "-o", str(root / "measure")],
-            cwd=socrates, check=True, env={**os.environ, "BLOOD_CPU": "x86-64"},
-        )
-        script.append('./measure "$1"')
-    if mergeval.is_dir():
-        subprocess.run(["bash", ".repo/build-engine"], cwd=mergeval, check=True)
-        script.append(f'cd {APPS[1]} && exec "$2" -c "$3"')
-    if len(script) < len(APPS):
-        WORKLOAD += f". The {root.name} revision has {len(script)} of the two programs"
-    return ["bash", "-ec", "\n".join(script), "measure", PATCH, sys.executable, POLICIES]
+    apps = affected()
+    present = [app for app in apps if (root / app).is_dir()]
+    WORKLOAD = ", then ".join(TITLES[app] for app in apps)
+    if present != apps:
+        ABSENT.append(root.name)
+    if ABSENT:
+        WORKLOAD += f". Not comparable, a program is missing from {' and '.join(ABSENT)}"
+    steps = [{"apps/socrates": socrates, "apps/mergeval": mergeval}[app](root, root / app) for app in present]
+    return ["bash", "-ec", "\n".join(steps), "measure", PATCH, sys.executable, POLICIES]
