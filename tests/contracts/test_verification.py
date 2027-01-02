@@ -68,7 +68,7 @@ def frozen_selection(contract, case):
 
 
 def apply(contract, change):
-    record = deepcopy({key: contract[key] for key in ("requirement", "result")})
+    record = deepcopy({key: contract[key] for key in ("requirement", "result", "observed")})
     for path, value in change.items():
         keys = path.split(".")
         # Input names contain dots, so everything after "inputs" is one key.
@@ -97,12 +97,13 @@ class Selection(unittest.TestCase):
 class Results(unittest.TestCase):
     def test_base_record_satisfies_the_requirement(self):
         contract = load("results")
-        requirement, result = contract["requirement"], contract["result"]
+        requirement, result, observed = (contract[key] for key in ("requirement", "result", "observed"))
         for key in ("repository", "candidate", "check", "definition", "policy", "inputs"):
             self.assertEqual(result[key], requirement[key])
-        self.assertIn(result["attested_by"], requirement["collectors"])
+        self.assertIn(observed["collector"], requirement["collectors"])
+        self.assertEqual(observed["artifact"], result["artifact"])
         self.assertEqual(result["work"]["executed"], requirement["expected_work"])
-        self.assertLessEqual(result["age_hours"], requirement["reuse"]["max_age_hours"])
+        self.assertLessEqual(observed["age_hours"], requirement["reuse"]["max_age_hours"])
 
     def test_each_case_is_a_distinct_change_with_one_verdict(self):
         contract = load("results")

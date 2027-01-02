@@ -3,7 +3,7 @@ namespace tarsci
 priv struct Problem { message: str }
 
 @derive(std.Json)
-priv struct Claim { requirement: Requirement, result: std.json.Value }
+priv struct Claim { requirement: Requirement, result: std.json.Value, observed: Observed }
 
 @derive(std.Json, Copy)
 priv struct Version { version: u64 }
@@ -38,6 +38,9 @@ priv fn planned(args: Vec<str>) -> Plan needs { std.sys.Process, std.sys.Fs } fa
     let policy = std.json.decode<Policy>(text) catch { _ => fail problem("The policy is not valid") }
     if !usable(policy) { fail problem("The policy is incomplete") }
     if !revision(args[2]) || !revision(args[3]) { fail problem("Expected full commit IDs") }
+    for commit in [args[2].clone(), args[3].clone()] {
+        if git(["rev-parse", "--verify", "--quiet", "${commit}^{commit}"])?.trim() != commit { fail problem("Unknown commit $commit") }
+    }
     if git(["rev-parse", "--is-shallow-repository"])?.trim() != "false" { return refuse("shallow-history") }
     let bases = git(["merge-base", "--all", args[2].clone(), args[3].clone()])?.trim().lines()
     if bases.is_empty() { return refuse("unrelated-history") }
@@ -55,18 +58,18 @@ priv fn input() -> str needs { std.sys.Stdio } fails { Problem } {
 }
 
 priv fn accepted(text: str) -> Answer fails { Problem } {
-    let claim = std.json.decode<Claim>(text) catch { _ => fail problem("The requirement is not valid") }
+    let claim = std.json.decode<Claim>(text) catch { _ => fail problem("The requirement or the observation is not valid") }
     if !complete(claim.requirement) { fail problem("The requirement is incomplete") }
     let raw = std.json.encode(claim.result)
     let stated = std.json.decode<Version>(raw) catch { std.json.Bad { .. } => return .Refused("malformed-result") }
     if stated.version != VERSION { return .Refused("unknown-version") }
     let result = std.json.decode<Result>(raw) catch { std.json.Bad { .. } => return .Refused("malformed-result") }
-    judge(claim.requirement, result)
+    judge(claim.requirement, result, claim.observed)
 }
 
 priv fn qualified(text: str) -> str fails { Problem } {
     let candidate = std.json.decode<Candidate>(text) catch { _ => fail problem("The input is not valid") }
-    if !decisive(candidate.reference) { fail problem("The reference needs a passing and a failing example") }
+    if !decisive(candidate.reference) { fail problem("The reference needs a valid change, a known defect and an empty run") }
     objection(candidate.reference, candidate.trial)
 }
 

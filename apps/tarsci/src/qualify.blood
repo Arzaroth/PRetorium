@@ -6,12 +6,16 @@ pub struct Reference { pub collector: str, pub examples: Map<str, str> }
 @derive(std.Json)
 pub struct Trial { pub collector: str, pub observed: Map<str, str> }
 
-/// A reference has to hold a change that passes and a defect that fails.
+/// Every reference needs these examples. It can add others.
+priv const ROLES: [(str, str); 3] = [("valid-change", "pass"), ("known-defect", "fail"), ("no-work", "fail")]
+
 pub fn decisive(reference: Reference) -> bool {
-    let outcomes: Vec<str> = []
-    for name in reference.examples.keys_view() { outcomes.push(reference.examples.lookup(name) ?? "") }
-    for outcome in outcomes { if outcome != "pass" && outcome != "fail" { return false } }
-    !reference.collector.is_empty() && outcomes.contains("pass") && outcomes.contains("fail")
+    for role in ROLES { if reference.examples.lookup(role.0) != .Some(role.1.clone()) { return false } }
+    for name in reference.examples.keys_view() {
+        let outcome = reference.examples.lookup(name) ?? ""
+        if outcome != "pass" && outcome != "fail" { return false }
+    }
+    !reference.collector.is_empty()
 }
 
 /// Why a proposed checker cannot replace the reference, or an empty text if it can.

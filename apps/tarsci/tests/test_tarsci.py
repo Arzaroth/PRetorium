@@ -78,7 +78,9 @@ class TarsCI(unittest.TestCase):
             tip = git(shallow, "rev-parse", "HEAD")
             plan = self.answer("plan", policy, tip, tip, cwd=shallow, good=False)
             self.assertEqual(plan["reason"], "shallow-history")
-            self.unusable("plan", policy, base, "1" * 40, cwd=root, message="git merge-base failed")
+            self.unusable("plan", policy, base, "1" * 40, cwd=root, message="git rev-parse failed")
+            git(root, "branch", "a" * 64, head)
+            self.unusable("plan", policy, base, "a" * 64, cwd=root, message="Unknown commit")
             self.unusable("plan", policy, base, "--all", cwd=root, message="full commit IDs")
             self.unusable("plan", policy, base, "g" * 40, cwd=root, message="full commit IDs")
             self.unusable("plan", policy, base, head, cwd=temp, message="git rev-parse failed")
@@ -86,6 +88,7 @@ class TarsCI(unittest.TestCase):
     def test_a_policy_that_covers_everything_is_unusable(self):
         policy = load("selection")["policy"]
         weak = [{"unaffected": [""]}, {"unaffected": ["/"]}, {"definition": []}, {"inputs": []}, {"check": ""}]
+        weak += [{"inputs": [rule]} for rule in ("./app/", "/app/", "app//", "app/../app/", "app/./", "..")]
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "policy.json"
             for change in weak:
@@ -115,12 +118,14 @@ class TarsCI(unittest.TestCase):
             ({"result.work": None}, "malformed-result"),
             ({"result.version": "1"}, "malformed-result"),
             ({"result": []}, "malformed-result"),
-            ({"result.artifact.recorded": None, "result.artifact.found": None}, "missing-artifact"),
-            ({"result.artifact.recorded": "", "result.artifact.found": ""}, "missing-artifact"),
+            ({"result.artifact": None}, "malformed-result"),
+            ({"result.artifact": "", "observed.artifact": ""}, "missing-artifact"),
+            ({"result.candidate": ""}, "malformed-result"),
+            ({"result.run": ""}, "malformed-result"),
         ]
         for change, reason in cases:
             with self.subTest(change):
-                record = deepcopy({key: contract[key] for key in ("requirement", "result")})
+                record = deepcopy({key: contract[key] for key in ("requirement", "result", "observed")})
                 for path, value in change.items():
                     *keys, last = path.split(".")
                     target = record
@@ -135,15 +140,17 @@ class TarsCI(unittest.TestCase):
             {"definition": ""},
             {"inputs": {}},
             {"inputs": {"app/queue.py": ""}},
+            {"inputs": {"": "sha256:queue-1"}},
             {"expected_work": 0},
             {"collectors": []},
             {"collectors": [""]},
         ]
         for change in weak:
             with self.subTest(change):
-                record = {"requirement": contract["requirement"] | change, "result": contract["result"]}
+                record = {key: contract[key] for key in ("requirement", "result", "observed")}
+                record["requirement"] = record["requirement"] | change
                 self.unusable("accept", text=json.dumps(record), message="requirement is incomplete")
-        self.unusable("accept", text="{}", message="requirement is not valid")
+        self.unusable("accept", text="{}", message="requirement or the observation is not valid")
 
     def test_only_a_checker_that_matches_the_reference_qualifies(self):
         contract = load("qualification")
@@ -157,9 +164,11 @@ class TarsCI(unittest.TestCase):
         trial = {"collector": reference["collector"], "observed": reference["examples"] | {"known-defect": "error"}}
         found = self.answer("qualify", text=json.dumps({"reference": reference, "trial": trial}), good=False)
         self.assertEqual(found["reason"], "unclear-outcome")
-        for examples in ({"valid-change": "pass"}, {"known-defect": "fail"}, {"a": "pass", "b": "fail", "c": "maybe"}):
+        whole = reference["examples"]
+        weak = [{key: value for key, value in whole.items() if key != name} for name in whole]
+        for examples in [*weak, whole | {"no-work": "pass"}, whole | {"extra": "maybe"}]:
             text = json.dumps({"reference": reference | {"examples": examples}, "trial": trial})
-            self.unusable("qualify", text=text, message="passing and a failing example")
+            self.unusable("qualify", text=text, message="a known defect and an empty run")
         self.unusable("qualify", text="[]", message="input is not valid")
 
     def test_other_commands_explain_the_usage(self):

@@ -20,7 +20,11 @@ show the documents and the expected answers.
 Load the policy, the requirement and the reference from the approved
 revision, never from the candidate. `plan` needs the complete Git history and refuses a
 shallow clone. A path that no rule covers selects the check. A rule ending in
-`/` covers a directory. The reader of an artifact has to compute its `found` digest again.
+`/` covers a directory. Write rules the way Git lists paths, without `./` or `..`.
+
+`accept` cannot authenticate anyone. Before asking, establish who attested to the run, how
+old it is and the digest of the stored artifact, and pass them as `observed`. Never
+copy them from the result.
 
 ## Check
 

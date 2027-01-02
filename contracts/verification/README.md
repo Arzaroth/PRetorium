@@ -8,7 +8,7 @@ the expected answer in every case.
 | File | Question |
 | --- | --- |
 | [selection.json](selection.json) | Does this change require the workload? Each case is a small Git history judged against a trusted policy. |
-| [results.json](results.json) | Does this record satisfy the requirement? Each case changes the valid `result` or the `requirement`. |
+| [results.json](results.json) | Does this record satisfy the requirement? Each case changes the valid `result`, the `requirement` or what the caller `observed`. |
 | [qualification.json](qualification.json) | Does a proposed checker behave like the reference? |
 
 ## Selection
@@ -28,8 +28,9 @@ return the expected plan.
 `accepted` needs a known record version, the right repository and check, the
 current definition and policy, every input digest, an approved collector,
 complete work and an intact artifact. `as` separates a fresh run from a reused
-one. In `attested_by`, the requirement decides who is approved. A record
-cannot approve its own collector.
+one. The caller fills in `observed` after it authenticates who attested to
+the run, when it ran and what the stored artifact contains. The record cannot state any of
+these facts about itself. The requirement decides which collectors are approved.
 
 `expected_work` comes from trusted policy. Counts from the run cannot lower it.
 Acceptance covers one check. It never carries consent, review evidence or a
