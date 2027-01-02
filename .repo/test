@@ -40,7 +40,7 @@ for name in sorted(tracked):
             check(link.fragment in anchors, f"{page} links to missing {target}#{link.fragment}")
 
 print("Documentation links, source revisions and skill aliases verified.")
-for suite in ("contracts", "migration", "packages", "qualification"):
+for suite in ("contracts", "cutover", "migration", "packages", "qualification"):
     tests = [sys.executable, "-B", "-m", "unittest", "discover", "-s", f"tests/{suite}"]
     subprocess.run(tests, check=True)
 

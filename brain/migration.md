@@ -109,6 +109,20 @@ against a candidate that weakens its own checks. Rehearse a restart, a
 partial fleet change and complete rollback with recorded events. Verify
 historical exports before any repository becomes unavailable.
 
+[One script](../tests/cutover/rollout.py) prepares every consumer change. It works on copies and needs a kit, the folder with the
+checkouts and the public and private inventories:
+
+```sh
+mise run kit KIT
+python3 tests/cutover/rollout.py KIT RESULTS CHECKOUTS fleet.json fleet.private.json --adaptations PATCHES --lint
+```
+
+It writes a patch for each project and a report. Keep the results outside Git, because they name private projects. A
+project that calls the old scripts itself needs its own patch in the adaptations folder first. On 2027-01-02 all 14
+managed projects moved to the pinned programs and back. [The record](decisions/DEC-20270102-bb306a-rollout-rehearsal.md) lists what that found.
+Undo a move by reverting its commit. `baseline sync --rollback` brings back the current old templates, and most projects
+are on slightly older ones. Two projects also get a file with reviewer limits, which the owner has to confirm.
+
 ## M5 - Coordinated cutover
 
 Use a single planned window. Reviewed PRs across forges can complete at

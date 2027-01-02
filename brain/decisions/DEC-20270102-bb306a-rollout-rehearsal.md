@@ -1,0 +1,21 @@
+# DEC-20270102-bb306a Prepare every project's change on a copy
+
+**Kind** Rule
+
+**Status** active
+
+**Who** The owner asked to rehearse every consumer change before the cutover. The maintainers chose the comparison.
+
+**When** 2027-01-02
+
+**What** `tests/cutover/rollout.py` applies a kit to a copy of each project in an inventory, updates the pages and records that name a removed script, compares the old and new answers, rolls back and writes a patch for review. It changes no checkout and contacts no forge.
+
+**Why** The sync alone leaves decision records that cite missing files, so each project would fail its own check. Patches made by one script can be made again with the approved kit on the day of the cutover.
+
+**Where** `tests/cutover/rollout.py`, `.repo/test` and `apps/gitruvius/src/baseline.blood#braced`.
+
+**Tests** `tests/cutover/test_rollout.py` covers the rewriting and a project that cannot move. `apps/gitruvius/tests/test_manifest.py` covers a script named in a shell list.
+
+**Evidence** On 2027-01-02 all 14 projects moved and came back. Five old and new commands gave the same answers on each. The first run found shell lists such as `.repo/{lint,scan}` that the sync had missed, two projects without reviewer limits, and one project that calls the scripts itself. At least nine projects have older workflows than the current templates, so the command brings back the current old version. Only a revert restores their exact files.
+
+**Revisit** After the cutover, when this script has no more use.

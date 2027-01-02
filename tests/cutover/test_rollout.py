@@ -1,0 +1,66 @@
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import rollout
+
+
+class Rewriting(unittest.TestCase):
+    def test_pages_name_what_runs_in_place_of_a_script(self):
+        for before, after in {
+            "Run `python3 -B .repo/evidence.py compare`.": "Run `gitruvius evidence compare`.",
+            "Run `python3 .repo/brain.py --base X` and `.repo/scan`.": "Run `gitruvius brain check --base X` and `mise-tasks/scan`.",
+            "See [checks](../../.repo/stack.py).": "See [checks](../../mise-tasks/check).",
+            "`.repo/reviewers.py` validates the file from `mise-tasks/check` and compares the branch from `mise-tasks/gate`. Done.": "`mise-tasks/check` validates the file and `mise-tasks/gate` compares the branch. Done.",
+            "`.repo/reviewers.json`, `.repo/scanner`, `.repo/scan.md` and my/.repo/other.py stay.": None,
+        }.items():
+            with self.subTest(before):
+                self.assertEqual(rollout.rewrite(before), after or before)
+
+    def test_a_record_names_each_file_once(self):
+        for before, after in {
+            "**Where** `.repo/brain.py#check` `.repo/stack.py` `AGENTS.md`": "**Where** `mise-tasks/check`, `AGENTS.md`",
+            "**Where** `.repo/brain.py`, `.repo/stack.py` and `AGENTS.md`.": "**Where** `mise-tasks/check`, `AGENTS.md`",
+            "**Where** `.repo/brain.py` holds the rule.": "**Where** `mise-tasks/check` holds the rule.",
+            "**Where** `b` `a` `b`": None,
+        }.items():
+            with self.subTest(before):
+                self.assertEqual(rollout.rewrite(before), after or before)
+
+    def test_shell_lists_lose_the_scripts(self):
+        self.assertEqual(
+            rollout.relist("shellcheck .repo/{lint,scan} mise-tasks/{audit,gate}\n.repo/{lint,test} mise-tasks/{audit}"),
+            "shellcheck .repo/{lint} mise-tasks/{audit,gate,scan}\n.repo/{lint,test} mise-tasks/{audit}",
+        )
+
+    def test_only_active_records_change(self):
+        self.assertTrue(rollout.active("**Status** active") and rollout.active("no status"))
+        self.assertFalse(rollout.active("**Status** superseded"))
+
+
+class Refusals(unittest.TestCase):
+    def test_a_project_without_the_scripts_is_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / "kit/releases/gitruvius-v0.1.0").mkdir(parents=True)
+            (root / "kit/releases/gitruvius-v0.1.0/gitruvius").touch()
+            checkout = root / "work/plain"
+            checkout.mkdir(parents=True)
+            git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+            subprocess.run([*git, "init", "-q", "-b", "main"], cwd=checkout, check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "one"], cwd=checkout, check=True)
+            subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=checkout, check=True)
+            subprocess.run([*git, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], cwd=checkout, check=True)
+            (root / "list.json").write_text(json.dumps({"private": {"owner/plain": {}, "owner/gone": {}}}))
+            plain, gone = rollout.rollout(root / "kit", root / "out", root / "work", [root / "list.json"])
+            self.assertEqual((plain["result"], plain["why"]), ("refused", "This project does not have the copied scripts"))
+            self.assertEqual(gone["result"], "refused")
+            self.assertEqual(json.loads((root / "out/report.json").read_text()), [plain, gone])
+            self.assertEqual(os.listdir(root / "out"), ["report.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()
