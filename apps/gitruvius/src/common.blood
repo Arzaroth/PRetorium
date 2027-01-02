@@ -1,6 +1,7 @@
 namespace gitruvius
 
-priv struct Problem { message: str }
+/// Why a command refuses, and the exit code it ends with.
+priv struct Problem { message: str, code: u8 = 1 }
 
 priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
 
@@ -121,3 +122,5 @@ priv fn position(text: str, part: str, start: u64) -> Option<u64> {
     let at = text.find_from(part, start) catch { NotFound { .. } => return .None }
     .Some(at)
 }
+
+priv fn spaced(byte: u8) -> bool { byte == ' ' || (byte >= '\t' && byte <= '\r') }

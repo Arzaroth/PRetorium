@@ -1,0 +1,222 @@
+namespace gitruvius
+
+@derive(std.Eq, Copy)
+priv enum Host { GitHub, GitLab }
+
+/// One repository on one forge. `token` replaces the login of the command line tool.
+priv struct Forge { host: Host, name: str, path: str, token: str = "" }
+
+priv fn misuse(message: str) -> Problem { Problem { message: message.clone(), code: 64 } }
+
+priv fn address_of_remote(url: str) -> Option<(str, str)> {
+    let rest = url.trim()
+    for mark in ["?", "#", "\\"] { if rest.contains(mark) { return .None } }
+    let host = ""
+    let path = ""
+    if rest.contains("://") {
+        let scheme = rest.split("://")[0].clone()
+        if scheme != "ssh" && scheme != "http" && scheme != "https" { return .None }
+        rest = rest[scheme.len() + 3..].clone()
+        let end = position(rest, "/", 0) ?? return .None
+        host = rest[0..end].clone()
+        path = rest[end + 1..].clone()
+        if position(host, "@", 0) is .Some(at) { host = host[at + 1..].clone() }
+        if scheme == "ssh" { host = host.split(":")[0].clone() }
+    } else {
+        let at = position(rest, "@", 0) ?? return .None
+        let colon = position(rest, ":", at) ?? return .None
+        host = rest[at + 1..colon].clone()
+        path = rest[colon + 1..].clone()
+    }
+    if path.ends_with("/") { path = path[0..path.len() - 1].clone() }
+    if path.ends_with(".git") { path = path[0..path.len() - 4].clone() }
+    .Some((host, path))
+}
+
+/// Accepts a remote URL, `host/owner/name` or `owner/name` on the host of `origin`.
+priv fn address(repo: str) -> (str, str) needs { std.sys.Process } fails { Problem } {
+    let named = repo.contains("://") || repo.contains("@")
+    if named { return address_of_remote(repo) ?? fail misuse("That URL is not a repository address") }
+    let parts = repo.split("/")
+    if parts.len() >= 3 && (parts[0].contains(".") || parts[0].contains(":") || parts[0] == "localhost") {
+        return (parts[0].clone(), std.text.join(parts.slice(1, parts.len()), "/"))
+    }
+    if !repo.is_empty() && parts.len() != 2 { fail misuse("$repo is not a repository address. Use HOST/OWNER/NAME") }
+    let out = run("git", ["remote", "get-url", "origin"])?
+    let found: Option<(str, str)> = if out.status == (.Code { code: 0 }) { address_of_remote(out.stdout) } else { .None }
+    let .Some(here) = found else { fail misuse("There is no origin remote to read the host from. Use HOST/OWNER/NAME") }
+    if repo.is_empty() { here } else { (here.0.clone(), repo.clone()) }
+}
+
+priv fn plain_part(part: str) -> bool {
+    for i in 0..part.len() {
+        let byte = part.byte(i)
+        let letter = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+        if !letter && !digit(byte) && byte != '-' && byte != '_' && byte != '.' { return false }
+    }
+    !part.is_empty() && part != "." && part != ".."
+}
+
+priv fn host_of(name: str, wanted: str) -> Host needs { std.sys.Process } fails { Problem } {
+    match wanted {
+        "github" => return .GitHub
+        "gitlab" => return .GitLab
+        "" => {}
+        _ => fail misuse("--forge must be github or gitlab")
+    }
+    if name == "github.com" { return .GitHub }
+    if name == "gitlab.com" { return .GitLab }
+    if logged_in("gh", ["auth", "token", "--hostname", name.clone()]) { return .GitHub }
+    if logged_in("glab", ["auth", "status", "--hostname", name.clone()]) { return .GitLab }
+    fail problem("Neither gh nor glab has a login for $name. Log in, or name the forge with --forge")
+}
+
+priv fn logged_in(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let out = run(program, args) catch { Problem { .. } => return false }
+    out.status == (.Code { code: 0 })
+}
+
+priv fn forge_of(call: Call) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let (name, path) = address(option(call, "--repo"))?
+    let parts = path.split("/")
+    let sound = plain_part(name.replace(":", "-")) && parts.len() >= 2
+    for part in parts { if !plain_part(part) { sound = false } }
+    if !sound { fail misuse("$path is not a repository on a forge") }
+    let host = host_of(name, option(call, "--forge"))?
+    if host == .GitHub && parts.len() != 2 { fail misuse("$path is not a repository on a forge") }
+    let forge = Forge { host, name, path }
+    let wanted = option(call, "--as")
+    if !wanted.is_empty() {
+        for (account, token) in accounts(forge.name)? { if account == wanted { forge.token = token.clone() } }
+        require(!forge.token.is_empty(), "There is no account $wanted for ${forge.name}")?
+    }
+    forge
+}
+
+/// The accounts of a credentials file with one `NAME HOST TOKEN` on each line.
+priv fn accounts(host: str) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let path = std.sys.Env.var("GITRUVIUS_CREDENTIALS") ?? "${std.sys.Env.var("HOME") ?? ""}/.config/gitruvius/credentials"
+    let out: Vec<(str, str)> = []
+    if kind(path) is .None { return out }
+    let info = std.sys.Fs.lstat(std.sys.Fs.resolve(path) ?? path) catch { _ => fail problem("Cannot read $path") }
+    require((info.mode & 0o077) == 0, "Other users can open $path. Run chmod 600 on it")?
+    for line in read(path)?.lines() {
+        let parts: Vec<str> = []
+        for part in line.replace("\t", " ").split(" ") { if !part.is_empty() { parts.push(part.clone()) } }
+        if parts.len() >= 3 && !parts[0].starts_with("#") && (parts[1] == host || parts[1] == "*") { out.push((parts[0].clone(), parts[2].clone())) }
+    }
+    out
+}
+
+priv fn tool(forge: Forge) -> str { if forge.host == .GitHub { "gh" } else { "glab" } }
+
+priv fn send(forge: Forge, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let program = tool(forge)
+    let command = std.sys.command(program)
+    command.args = ["api", "--hostname", forge.name.clone()]
+    command.args.append_cloned(args)
+    command.timeout_ns = 120000000000
+    if !forge.token.is_empty() {
+        let names: Vec<str> = if forge.host == .GitHub { ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] } else { ["GITLAB_TOKEN"] }
+        let entries: Vec<str> = []
+        for (key, value) in std.sys.Env.vars() { if !names.contains(key) { entries.push("$key=$value") } }
+        for name in names { entries.push("$name=${forge.token}") }
+        command.env = .Some(entries)
+    }
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
+    if out.timed_out { fail problem("$program did not finish") }
+    if out.status is .Signal { number } { fail problem("$program was stopped by signal $number") }
+    if out.status != (.Code { code: 0 }) { fail problem("$program failed: ${short("${out.stderr.trim()} ${out.stdout.trim()}".trim())}") }
+    out.stdout
+}
+
+priv fn short(text: str) -> str { if text.len() > 600 { text[0..text.floor_char_boundary(600)].clone() } else { text.clone() } }
+
+priv fn understood(forge: Forge, text: str) -> std.json.Value fails { Problem } {
+    std.json.Value.parse(text) catch { _ => fail problem("${tool(forge)} gave an unreadable answer") }
+}
+
+/// The path of this repository in the REST API, followed by `rest`.
+priv fn place_of(forge: Forge, rest: str) -> str {
+    if forge.host == .GitHub { return "repos/${forge.path}/$rest" }
+    "projects/${escaped(forge.path)}/$rest"
+}
+
+priv fn escaped(text: str) -> str {
+    let out = ""
+    std.enc.push_percent(mut out, text, .Component)
+    out
+}
+
+priv fn ask(forge: Forge, rest: str) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    understood(forge, send(forge, [place_of(forge, rest)])?)?
+}
+
+/// Every row of a listing, across its pages.
+priv fn every(forge: Forge, rest: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let text = send(forge, ["--paginate", place_of(forge, rest)])?
+    let out: Vec<std.json.Value> = []
+    let start: u64 = 0
+    let ends = endings(text)
+    for end in ends {
+        let page = understood(forge, text[start..end])?
+        start = end
+        require(page.is_array(), "${tool(forge)} gave an unreadable answer")?
+        out.append_move(rows(page))
+    }
+    require(!ends.is_empty() && text[start..].trim().is_empty(), "${tool(forge)} gave an unreadable answer")?
+    out
+}
+
+/// Where each of several JSON documents in a row ends.
+priv fn endings(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let depth: u64 = 0
+    let quoted = false
+    let i: u64 = 0
+    while i < text.len() {
+        let byte = text.byte(i)
+        i += 1
+        if quoted {
+            if byte == '\\' { i += 1 } else if byte == '"' { quoted = false }
+            continue
+        }
+        if byte == '"' { quoted = true }
+        if byte == '[' || byte == '{' { depth += 1 }
+        if (byte == ']' || byte == '}') && depth > 0 {
+            depth -= 1
+            if depth == 0 { out.push(i) }
+        }
+    }
+    out
+}
+
+/// The value under a path of keys, or null.
+priv fn at(value: std.json.Value, keys: str) -> std.json.Value {
+    let found = value.clone()
+    for key in keys.split(".") { found = found.get(key) ?? return .Null }
+    found
+}
+
+priv fn rows(value: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for i in 0..value.len() { if value.at_view(i) is .Some(item) { out.push(item.to_owned()) } }
+    out
+}
+
+/// A value as text. Null and missing values are empty.
+priv fn display(value: std.json.Value) -> str { if value.is_null() { "" } else { written(value) } }
+
+priv fn forge_show(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let forge = forge_of(call)?
+    let (name, term) = if forge.host == .GitHub { ("github", "pull request") } else { ("gitlab", "merge request") }
+    let args: Vec<str> = ["auth", "status", "--hostname", forge.name.clone()]
+    let login = if !forge.token.is_empty() || logged_in(tool(forge), args) { "ok" } else { "missing" }
+    plain("forge=$name\nslug=${forge.name}/${forge.path}\nhost=${forge.name}\npath=${forge.path}\ncli=${tool(forge)}\nterm=$term\nauth=$login\n")
+}
+
+priv fn forge_credentials(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let out = ""
+    for (account, _) in accounts(forge_of(call)?.name)? { out.push("$account\n") }
+    plain(out)
+}

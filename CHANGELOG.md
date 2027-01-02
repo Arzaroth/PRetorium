@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gitruvius reads PRs on GitHub and GitLab: state, checks, review threads, comments and approvals. It reads every page, where the old script stopped after 100 threads.
 - Gitruvius installs and updates the shared baseline from its templates, and audits every repository of an inventory locally or through GitHub.
 - Gitruvius finds where a version is written, tells whether a tag starts a release and waits for the result. It follows GitHub's rules for tag patterns, which the old script got wrong.
 - Gitruvius checks the handbook and finds the documents a change touches. It reads Markdown like GitHub does, so a link in a comment or a code block no longer counts.
