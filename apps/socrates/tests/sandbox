@@ -1,0 +1,9 @@
+# shellcheck shell=bash disable=SC2034
+jail=(bwrap --unshare-net --die-with-parent --clearenv --ro-bind /usr /usr --ro-bind /etc /etc)
+for d in /bin /sbin /lib /lib64; do
+    if [[ -L $d ]]; then jail+=(--symlink "$(readlink "$d")" "$d")
+    elif [[ -d $d ]]; then jail+=(--ro-bind "$d" "$d")
+    fi
+done
+jail+=(--dev /dev --proc /proc --tmpfs /tmp --tmpfs /usr/local)
+jail+=(--setenv HOME /work --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG C.UTF-8)

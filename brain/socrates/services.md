@@ -18,6 +18,8 @@ The [shared test action](../../.github/actions/pr-test/action.yml) probes Bubble
 
 Only the publisher reads `SOCRATES_BASELINES`. It validates the repository names and profiles before requesting an installation token.
 
+The integration tests and the [replay](../../apps/socrates/README.md#compare-two-versions) share one [sandbox](../../apps/socrates/tests/sandbox) without network access.
+
 ## Sources
 
 [Compose](../../apps/socrates/compose.yaml), [launcher](../../apps/socrates/deploy/service), [worker](../../apps/socrates/src/worker.blood), [GitHub](../../apps/socrates/src/github.blood), [routing](../../apps/socrates/src/routing.blood), [test sandbox](../../apps/socrates/tests/run).

@@ -1,0 +1,54 @@
+namespace socrates
+
+fn append(path: str, line: str) needs { std.sys.Fs } fails { Problem } {
+    let file = std.sys.Fs.open(path,.Append) catch { _ => fail problem("journal") }
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file,"${line}\n") catch { _ => fail problem("journal") }
+}
+fn note(home: str, line: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let link = "${home}/journal"
+    let path = load(link) ?? ""
+    if path == "" { return }
+    append(path,line) catch {
+        Problem { .. } => {
+            std.sys.Stdio.eprintln("Journal unavailable")
+            remove(link) ?? ()
+        }
+    }
+}
+fn prune(folder: str, limit: u64) needs { std.sys.Fs } fails { Problem } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) catch { _ => fail problem("journal") } { names.push(entry.name.clone()) }
+    names.sort()
+    let kept: u64 = 0
+    for i in 0..names.len() {
+        let path = "${folder}/${names[names.len()-1-i]}"
+        let info = std.sys.Fs.stat(path) catch { _ => fail problem("journal") }
+        kept += info.len
+        if kept > limit { remove(path)? }
+    }
+}
+fn start_journal(home: str, directory: str) needs { std.sys.Host } fails { Problem } {
+    if setting("JOURNAL_MIB") == "" { return }
+    let size = std.num.parse_u64(setting("JOURNAL_MIB")) catch { _ => fail problem("SOCRATES_JOURNAL_MIB") }
+    if size == 0 || size > 65536 { fail problem("SOCRATES_JOURNAL_MIB") }
+    let folder = "${directory}/journal"
+    dir(folder)?
+    let _ = exec("chmod",["700",folder.clone()])?
+    prune(folder,size * 1048576)?
+    let settings: Vec<str> = []
+    for key in ["OWNER","REPOSITORIES","BASELINES","APP_ID","INSTALLATION_ID","BOT_ID","MENTIONS"] { settings.push(kv(key,setting(key))) }
+    let ledgers: Vec<str> = []
+    for entry in std.sys.Fs.list(directory) catch { _ => fail problem("journal") } {
+        if entry.name != "journal" { ledgers.push(kv(entry.name,load("${directory}/${entry.name}")?)) }
+    }
+    let path = "${folder}/${std.text.show(std.sys.Clock.wall().ns)}-scan.jsonl"
+    append(path,obj([num("trace",1),kv("service","socrates"),pair("request",obj([pair("settings",obj(settings)),pair("ledgers",obj(ledgers))]))]))?
+    save("${home}/journal",path)?
+}
+fn reply(home: str, key: str, value: str) needs { std.sys.Fs, std.sys.Stdio } {
+    note(home,obj([pair("reply",obj([kv(key,value)]))]))
+}
+fn ask(home: str, method: str, url: str, body: str) needs { std.sys.Fs, std.sys.Stdio } {
+    note(home,obj([pair("ask",array([q(method),q(url),q(body)]))]))
+}

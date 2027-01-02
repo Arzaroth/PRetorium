@@ -181,6 +181,7 @@ fn scan(home: str) needs { std.sys.Host } fails { Problem } {
     if root == "" { fail problem("HOME") }
     let directory = "${root}/.ocr-pending"
     dir(directory)?
+    start_journal(home,directory) catch { Problem { message } => std.sys.Stdio.eprintln("Journal unavailable ${message}") }
     let failed = false
     let board = dashboard()
     snapshot(board)
@@ -206,5 +207,6 @@ fn scan(home: str) needs { std.sys.Host } fails { Problem } {
         }
     }
     finish_scan(mut board,failed)
+    note(home,obj([pair("end",obj([if failed { kv("error","scan failed") } else { pair("ok","true") }]))]))
     if failed { fail problem("scan failed") }
 }

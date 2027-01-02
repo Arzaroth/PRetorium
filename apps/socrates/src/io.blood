@@ -55,7 +55,7 @@ fn temp() -> str needs { std.sys.Process } fails { Problem } {
 fn discard(home: str) needs { std.sys.Fs, std.sys.Stdio } {
     std.sys.Fs.remove_tree(home) catch { _ => std.sys.Stdio.eprintln("Temporary directory cleanup failed") }
 }
-fn http(home: str, url: str, token: str, method: str, body: str, seconds: u64) -> str needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+fn http(home: str, url: str, token: str, method: str, body: str, seconds: u64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Problem } {
     let headers = "${home}/headers"
     let payload = "${home}/body"
     let auth = if token.is_empty() { "" } else { "Authorization: Bearer ${token}\n" }
@@ -68,7 +68,15 @@ fn http(home: str, url: str, token: str, method: str, body: str, seconds: u64) -
         args.push("@${payload}")
     }
     args.push(url.clone())
-    let out = checked(run_cmd("curl",args,seconds,""))?
+    let recorded = !url.ends_with("/access_tokens")
+    if recorded { ask(home,method,url,body) }
+    let out = checked(run_cmd("curl",args,seconds,"")) catch {
+        Problem { message } => {
+            if recorded { reply(home,"error",message) }
+            fail problem(message)
+        }
+    }
+    if recorded { reply(home,"ok",out) }
     if out.len() < 4 || out.byte(out.len()-4) != '\n' { fail problem("http") }
     let status = out[out.len()-3..].clone()
     let data = out[0..out.len()-4].clone()

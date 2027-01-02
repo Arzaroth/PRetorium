@@ -16,6 +16,8 @@ The [publisher's configured baseline](../decisions/DEC-20261229-f7b794-repositor
 
 The [PR comparison](../../.repo/scenario.py) builds both Blood revisions with the same compiler. If the runner has no Blood executable on its search path, the comparison downloads the Linux x86-64 archive and checks its SHA-256 digest. Update the version and digest together with the [mise pin](../../.mise.toml).
 
+The publisher can [record a scan](../decisions/DEC-20270102-6fb4e8-replayable-events.md) for a later comparison of two versions. Recording is off by default. Token requests are never recorded.
+
 ## Sources
 
-[Policy](../../apps/socrates/src/policy.blood), [ledger](../../apps/socrates/src/controller.blood), [pins](../../apps/socrates/src/pins.blood), [reports](../../apps/socrates/src/report.blood), [publisher](../../apps/socrates/src/publish.blood), [comparisons](../../apps/socrates/src/comparison.blood), [replay tests](../../apps/socrates/testkit/integration.blood).
+[Policy](../../apps/socrates/src/policy.blood), [ledger](../../apps/socrates/src/controller.blood), [pins](../../apps/socrates/src/pins.blood), [reports](../../apps/socrates/src/report.blood), [publisher](../../apps/socrates/src/publish.blood), [comparisons](../../apps/socrates/src/comparison.blood), [journal](../../apps/socrates/src/journal.blood), [replay tests](../../apps/socrates/testkit/integration.blood).

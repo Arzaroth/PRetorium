@@ -1,0 +1,57 @@
+namespace socrates.replay
+
+priv const HEADER: str = "{\"trace\":1,\"service\":\"socrates\",\"request\":{}}\n"
+priv const READ: str = "[\"GET\",\"https://a/pulls\",\"\"]"
+priv const STATUS: str = "[\"POST\",\"https://a/statuses\",\"{}\"]"
+priv const COMMENT: str = "[\"POST\",\"https://a/comments\",\"{}\"]"
+priv const REPLY: str = "{\"reply\":{\"ok\":\"{}\\n200\"}}\n"
+priv const END: str = "{\"end\":{\"ok\":true}}\n"
+
+priv fn recording(asks: Vec<str>, end: str) -> str {
+    let out = HEADER.clone()
+    for item in asks { out.push("{\"ask\":${item}}\n${REPLY}") }
+    out.push(end)
+    out
+}
+
+priv fn judged(trace: str, calls: Vec<str>, unrecorded: str, status: str) -> (str, str) needs { std.sys.Fs } fails { socrates.Problem } {
+    socrates.dir("/w")?
+    socrates.save("/w/trace",trace)?
+    socrates.save("/w/calls",std.text.join(calls,"\n"))?
+    socrates.save("/w/unrecorded",unrecorded)?
+    verdict("/w/trace","/w",status)?
+}
+
+test "only the recorded writes and outcome are the same" {
+    provide { std.sys.MemFs } {
+        let whole = recording([READ.clone(),STATUS.clone(),COMMENT.clone()],END)
+        let all: Vec<str> = [READ.clone(),STATUS.clone(),COMMENT.clone()]
+        assert judged(whole,all,"","0")?.0 == "same"
+        assert judged(whole,[STATUS.clone(),READ.clone(),READ.clone(),COMMENT.clone()],"","0")?.0 == "same"
+        assert judged(whole,all,"","1")? == ("different","Exit status 1")
+        assert judged(whole,[READ.clone(),STATUS.clone()],"","0")? == ("different","Missing effect POST https://a/comments")
+        assert judged(whole,[COMMENT.clone(),STATUS.clone()],"","0")?.1.starts_with("Effect POST https://a/comments instead")
+        assert judged(whole,[STATUS.clone(),COMMENT.clone(),STATUS.clone()],"","0")? == ("different","New effect POST https://a/statuses")
+        let edited = COMMENT.replace("{}","{1}")
+        assert judged(whole,[STATUS.clone(),edited],"","0")? == ("different","Same effects with changed content: POST https://a/comments")
+    }
+}
+
+test "a gap in the recording is never the same" {
+    provide { std.sys.MemFs } {
+        let whole = recording([READ.clone(),STATUS.clone()],END)
+        assert judged(whole,[READ.clone()],"GET https://a/other","1")? == ("incomplete","No recorded reply to GET https://a/other")
+        let cut = recording([READ.clone(),STATUS.clone()],"")
+        assert judged(cut,[READ.clone(),STATUS.clone()],"","0")? == ("incomplete","Recording has no outcome")
+        assert judged(cut,[STATUS.clone(),COMMENT.clone()],"","0")? == ("incomplete","Recording stops before POST https://a/comments")
+        assert judged(recording([],"{\"end\":{\"error\":\"scan failed\"}}\n"),[],"","1")?.0 == "same"
+    }
+}
+
+test "only an sOCRates recording is accepted" {
+    provide { std.sys.MemFs } {
+        for text in ["",HEADER.replace("socrates","mergeval"),HEADER.replace(":1",":2")] {
+            assert try { judged(text,[],"","0")? } is .Err(_)
+        }
+    }
+}
