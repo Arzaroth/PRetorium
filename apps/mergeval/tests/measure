@@ -57,7 +57,7 @@ def converse(job):
         "--collect-only",
         "--skip-solibs",
         f"--include-path={SOURCES}",
-        str(work / f"trace-engine{number}"),
+        str(traced / f"trace-engine{number}"),
         str(binary),
         "engine",
     ]
@@ -90,6 +90,8 @@ def report(trace):
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     binary = work / "mergeval"
+    traced = work / "traces"
+    traced.mkdir()
     # kcov can write its breakpoints into a child process that is loaded at the same address.
     linker = work / "cc"
     linker.write_text(
@@ -116,19 +118,25 @@ with tempfile.TemporaryDirectory() as directory:
         env={**os.environ, "BLOOD_CC": str(linker)},
     )
     groups = "test_access test_config test_journal test_lifecycle test_limits test_queue test_recovery test_reviews.Gates test_reviews.Merging test_reviews.Hosted"
-    env = {**os.environ, "COVER": directory, "TESTS": " ".join(sys.argv[1:]) or groups}
+    env = {
+        **os.environ,
+        "COVER": str(traced),
+        "TESTS": " ".join(sys.argv[1:]) or groups,
+    }
     subprocess.run([APP / "tests/system/run", binary], check=True, env=env)
     found = {
-        shape(lines): lines for lines in map(recording, work.glob("*.jsonl")) if lines
+        shape(lines): lines for lines in map(recording, traced.glob("*.jsonl")) if lines
     }
     # Policies are checked at the start, before anything is recorded.
-    policy = next(iter(found.values()))[0]["request"]["policy"]
-    owners = [policy["repo"].split("/")[0]]
-    request = dict(op="policy", policy=policy, allowed_owners=owners)
-    talks = [*found.values(), [dict(request=request)]]
+    talks = list(found.values())
+    if talks:
+        policy = talks[0][0]["request"]["policy"]
+        owners = [policy["repo"].split("/")[0]]
+        request = dict(op="policy", policy=policy, allowed_owners=owners)
+        talks.append([dict(request=request)])
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         list(pool.map(converse, enumerate(talks)))
-        traces = sorted(work.glob("trace-*"))
+        traces = sorted(traced.glob("trace-*"))
         list(pool.map(report, traces))
     subprocess.run(
         ["kcov", "--merge", work / "merged", *traces],

@@ -8,7 +8,7 @@ blood pkg fetch
 blood test --frozen engine
 blood check --frozen
 blood lint --frozen
-tests/measure
+FORMER='' tests/measure
 program=$(mktemp -d)
 trap 'rm -rf "$program"' EXIT
 BLOOD_CPU=generic blood build --frozen -o "$program/mergeval"
