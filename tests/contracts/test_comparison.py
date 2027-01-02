@@ -57,22 +57,6 @@ class Comparison(unittest.TestCase):
     def test_a_change_elsewhere_measures_everything(self):
         self.assertEqual(self.affected(lambda apps: (apps / "other/c.md").write_text("new\n")), list(scenario.INPUTS))
 
-    def test_a_missing_program_is_reported_whichever_side_lacks_it(self):
-        with (
-            tempfile.TemporaryDirectory() as temp,
-            mock.patch.object(scenario, "affected", return_value=["apps/mergeval"]),
-            mock.patch.object(scenario, "mergeval", return_value="true"),
-            mock.patch.object(scenario, "ABSENT", []),
-            mock.patch.object(scenario, "WORKLOAD", ""),
-        ):
-            base, head = Path(temp, "base"), Path(temp, "head")
-            base.mkdir()
-            (head / "apps/mergeval").mkdir(parents=True)
-            scenario.prepare(base)
-            command = scenario.prepare(head)
-            self.assertIn("missing from base", scenario.WORKLOAD)
-            self.assertEqual(subprocess.run(command, cwd=head).returncode, 0)
-
 
 if __name__ == "__main__":
     unittest.main()

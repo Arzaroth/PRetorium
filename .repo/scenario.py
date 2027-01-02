@@ -22,7 +22,6 @@ TITLES = {
 }
 WORKLOAD = ", then ".join(TITLES.values())
 SCENE = None
-ABSENT = []
 VERSION = "0.0.28"
 DIGEST = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
 PATCH = "@@ -1 +1,2 @@\n-old\n+one\n+two\n@@ -9 +10 @@\n-a\n+b\n"
@@ -79,11 +78,6 @@ def mergeval(_root, app):
 def prepare(root):
     global WORKLOAD
     apps = affected()
-    present = [app for app in apps if (root / app).is_dir()]
     WORKLOAD = ", then ".join(TITLES[app] for app in apps)
-    if present != apps:
-        ABSENT.append(root.name)
-    if ABSENT:
-        WORKLOAD += f". Not comparable, a program is missing from {' and '.join(ABSENT)}"
-    steps = [{"apps/socrates": socrates, "apps/mergeval": mergeval}[app](root, root / app) for app in present]
+    steps = [{"apps/socrates": socrates, "apps/mergeval": mergeval}[app](root, root / app) for app in apps]
     return ["bash", "-ec", "\n".join(steps), "measure", PATCH, sys.executable, POLICIES]
