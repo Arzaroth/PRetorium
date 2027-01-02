@@ -36,11 +36,15 @@ priv fn placeable(name: str) -> bool needs { std.sys.Fs } {
     if !unlinked(name) { return false }
     let parts = name.split("/")
     for i in 1..parts.len() {
-        let above = kind(std.text.join(parts.slice(0, i), "/"))
-        if above is .Some(_) && above != .Some(.Dir) { return false }
+        let above = std.text.join(parts.slice(0, i), "/")
+        if kind(above) != .Some(.Dir) { return absent(above) }
     }
-    let here = kind(name)
-    here is .None || here == .Some(.File)
+    kind(name) == .Some(.File) || absent(name)
+}
+
+priv fn absent(path: str) -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => return kind == .NotFound }
+    false
 }
 
 priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {

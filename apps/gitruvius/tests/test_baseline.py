@@ -135,6 +135,14 @@ class Sync(Managed):
                 shutil.rmtree(self.repo)
                 shutil.copytree(clean, self.repo)
 
+    def test_a_closed_folder_stops_the_sync_before_it_writes(self):
+        self.sync("--apply")
+        self.write("CLAUDE.md", "mine")
+        (self.repo / "mise-tasks").chmod(0o600)
+        self.addCleanup((self.repo / "mise-tasks").chmod, 0o755)
+        self.sync("--apply", "--adopt", code=1, error="Unsafe destination mise-tasks/audit\n")
+        self.assertEqual((self.repo / "CLAUDE.md").read_text(), "mine")
+
     def test_a_manifest_that_is_not_a_file(self):
         (self.repo / ".repo").mkdir()
         os.mkfifo(self.repo / MANIFEST)
