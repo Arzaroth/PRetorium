@@ -55,11 +55,13 @@ def approved(out, program):
             for templates in ("previous/baseline", "baseline"):
                 run([program, "baseline", "sync", "--from", out / templates, "--apply", grouping])
             action.unlink()
-            run(["git", "-c", "core.autocrlf=false", "add", "-A"])
+            run(["git", "-c", "core.autocrlf=false", "add", "-A", "--force"])
             listed = (row.split("\t") for row in run(["git", "ls-files", "-s"]).stdout.splitlines())
             files = {name: "{} blob {}".format(*entry.split()) for entry, name in listed}
-            retired = json.loads(Path(temp, ".repo/baseline.json").read_text())["retired"]
-        profiles[profile] = files | dict.fromkeys(retired, "")
+            manifest = json.loads(Path(temp, ".repo/baseline.json").read_text())
+            if set(files) != {*manifest["files"], ".repo/baseline.json"}:
+                raise SystemExit("The approved files differ from the manifest")
+        profiles[profile] = files | dict.fromkeys(manifest["retired"], "")
     return profiles
 
 
