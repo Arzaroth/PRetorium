@@ -8,13 +8,13 @@
 
 **When** 2027-01-02
 
-**What** Add the `pr` commands that write. Each one needs the host and the repository. A merge needs the reviewed commit and passes it to the forge. A change is sent once. When the reply is lost, Gitruvius reads the PR and ends with code 4 if that does not settle it.
+**What** Add the `pr` commands that write. Each one needs the host and the repository. A merge needs the reviewed commit and passes it to the forge. A change is sent once. When the reply is lost, Gitruvius reads the PR and ends with code 4 if that does not settle it. After a merge on GitHub it deletes the branch only if the branch still ends at the merged commit. GitHub checks that in the same request.
 
 **Why** The frozen helper merges whatever head is current. It reports a lost reply as a failure, which invites a second attempt. After merging a PR from a fork it deletes the branch of the same name in the target repository. On GitHub it answers any thread ID, whichever PR was named.
 
-**Where** `apps/gitruvius/src/change.blood`, `apps/gitruvius/src/forge.blood`, `apps/gitruvius/src/reviewer.blood` and `apps/gitruvius/src/main.blood`.
+**Where** `apps/gitruvius/src/change.blood`, `apps/gitruvius/src/forge.blood`, `apps/gitruvius/src/pull.blood`, `apps/gitruvius/src/reviewer.blood` and `apps/gitruvius/src/main.blood`.
 
-**Tests** `apps/gitruvius/tests/test_change.py` checks every request against fake forge tools, with refusals, lost replies, forks and newer commits. `apps/gitruvius/tests/test_gitruvius.py` passes typed text to the program.
+**Tests** `apps/gitruvius/tests/test_change.py` checks every request against fake forge tools, with refusals, lost replies, forks and newer commits. It replays the recorded operator cases. `apps/gitruvius/tests/test_forge.py` holds the fake tools and `apps/gitruvius/tests/test_gitruvius.py` passes typed text to the program.
 
 **Evidence** The recorded operator cases for merges, refused writes, paid requests and paths as comments give the required results. The writes ran only against the fake tools.
 

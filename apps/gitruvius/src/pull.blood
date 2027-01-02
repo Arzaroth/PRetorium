@@ -212,10 +212,12 @@ priv fn approvals(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.
     out
 }
 
-priv fn proposed(forge: Forge, branch: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+/// The open PR from a branch of this repository, to `base` if that is given.
+priv fn proposed(forge: Forge, branch: str, base: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
     let github = forge.host == .GitHub
     let query = if github { "pulls?state=open&head=${escaped("${forge.path.split("/")[0]}:$branch")}" }
         else { "merge_requests?state=opened&source_branch=${escaped(branch)}&per_page=100" }
+    if !base.is_empty() { query = "$query&${if github { "base" } else { "target_branch" }}=${escaped(base)}" }
     for found in every(forge, query)? {
         if github { return display(at(found, "number")) }
         if at(found, "source_project_id").is_number() && at(found, "source_project_id") == at(found, "target_project_id") { return display(at(found, "iid")) }
@@ -259,7 +261,7 @@ priv fn fields_of(pairs: Vec<(str, str)>) -> Report {
 /// Answers every `pr` command that only reads.
 priv fn pull_read(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
     let action = call.name.split(" ")[1].clone()
-    if action == "find" { return plain("${proposed(forge_of(call)?, call.word)?}\n") }
+    if action == "find" { return plain("${proposed(forge_of(call)?, call.word, "")?}\n") }
     if !digits(call.word) { fail misuse("${call.word} is not a PR number") }
     if option(call, "--repo").is_empty() { fail misuse("A number is not an address. Name the repository with --repo HOST/OWNER/NAME") }
     let forge = forge_of(call)?

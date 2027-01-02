@@ -34,6 +34,8 @@ class Refusals(Change):
         for args in (["merge", "7", "--head", HEAD], ["comment", "7", "Done"], ["create", "--head", "a", "--base", "b", "--title", "c"], ["rebase", "7"]):
             for repo in ([], ["--repo", "owner/name"]):
                 self.ask("pr", *args, *repo, code=64, error="Name the whole repository with --repo HOST/OWNER/NAME")
+        for args in (["resolve", "7"], ["reply", "7", "--body-file", "x"]):
+            self.assertEqual(self.ours("pr", *args, "--repo", HUB).returncode, 2)
         self.ask("pr", "rebase", "x", "--repo", HUB, code=64, error="x is not a PR number")
         for head in ([], ["--head", "abc"], ["--head", "main"]):
             self.pr("merge", *head, code=64, error="Name the reviewed commit with --head and its full ID")
@@ -45,6 +47,9 @@ class Refusals(Change):
         ):
             error = f"Refusing to post {says} because it spends credits. Only the owner can do that, on the forge"
             self.ask("pr", "comment", "7", "--repo", HUB, "--", text, code=code, error=error)
+        for action in (["set-body", "7"], ["create", "--head", "a", "--base", "b", "--title", "c"]):
+            self.write("text", "Pay with --paid\n\n@CodeRabbitAI review --paid\n")
+            self.ask("pr", *action, "--repo", HUB, "--body-file", "text", code=3, error="Refusing to post --paid because it spends credits. Only the owner can do that, on the forge")
         for text in ("/tmp/reply.md", " ~/reply.md\n", "./x", "../x/y"):
             self.pr("comment", text, code=1, error="Refusing to post a path as the text. Use --body-file to post what the file holds")
         empty = "There is no text to post. Give it after the number, as - for the standard input, or with --body-file"
@@ -159,7 +164,7 @@ class Requests(Change):
         self.ask("pr", *args[:-2], "--repo", HUB, code=1, error="A new PR needs --head, --base and --title")
         self.answers[f"{BASE}/pulls"] = {"ok": {}}["ok"]
         self.ask("pr", *args, "--repo", HUB, code=1, error="gh gave an unreadable answer")
-        query = f"{BASE}/pulls?state=open&head=owner%3Atopic"
+        query = f"{BASE}/pulls?state=open&head=owner%3Atopic&base=main"
         for answer, listing, code, out in (("HTTP 422", [], 1, ""), ("EOF", [{"number": 12}], 0, "12\n"), ("EOF", [], 4, ""), ("EOF", None, 4, "")):
             with self.subTest(answer=answer, listing=listing):
                 self.answers |= {f"{BASE}/pulls": {"fail": answer}, query: listing}
@@ -198,13 +203,26 @@ class Requests(Change):
         self.lab("refresh-diff", code=1, error="Merge request 7 is not open")
         self.assertEqual(self.sent(), [])
 
+    def test_refresh_diff_never_opens_twice_unless_it_is_closed(self):
+        place, lost = f"{PROJECT}/merge_requests/7", {"fail": "EOF"}
+        opened, closed = {"ok": {"state": "opened"}}, {"ok": {"state": "closed"}}
+        for turns, events, code in (
+            ([opened, closed, opened, lost, opened], ["close", "reopen"], 0), ([opened, closed, lost, closed, opened, opened], ["close", "reopen", "reopen"], 0),
+            ([opened, lost, closed, opened, opened], ["close", "reopen"], 0), ([opened, lost, opened], ["close"], 4), ([opened, lost, lost], ["close"], 4),
+        ):
+            with self.subTest(turns=turns):
+                self.answers[place] = {"turns": turns}
+                self.lab("refresh-diff", code=code, error=f"{LOST.format('glab')} EOF" if code else "")
+                self.assertEqual([fields["state_event"] for _, _, fields in self.sent()], events)
+
 
 class Merge(Change):
     def setUp(self):
         super().setUp()
-        self.place, self.ref = f"{BASE}/pulls/7/merge", f"{BASE}/git/refs/heads/a/b"
-        self.found = {"merged": False, "head": {"sha": HEAD, "ref": "a/b", "repo": {"id": 5}}, "base": {"repo": {"id": 5}}}
-        self.answers |= {f"{BASE}/pulls/7": self.found, self.place: {"merged": True, "sha": TIP}, f"{BASE}/git/ref/heads/a/b": {"object": {"sha": HEAD}}, self.ref: {"text": ""}}
+        self.place, self.ref = f"{BASE}/pulls/7/merge", f"{BASE}/git/ref/heads/a/b"
+        self.found = {"merged": False, "head": {"sha": HEAD, "ref": "a/b", "repo": {"id": 5}}, "base": {"repo": {"id": 5, "node_id": "R5"}}}
+        self.gone = ("MUTATION", "updateRefs", {"r": "R5", "n": "refs/heads/a/b", "o": HEAD, "z": "0" * 40})
+        self.answers |= {f"{BASE}/pulls/7": self.found, self.place: {"merged": True, "sha": TIP}, "graphql": {"data": {"updateRefs": {"clientMutationId": None}}}}
 
     def merge(self, *args, **options):
         return self.pr("merge", "--head", HEAD, *args, **options)
@@ -212,12 +230,16 @@ class Merge(Change):
     def test_github(self):
         put = ("PUT", self.place, {"sha": HEAD, "merge_method": "merge"})
         self.assertEqual(self.merge(), f"MERGED {TIP[:9]}\n")
-        self.assertEqual(self.sent(), [put, ("DELETE", self.ref, {})])
+        self.assertEqual(self.sent(), [put, self.gone])
         self.assertEqual(self.merge("--squash", "--keep-branch"), f"MERGED {TIP[:9]}\n")
         self.assertEqual(self.sent(), [("PUT", self.place, {"sha": HEAD, "merge_method": "squash"})])
-        self.answers[f"{BASE}/git/ref/heads/a/b"] = {"object": {"sha": TIP}}
-        self.assertEqual(self.merge(), f"MERGED {TIP[:9]}, kept branch a/b: it has newer commits\n")
-        self.assertEqual(self.sent(), [put])
+        self.answers["graphql"] = {"fail": "EOF"}
+        for answer, said in (({"object": {"sha": TIP}}, ", kept branch a/b: it has newer commits"), ({"object": {"sha": HEAD}}, f", kept branch a/b: {LOST.format('gh')} EOF"),
+                             ({"fail": "HTTP 404"}, ""), ({"fail": "EOF"}, f", branch a/b may still exist: {LOST.format('gh')} EOF")):
+            with self.subTest(answer=answer):
+                self.answers[self.ref] = answer
+                self.assertEqual(self.merge(), f"MERGED {TIP[:9]}{said}\n")
+                self.assertEqual(self.sent(), [put, self.gone])
         for other in ({"id": 6}, None):
             self.found["head"]["repo"] = other
             self.assertEqual(self.merge(), f"MERGED {TIP[:9]}, kept the branch of the fork\n")

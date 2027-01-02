@@ -56,6 +56,11 @@ priv fn free_of_charge(text: str) fails { Problem } {
     }
 }
 
+/// A description may mention a paid flag, but not in a line to the reviewer.
+priv fn no_paid_request(text: str) fails { Problem } {
+    for line in text.lines() { if std.text.ascii_lower_str(line).contains("@coderabbit") { free_of_charge(line)? } }
+}
+
 /// The text to post: the second word, the standard input for `-`, or a file.
 priv fn prose(call: Call, given: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
     let file = option(call, "--body-file")
@@ -135,7 +140,7 @@ priv fn create_pull(forge: Forge, call: Call, text: str) -> str needs { std.sys.
             change(forge, args)?
         } else {
             act(forge, "POST", "merge_requests", [
-                ("source_branch", head.clone()), ("target_branch", base), ("title", if draft { "Draft: $title" } else { title }),
+                ("source_branch", head.clone()), ("target_branch", base.clone()), ("title", if draft { "Draft: $title" } else { title }),
                 ("description", text.clone()), ("remove_source_branch", "true"),
             ])?
         }
@@ -148,7 +153,7 @@ priv fn create_pull(forge: Forge, call: Call, text: str) -> str needs { std.sys.
         }
         .Err(why) => {
             if why.code != UNKNOWN { fail why }
-            let number = proposed(forge, head) catch { Problem { .. } => fail why.clone() }
+            let number = proposed(forge, head, base) catch { Problem { .. } => fail why.clone() }
             if number.is_empty() { fail why.clone() }
             number
         }
@@ -233,14 +238,21 @@ priv fn refresh_diff(forge: Forge, number: str) -> str needs { std.sys.Process, 
     let state = text_of(ask(forge, "merge_requests/$number")?, "state")
     require(state == "opened", "Merge request $number is not open")?
     let closed = try act(forge, "PUT", "merge_requests/$number", [("state_event", "close")])
-    if closed is .Err(why) && why.code != UNKNOWN { fail why }
+    if lost(closed)? is .Some(why) {
+        let now = ask(forge, "merge_requests/$number") catch { Problem { .. } => fail why }
+        if text_of(now, "state") != "closed" { fail why }
+    }
     let trouble = ""
+    let known = "closed"
     for wait in PAUSES {
         std.time.sleep(std.time.Duration { ns: wait * 1000000000 })
-        let opened = try act(forge, "PUT", "merge_requests/$number", [("state_event", "reopen")])
-        if opened is .Err(why) { trouble = why.message.clone() }
+        if known == "closed" {
+            let opened = try act(forge, "PUT", "merge_requests/$number", [("state_event", "reopen")])
+            if opened is .Err(why) { trouble = why.message.clone() }
+        }
         let now = try ask(forge, "merge_requests/$number")
-        if now is .Ok(found) && text_of(found, "state") == "opened" { return "diff recomputed" }
+        known = if now is .Ok(found) { text_of(found, "state") } else { "" }
+        if known == "opened" { return "diff recomputed" }
     }
     fail Problem { message: "Merge request $number did not open again. Open it on GitLab. $trouble".trim().clone(), code: UNKNOWN }
 }
@@ -260,12 +272,18 @@ priv fn merge(forge: Forge, number: str, call: Call) -> str needs { std.sys.Proc
     if keep { return commit }
     let branch = display(at(before, "head.ref"))
     if at(before, "head.repo.id").is_null() || at(before, "head.repo.id") != at(before, "base.repo.id") { return "$commit, kept the branch of the fork" }
-    let removed = try {
-        let tip = display(at(ask(forge, "git/ref/heads/${escaped(branch).replace("%2F", "/")}")?, "object.sha"))
-        require(tip == head, "it has newer commits")?
-        act(forge, "DELETE", "git/refs/heads/${escaped(branch).replace("%2F", "/")}", [])?
+    "$commit${remove_branch(forge, display(at(before, "base.repo.node_id")), branch, head)}"
+}
+
+/// Deletes the branch only while it still ends at the merged commit. Says what happened unless the branch is gone.
+priv fn remove_branch(forge: Forge, repository: str, branch: str, head: str) -> str needs { std.sys.Process, std.sys.Env } {
+    let query = r"mutation($r:ID!,$n:GitRefname!,$o:GitObjectID!,$z:GitObjectID!){updateRefs(input:{repositoryId:$r,refUpdates:[{name:$n,beforeOid:$o,afterOid:$z}]}){clientMutationId}}"
+    let removed = try mutate(forge, query, [("r", repository.clone()), ("n", "refs/heads/$branch"), ("o", head.clone()), ("z", "0000000000000000000000000000000000000000")])
+    let .Err(why) = removed else { return "" }
+    match try ask(forge, "git/ref/heads/${escaped(branch).replace("%2F", "/")}") {
+        .Ok(found) => if display(at(found, "object.sha")) == head { ", kept branch $branch: ${why.message}" } else { ", kept branch $branch: it has newer commits" }
+        .Err(other) => if other.message.contains("HTTP 404") { "" } else { ", branch $branch may still exist: ${why.message}" }
     }
-    match removed { .Ok(_) => commit, .Err(why) => "$commit, kept branch $branch: ${why.message}" }
 }
 
 priv fn merged(forge: Forge, number: str, head: str, sent: Result<std.json.Value, Problem>) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
@@ -322,7 +340,7 @@ priv fn pull_change(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, s
         _ => ""
     }
     if action == "merge" && !commit_id(option(call, "--head")) { fail misuse("Name the reviewed commit with --head and its full ID") }
-    free_of_charge(if action == "create" || action == "set-body" { "" } else { text })?
+    if action == "create" || action == "set-body" { no_paid_request(text)? } else { free_of_charge(text)? }
     let forge = forge_at(call, place)?
     let out = match action {
         "create" => create_pull(forge, call, text)?
