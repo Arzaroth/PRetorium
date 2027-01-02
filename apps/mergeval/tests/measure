@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-SOURCES = ",".join(str(path) for path in (APP / "src", APP / "engine"))
+SOURCES = "--include-pattern=apps/mergeval/src/,apps/mergeval/engine/"
 
 # kcov reads all debug data at every start, so only the files of Mergeval keep theirs.
 LINKER = """#!{python}
@@ -56,7 +56,7 @@ def converse(job):
         "kcov",
         "--collect-only",
         "--skip-solibs",
-        f"--include-path={SOURCES}",
+        SOURCES,
         str(traced / f"trace-engine{number}"),
         str(binary),
         "engine",
@@ -78,7 +78,7 @@ def report(trace):
     command = [
         "kcov",
         "--report-only",
-        f"--include-path={SOURCES}",
+        SOURCES,
         str(trace),
         str(binary),
     ]

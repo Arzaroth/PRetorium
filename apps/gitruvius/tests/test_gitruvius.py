@@ -71,7 +71,7 @@ class Parity(unittest.TestCase):
 
     def ours(self, *args):
         """Sometimes kcov kills a child process or never returns. Only those runs are repeated."""
-        tracer = [shutil.which("kcov"), "--collect-only", f"--include-path={ROOT / 'apps/gitruvius/src'}", TRACE]
+        tracer = [shutil.which("kcov"), "--collect-only", "--skip-solibs", "--include-pattern=apps/gitruvius/src/", TRACE]
         for _ in range(8):
             process = subprocess.Popen(
                 [*tracer, PROGRAM, *args], cwd=self.repo, env=self.env, start_new_session=True,

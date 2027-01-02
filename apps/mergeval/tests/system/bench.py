@@ -22,7 +22,7 @@ TURNS = itertools.cycle(
 )
 COVER = os.environ.get("COVER")
 KCOV = ("kcov", "--collect-only", "--skip-solibs", "--output-interval=0")
-SOURCES = Path(__file__).resolve().parents[2] / "src"
+SOURCES = "--include-pattern=apps/mergeval/src/"
 POLLED = ("queue", "result", "health", "inspect", "enqueue", "cancel")
 STATE = Path("/var/lib/mergeval")
 RUN = Path("/run/mergeval")
@@ -100,7 +100,7 @@ class Bench(unittest.TestCase):
         if name in POLLED:
             self.known.add(name)
         target = f"{COVER}/trace-{WORK.name}-{time.monotonic_ns()}"
-        return [*KCOV, f"--include-path={SOURCES}", target, *line]
+        return [*KCOV, SOURCES, target, *line]
 
     def program(self, *args, **options):
         options |= dict(capture_output=True, text=True, timeout=60)
