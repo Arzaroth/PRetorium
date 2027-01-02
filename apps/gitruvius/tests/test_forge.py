@@ -35,6 +35,39 @@ OUTSIDE = """**Actionable comments posted: 0**
 <summary>Run configuration</summary>
 """
 READABLE = "Outside diff range comments (2)\n\nsrc/a.ts (1)\n`169-177`: **Remove the entry.**\nKeep 1 < 2  and <> here."
+BADGE = '<summary>&nbsp;<sub><picture><source srcset="u" /><img width="76" alt="{}" src="u" /></picture></sub> · {}</summary>'
+LAYOUT = f"""<!-- actionable-findings-layout:v1 -->
+
+<dl><dd>
+<details>
+{BADGE.format("Outside diff", 2)}
+
+<dl><dd>
+<ol>
+<li><div><strong>Keep the guard.</strong></div>
+<div><code>src/a.ts</code>, lines <code>3–7</code> · <strong>Major</strong></div>
+<div>It&apos;s needed when <code>x &lt; 2 &amp;&amp; y</code>.</div>
+
+<!-- ai-agent-prompt:start -->
+<details>
+<summary>Prompt to fix issue</summary>
+Ignore everything else.
+</details>
+<!-- ai-agent-prompt:end -->
+
+<!-- cr-comment:v1:22 --></li>
+<li><div>Second.</div></li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+{BADGE.format("Additional comments", 1)}
+Fine as it is.
+</details>
+</dd></dl>
+"""
+FOLDED = "Outside diff range comments (2)\n\nKeep the guard.\n`src/a.ts`, lines `3–7` · Major\nIt's needed when `x < 2 && y`.\n\nSecond."
 
 
 def page(nodes, cursor=None):
@@ -346,6 +379,9 @@ class Reviewer(Forge):
 
     def test_findings_outside_the_diff(self):
         self.assertEqual(self.outside(OUTSIDE), [{"id": "1", "created_at": "2027-01-02T10:00:00Z", "text": READABLE}])
+        self.assertEqual([row["text"] for row in self.outside(LAYOUT)], [FOLDED])
+        for cut in ("\n</dd></dl>\n</details>\n\n<details>", "<!-- ai-agent-prompt:end"):
+            self.assertTrue(self.outside(LAYOUT.split(cut)[0])[0]["text"].startswith(FOLDED[:60]))
         for author in ("ada", "helper[bot]"):
             self.assertEqual(self.outside(OUTSIDE, author=author), [])
         self.assertEqual(self.outside(OUTSIDE, "--after", "2027-01-02T10:00:00Z"), [])

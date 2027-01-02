@@ -124,7 +124,10 @@ project, so `restore` still works after a crash. A change the forge refused leav
 
 `--reviewers` takes `coderabbit`, `human` for an approval, or `none`. `--after` is the time of the last push. Without
 it, a verdict carries `stale_risk=1` unless it names the head. `--timeout 0` looks once. A failed check counts once
-for each head, and a moved base only if it touches files of the PR.
+for each head, and a moved base only if it touches files of the PR. `review_skipped` gives the reason:
+`too_many_files`, `auto_reviews_disabled` or `not_automatic`, such as for a draft. Ask with `pr trigger` then.
+
+`pr watch` and `pr outside` read both layouts of CodeRabbit's reviews, the one until the end of 2026 and the one since.
 
 ## Check
 

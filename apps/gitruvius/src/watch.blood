@@ -129,6 +129,8 @@ priv fn reviewed(facts: Map<str, str>, found: Opinion, now: std.time.Timestamp) 
     }
     if found.bot == "skip" { return ending("review_skipped", [("reason", "too_many_files"), ("head", head)]) }
     if found.blocked == "already" && !found.running { return ending("review_unread", [("unparsed_bot_comments", "${found.unread}"), unread, ("head", head)]) }
+    if found.blocked == "needsreq" { return ending("review_skipped", [("reason", "auto_reviews_disabled"), ("head", head)]) }
+    if found.blocked == "skipped" && !found.running { return ending("review_skipped", [("reason", "not_automatic"), ("head", head)]) }
     if found.blocked == "failed" { return ending("review_failed", [("head", head)]) }
     let over = found.retry is .Some(when) && when <= now
     if found.blocked != "ratelimit" || over { return .None }

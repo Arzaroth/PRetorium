@@ -4,7 +4,7 @@ import re
 import threading
 
 from test_gitruvius import ROOT
-from test_forge import HEAD, HUB, LAB, PROJECT, TIP, Forge, page, pull, thread
+from test_forge import HEAD, HUB, LAB, LAYOUT, PROJECT, TIP, Forge, page, pull, thread
 
 BASE = "repos/owner/name"
 REVIEWS, COMMENTS = f"{BASE}/pulls/7/reviews?per_page=100", f"{BASE}/issues/7/comments?per_page=100"
@@ -13,6 +13,7 @@ OTHER = "c" * 40
 BOT = "coderabbitai[bot]"
 
 LIMIT = "Review limit reached. Next review available in 1 hour and 5 minutes. Or comment @coderabbitai review --use-credits"
+SKIPPED = "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->"
 DONE = "Actionable comments posted: 2"
 ENDS = f"unresolved=0 ci=success merge_state=clean head={HEAD}"
 WAITING = "verdict=still_waiting elapsed=0s bot="
@@ -249,6 +250,12 @@ class Watch(State):
             ([f"No actionable comments were generated {HEAD}"], f"verdict=review_done actionable=0 {ENDS} stale_risk=0", 0),
             (["Actionable comments posted: 0\nOutside diff range comments (3)"], f"verdict=review_done actionable=3 outside=3 {ENDS} stale_risk=1", 0),
             (["Outside diff range comments (1)"], f"verdict=review_done actionable=1 outside=1 {ENDS} stale_risk=1", 0),
+            (["#### Actionable comments posted: [18](<https://x/y>)"], f"verdict=review_done actionable=18 {ENDS} stale_risk=1", 0),
+            ([LAYOUT], f"verdict=review_done actionable=2 outside=2 {ENDS} stale_risk=1", 0),
+            ([LAYOUT.replace("Outside diff", "Additional comments")], f"verdict=review_done actionable=0 {ENDS} stale_risk=1", 0),
+            ([f"{SKIPPED}\n## Draft PR not reviewed"], f"verdict=review_skipped reason=not_automatic head={HEAD}", 0),
+            ([f"{SKIPPED}\nAuto reviews are disabled"], f"verdict=review_skipped reason=auto_reviews_disabled head={HEAD}", 0),
+            ([f"{SKIPPED}\nToo many files"], f"verdict=review_skipped reason=too_many_files head={HEAD}", 0),
             (["Too many files"], f"verdict=review_skipped reason=too_many_files head={HEAD}", 0),
             (["Already reviewed the last commit"], f"verdict=review_unread unparsed_bot_comments=0 head={HEAD}", 0),
             (["<!-- x -->\n\nA new wording", "Already reviewed the last commit"], f"verdict=review_unread unparsed_bot_comments=1 unparsed_sample='A new wording' head={HEAD}", 0),
@@ -267,7 +274,6 @@ class Watch(State):
 
     def test_what_keeps_it_waiting(self):
         self.read(
-            (["Auto reviews are disabled"], f"{WAITING}none blocked=needsreq", 3),
             (["Hello there"], f"{WAITING}none unparsed_bot_comments=1 unparsed_sample='Hello there'", 3),
             (["<!-- only -->"], f"{WAITING}none unparsed_bot_comments=1", 3),
             ([LIMIT], f"{WAITING}none blocked=ratelimit retry_at=2027-01-01T11:05:00Z credits_offered=1", 3),
