@@ -102,21 +102,22 @@ fn latest(home: str, p: Pull, skip: bool) -> Vec<str> needs { std.sys.Host } fai
     if access.skip != skip { fail problem("stale") }
     access.comments
 }
-fn status(home: str, p: Pull, state: str, description: str, link: str, baseline_check: bool) needs { std.sys.Host } fails { Problem } {
+fn status(home: str, p: Pull, state: str, description: str, link: str, baseline_check: bool) -> bool needs { std.sys.Host } fails { Problem } {
     let context = if baseline_check { "OCR / baseline" } else { "OCR / review" }
     let body = obj([kv("context",context),kv("state",state),kv("description",clip(description,140))])
     if link != "" { body = change(body,"target_url",q(link)) }
-    let _ = api(home,"${p.root}/statuses/${p.head}","POST",body) catch {
+    let answer = api(home,"${p.root}/statuses/${p.head}","POST",body) catch {
         Problem { message } => { if !has(["http 403","http 404"],message) { fail problem(message) }; "" }
     }
+    answer != ""
 }
 fn publish_baseline(home: str, p: Pull, result: str) -> str needs { std.sys.Host } fails { Problem } {
     let entries = get(result,"baseline")
     let expected = repository_pins(p.repo,repos(),setting("BASELINES"))?
     let changed: Vec<str> = []
     for path in keys(expected) { if text(expected,path) != text(entries,path) { changed.push(path.clone()) } }
-    if changed.is_empty() { status(home,p,"success","Managed files and manifest match the approved baseline","",true)? }
-    else { status(home,p,"failure",join(["Review baseline changes: ",std.text.join(changed,", ")]),"",true)? }
+    if changed.is_empty() { let _ = status(home,p,"success","Managed files and manifest match the approved baseline","",true)? }
+    else { let _ = status(home,p,"failure",join(["Review baseline changes: ",std.text.join(changed,", ")]),"",true)? }
     if changed.is_empty() { "match" } else { "changed" }
 }
 fn upsert(home: str, p: Pull, comments: Vec<str>, body: str, notice: bool, create: bool) needs { std.sys.Host } fails { Problem } {

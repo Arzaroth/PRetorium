@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- sOCRates posts a lost review status again on its next scan. Mergeval's dashboard shows a merge that GitHub has not confirmed.
 - Mergeval and sOCRates can record their decisions. A replay compares another version on the same input without network access. Recording is off by default.
 - `mise run package` builds one program from its own sources and prints its version and digest.
 - Reviews end with a versioned record of the repository and the reviewed ranges. A review no longer counts after its PR moves to a base with unreviewed commits.
