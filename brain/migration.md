@@ -159,6 +159,9 @@ and `mise run rehearse-import` still read them unless you name a restored copy w
 this handbook point at old revisions. Replace each with the imported file before a deletion. One private deployment repository
 also names the old addresses.
 
+[The delivery numbers of December 2026](../contracts/evaluation/README.md#delivery-before-the-cutover) are the baseline for
+judging the result.
+
 ## M5 - Coordinated cutover
 
 Use a single planned window. Reviewed PRs across forges can complete at

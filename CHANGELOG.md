@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The handbook has delivery numbers from before the cutover: PRs, check time, failed runs and review threads of 15 public repositories. What GitHub does not record is marked as unknown.
 - `gitruvius decisions audit` no longer reports a stored copy of a replaced script as guidance to fix.
 - sOCRates can approve the files of a baseline from its settings, without a new build. `mise run kit` writes that setting, so that projects with pinned tools pass `OCR / baseline`.
 - The checks on GitHub download 25 MB less before they start, and a slow runner no longer stops the run on `master` at the last minute.

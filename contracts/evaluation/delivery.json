@@ -1,0 +1,178 @@
+{
+  "since": "2026-12-01",
+  "until": "2026-12-31",
+  "repositories": [
+    {
+      "repository": "Arzaroth/Kiln",
+      "merged": 30,
+      "hours open, median": 0.2,
+      "commits, median": 3.5,
+      "review threads per PR": 2.9,
+      "check minutes per PR": 12,
+      "failed runs": 3,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/TailGauge",
+      "merged": 16,
+      "hours open, median": 0.1,
+      "commits, median": 2.0,
+      "review threads per PR": 6.0,
+      "check minutes per PR": 7,
+      "failed runs": 2,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/TokenGauge",
+      "merged": 35,
+      "hours open, median": 1.1,
+      "commits, median": 6,
+      "review threads per PR": 3.7,
+      "check minutes per PR": 112,
+      "failed runs": 23,
+      "passed on a rerun": 20,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/Veil",
+      "merged": 20,
+      "hours open, median": 0.1,
+      "commits, median": 2.0,
+      "review threads per PR": 1.8,
+      "check minutes per PR": 4,
+      "failed runs": 0,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/inferfolio",
+      "merged": 18,
+      "hours open, median": 0.2,
+      "commits, median": 2.0,
+      "review threads per PR": 1.6,
+      "check minutes per PR": 16,
+      "failed runs": 2,
+      "passed on a rerun": 5,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/ramgram",
+      "merged": 7,
+      "hours open, median": 0.2,
+      "commits, median": 4,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 10,
+      "failed runs": 4,
+      "passed on a rerun": 1,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/remuda",
+      "merged": 65,
+      "hours open, median": 1.6,
+      "commits, median": 7,
+      "review threads per PR": 4.2,
+      "check minutes per PR": 88,
+      "failed runs": 34,
+      "passed on a rerun": 59,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/selvedge",
+      "merged": 16,
+      "hours open, median": 0.1,
+      "commits, median": 2.0,
+      "review threads per PR": 2.6,
+      "check minutes per PR": 20,
+      "failed runs": 0,
+      "passed on a rerun": 5,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/telegore",
+      "merged": 18,
+      "hours open, median": 0.2,
+      "commits, median": 7.0,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 10,
+      "failed runs": 0,
+      "passed on a rerun": 3,
+      "reverts": 0
+    },
+    {
+      "repository": "MarcDownHQ/nightglass",
+      "merged": 126,
+      "hours open, median": 0.8,
+      "commits, median": 4.0,
+      "review threads per PR": 0.3,
+      "check minutes per PR": 104,
+      "failed runs": 70,
+      "passed on a rerun": 62,
+      "reverts": 0
+    },
+    {
+      "repository": "MarcDownHQ/rocket-vibe",
+      "merged": 88,
+      "hours open, median": 0.8,
+      "commits, median": 6.0,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 129,
+      "failed runs": 46,
+      "passed on a rerun": 39,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/skills",
+      "merged": 24,
+      "hours open, median": 0.1,
+      "commits, median": 3.5,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 1,
+      "failed runs": 0,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/sOCRates",
+      "merged": 7,
+      "hours open, median": 0.3,
+      "commits, median": 7,
+      "review threads per PR": 0.1,
+      "check minutes per PR": 4,
+      "failed runs": 1,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/Mergeval",
+      "merged": 14,
+      "hours open, median": 1.2,
+      "commits, median": 3.0,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 2,
+      "failed runs": 0,
+      "passed on a rerun": 0,
+      "reverts": 0
+    },
+    {
+      "repository": "Arzaroth/PRetorium",
+      "merged": 4,
+      "hours open, median": 0.0,
+      "commits, median": 3.5,
+      "review threads per PR": 0.0,
+      "check minutes per PR": 1,
+      "failed runs": 0,
+      "passed on a rerun": 0,
+      "reverts": 0
+    }
+  ],
+  "unknown": [
+    "human minutes",
+    "interruptions",
+    "model cost",
+    "escaped defects",
+    "changes blocked by a wrong finding"
+  ]
+}
