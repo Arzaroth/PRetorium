@@ -61,7 +61,7 @@ priv fn comments(scenario: str, head: str) -> str needs { std.sys.Fs } {
     if socrates.has(["old","patch"],scenario) {
         data.push("{\"id\":126,\"user\":${bot},\"body\":\"<!-- ocr-v1 demo 7 old -->\"}")
     }
-    if scenario == "posted" {
+    if scenario == "posted" || scenario == "refused" {
         let history = socrates.list(socrates.load("/work/.ocr-pending/demo-7.history") ?? "","history")
         let pending = socrates.text(socrates.load("/work/.ocr-pending/demo-7") ?? "","head")
         let done = if !history.is_empty() { socrates.text(history[0],"head") } else if pending != "" { pending } else { head.clone() }
@@ -71,7 +71,7 @@ priv fn comments(scenario: str, head: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    if socrates.has(["retry","failed","notice"],scenario) {
+    if socrates.has(["retry","failed","notice","refused"],scenario) {
         return "{\"reason\":\"unavailable\",\"done\":0,\"selected\":2}\n502"
     }
     if scenario == "budget" { return "{\"reason\":\"budget\",\"done\":1,\"selected\":2}\n502" }
@@ -153,8 +153,10 @@ priv fn github(scenario: str, url: str, body: str) -> str needs { std.sys.Host }
         status = 503
     } else if url.contains("/statuses/") && scenario == "unposted" && socrates.text(body,"context") == "OCR / review" && socrates.text(body,"state") == "success" {
         status = 503
-    } else if url.contains("/statuses/") && scenario == "forbidden" {
+    } else if url.contains("/statuses/") && socrates.has(["forbidden","refused"],scenario) {
         status = 403
+    } else if url.contains("/statuses/") && scenario == "hidden" {
+        status = 404
     }
     "${data}\n${status}"
 }

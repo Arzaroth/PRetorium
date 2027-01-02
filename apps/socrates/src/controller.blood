@@ -149,7 +149,10 @@ fn deliver(home: str, p: Pull, file: str, settled: str, skip: bool) needs { std.
     settle(home,p,file,settled,comments)?
 }
 fn settle(home: str, p: Pull, file: str, settled: str, comments: Vec<str>) needs { std.sys.Host } fails { Problem } {
-    save("${file}.history",get(settled,"ledger"))?
+    if get(settled,"ledger") != "" {
+        save("${file}.history",get(settled,"ledger"))?
+        save(file,change(state_file(file)?,"settled",change(settled,"ledger","")))?
+    }
     if status(home,p,"success",text(settled,"description"),text(settled,"link"),false)? { remove(file)? }
     else { std.sys.Stdio.eprintln("${p.repo} #${p.id} review status refused, kept for the next scan") }
     upsert(home,p,comments,"Superseded by the review of \x60${clip(p.head,12)}\x60.",true,false) catch { Problem { .. } => std.sys.Stdio.eprintln("Notice unavailable") }

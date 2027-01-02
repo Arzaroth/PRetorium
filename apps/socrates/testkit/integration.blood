@@ -228,7 +228,13 @@ priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem,
         assert initial(scan("unposted",h.pr,false)?,h)
         assert socrates.text(events("/statuses/${h.head}")?[1],"state") == "success"
         assert std.sys.Fs.exists(PENDING)? && !events("/comments")?.is_empty()
-        if next != h.pr { socrates.save(LEDGER,socrates.change(socrates.load(LEDGER)?,"history",""))? }
+        if next != h.pr {
+            let ledger = socrates.load(LEDGER)?
+            let waiting = socrates.load(PENDING)?
+            let settled = socrates.change(socrates.get(waiting,"settled"),"ledger",ledger)
+            socrates.save(PENDING,socrates.change(waiting,"settled",settled))?
+            socrates.save(LEDGER,socrates.change(ledger,"history",""))?
+        }
         let more = scan("posted",next,true)?
         assert more.len() == (if next == h.pr { 0 } else { 1 })
         if next == h.pr { assert events("/reviews")?.is_empty() && events("/comments")?.is_empty() }
@@ -238,15 +244,27 @@ priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem,
         assert socrates.text(settled[0],"description").ends_with(" · 1 findings")
         assert !std.sys.Fs.exists(PENDING)? && socrates.text(socrates.list(socrates.load(LEDGER)?,"history")[0],"head") == h.head
     }
+    for scenario in ["forbidden","hidden"] {
+        reset("")?
+        let _ = scan(scenario,h.pr,true)?
+        assert std.sys.Fs.exists(PENDING)? && scan("posted",h.pr,true)?.is_empty()
+        let posted = events("/statuses/${h.head}")?
+        assert posted.len() == 1 && socrates.text(posted[0],"context") == "OCR / review" && !std.sys.Fs.exists(PENDING)?
+    }
     reset("")?
     let _ = scan("forbidden",h.pr,true)?
-    assert std.sys.Fs.exists(PENDING)? && scan("posted",h.pr,true)?.is_empty()
-    assert events("/statuses/${h.head}")?.len() == 1 && !std.sys.Fs.exists(PENDING)?
+    let moved = h.pr.replace(h.head,h.middle)
+    assert scan("refused",moved,false)?.len() == 1
+    let spent = socrates.list(socrates.load(LEDGER)?,"attempted")
+    assert spent == [socrates.q(h.head),socrates.q(h.middle)]
+    for request in scan("posted",moved,true)? { assert socrates.yes(request,"baseline_only") }
+    assert socrates.list(socrates.load(LEDGER)?,"attempted") == spent
     reset("")?
     let _ = scan("unposted",h.pr,false)?
     let committed = socrates.load(LEDGER)?
+    let original = events("/comments")?
     assert scan("normal",h.pr,true)?.is_empty() && socrates.load(LEDGER)? == committed
-    assert events("/comments")?.len() == 1 && events("/reviews")?.is_empty() && !std.sys.Fs.exists(PENDING)?
+    assert events("/comments")? == original && events("/reviews")?.is_empty() && !std.sys.Fs.exists(PENDING)?
     socrates.remove("reviews.json")?
     for scenario in ["fallback","forbidden","empty","silent","range"] {
         reset("")?
