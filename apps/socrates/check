@@ -7,7 +7,10 @@ mkdir -p target
 blood build --frozen -o target/socrates
 mise x aqua:koalaman/shellcheck@0.11.0 -- shellcheck -x check deploy/service tests/run tests/replay
 blood test --frozen
-blood build --frozen --dev --symbols -o target/measured
+# kcov can write its breakpoints into a child process that is loaded at the same address.
+printf '#!/bin/sh\nexec %q -no-pie "$@"\n' "${BLOOD_CC:-clang}" >target/cc
+chmod +x target/cc
+BLOOD_CC=$PWD/target/cc blood build --frozen --dev --symbols -o target/measured
 blood build socrates.fixture.main --dev --frozen -o target/fixture
 blood build socrates.integration.main --dev --frozen -o target/integration
 blood build socrates.replay.main --dev --frozen -o target/replay
