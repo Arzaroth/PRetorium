@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 
@@ -72,12 +73,13 @@ class Links(Handbook):
         (self.repo / "outside").symlink_to("..")
         (self.repo / "rooted").symlink_to(self.repo / "build")
         (self.repo / "loop").symlink_to("loop")
+        os.symlink("AGENTS.md/", self.repo / "slash")
         for target, says in (
             ("/build/guide%20book.md#x", ""), ("../alias/guide%20book.md", ""), ("topic.md", ""), ("//example.org/x", ""),
             ("mailto:a@b.c", ""), ("#here", ""), ("?q", ""), ("../build/", ""), ("../build/.", ""), ("..", ""), ("a+b:c", ""),
             ("https://[bad", "invalid URL"), ("../../private", "invalid local target"), ("/../private", "invalid local target"),
             ("../outside/repo/AGENTS.md", "invalid local alias"), ("../outside/x", "invalid local target"),
-            ("../rooted/guide%20book.md", "invalid local alias rooted"), ("../loop", "invalid local target"),
+            ("../rooted/guide%20book.md", "invalid local alias rooted"), ("../loop", "invalid local target"), ("../slash", "invalid local target"),
             ("gone/../../AGENTS.md", "invalid local target"), ("../AGENTS.md/x", "invalid local target"),
             ("../AGENTS.md/../AGENTS.md", "invalid local target"), ("///missing.md", "missing missing.md"), ("///AGENTS.md", ""),
             ("manifest.json/", "not a directory"), ("manifest.json/.", "not a directory"), ("gone.md", "missing brain/gone.md"),

@@ -21,7 +21,7 @@ def run(job):
     env = {**os.environ, "GITRUVIUS_TRACE": str(work / f"trace{number}")}
     test = [sys.executable, "-B", "-m", "unittest", name]
     result = subprocess.run(test, cwd=HERE, env=env, capture_output=True, text=True)
-    if Path(env["GITRUVIUS_TRACE"]).exists():
+    if not result.returncode and Path(env["GITRUVIUS_TRACE"]).exists():
         report = ["kcov", "--report-only", f"--include-path={HERE.parent / 'src'}", env["GITRUVIUS_TRACE"], env["GITRUVIUS"]]
         subprocess.run(report, check=True, stdout=subprocess.DEVNULL)
     return name, result

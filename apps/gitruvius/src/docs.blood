@@ -1,5 +1,8 @@
 namespace gitruvius
 
+/// Shown as the range of a first commit, which has no parent to compare with.
+priv const ROOT_ONLY: str = "(first commit)"
+
 priv struct Scope { range: str, label: str }
 
 /// The output of a Git command, or nothing if it fails.
@@ -41,11 +44,11 @@ priv fn span_of(since: str, full: bool) -> Scope needs { std.sys.Process } fails
     let last = std.text.split_whitespace(attempt(["log", "-1", "--format=%H %P"])?)
     if last.is_empty() { return Scope { range: "", label: "empty repo" } }
     require(last.len() > 1 || attempt(["rev-parse", "--is-shallow-repository"])?.trim() != "true", "The last commit has no parent here. Run git fetch --unshallow")?
-    Scope { range: if last.len() == 1 { "" } else { "${last[0]}~1..${last[0]}" }, label: "last commit (${last[0][0..9]})" }
+    Scope { range: if last.len() == 1 { ROOT_ONLY.clone() } else { "${last[0]}~1..${last[0]}" }, label: "last commit (${last[0][0..9]})" }
 }
 
 priv fn touched(span: Scope) -> Vec<str> needs { std.sys.Process } fails { Problem } {
-    kept(if span.range.is_empty() { attempt(["ls-files", "-z"])? } else { attempt(["diff", "--name-only", "-z", span.range.clone()])? })
+    kept(if span.range == ROOT_ONLY { attempt(["ls-tree", "-r", "--name-only", "-z", "HEAD"])? } else if span.range.is_empty() { attempt(["ls-files", "-z"])? } else { attempt(["diff", "--name-only", "-z", span.range.clone()])? })
 }
 
 priv fn documents() -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {

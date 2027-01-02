@@ -29,6 +29,9 @@ class Docs(Parity):
         self.assertEqual(rows[0]["scope"], f"last commit ({first[:9]})")
         self.assertEqual((rows[0]["changed"], rows[0]["code"]), ("4", "2"))
         self.assertEqual(self.docs("impacted")[-1]["result"], "found")
+        self.write("staged.py", "")
+        self.git("add", "-A")
+        self.assertEqual(self.docs("scope"), rows)
         self.commit("second")
         self.git("clone", "-q", "--depth", "1", f"file://{self.repo}", str(self.root / "shallow"))
         self.repo = self.root / "shallow"

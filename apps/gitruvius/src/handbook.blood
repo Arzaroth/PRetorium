@@ -34,6 +34,7 @@ priv fn trail(target: str, checkout: Set<str>) -> Trail needs { std.sys.Fs } fai
     let rest = steps(target)
     let out = Trail { path: "", inside: true, missing: false, broken: false, unchecked: "", aliases: [] }
     let followed: u64 = 0
+    let folder = false
     loop {
         let part = rest.pop() catch { NotFound { .. } => break }
         if part == ".." {
@@ -51,7 +52,7 @@ priv fn trail(target: str, checkout: Set<str>) -> Trail needs { std.sys.Fs } fai
             }
         }
         if info.kind != .Symlink {
-            if info.kind != .Dir && !rest.is_empty() { out.broken = true }
+            if info.kind != .Dir && (!rest.is_empty() || folder) { out.broken = true }
             continue
         }
         followed += 1
@@ -59,7 +60,7 @@ priv fn trail(target: str, checkout: Set<str>) -> Trail needs { std.sys.Fs } fai
         let link = std.sys.Fs.read_link(path) catch { _ => fail problem("Cannot read the link $path") }
         if out.unchecked.is_empty() && (!checkout.contains(alias) || link.starts_with("/")) { out.unchecked = alias.clone() }
         if followed > 40 { out.broken = true; break }
-        if rest.is_empty() { out.aliases.push(alias) }
+        if rest.is_empty() { out.aliases.push(alias); folder = folder || link.ends_with("/") || link.ends_with("/.") }
         if link.starts_with("/") { at.clear() } else { let _ = at.pop() ?? "" }
         rest.append_cloned(steps(link))
     }
