@@ -5,8 +5,7 @@ Work in PRetorium only. Keep skills, sOCRates, Mergeval and managed baselines
 frozen. Existing services continue unchanged. This list authorizes no service
 enrollment, deployment, release or deletion.
 
-1. **Move the comparison.** Port the behaviour and regression tests of the root comparison script to TarsCI.
-2. **Call TarsCI from Gitruvius.** Add `security scan`, `evidence scope` and `evidence compare`. Refuse a missing or incompatible TarsCI.
+1. **Call TarsCI from Gitruvius.** Add `security scan`, `evidence scope` and `evidence compare`. Refuse a missing or incompatible TarsCI.
 
 Leave result reuse disabled until a fresh full run confirms it. Gitruvius follows the
 [operator contract](contracts/operations/README.md).
