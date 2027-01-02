@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+uv run --locked ruff format --check mergeval tests .repo/toolchain.py .repo/verify_upgrade.py
+uv run --locked ruff check mergeval tests .repo/toolchain.py .repo/verify_upgrade.py
+uv run --locked mypy mergeval
+.repo/test
+UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv/3.11 .repo/test

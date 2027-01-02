@@ -12,9 +12,9 @@
 
 **Why** A deployment can restrict enrollment without compiling the account name into the service or querying another owner's reviews during recovery.
 
-**Where** `engine/commands.blood`, `engine/policy.blood`, `engine/review.blood`, `mergeval/service.py`, `mergeval/policy.py`, `.repo/scenario.py`
+**Where** `apps/mergeval/engine/commands.blood`, `apps/mergeval/engine/policy.blood`, `apps/mergeval/engine/review.blood`, `apps/mergeval/mergeval/service.py`, `apps/mergeval/mergeval/policy.py`, `.repo/scenario.py`
 
-**Tests** `tests/test_policy.py`, `tests/test_service.py`, `tests/test_github.py`, `tests/test_engine.py`, `tests/test_preview.py`
+**Tests** `apps/mergeval/tests/test_policy.py`, `apps/mergeval/tests/test_service.py`, `apps/mergeval/tests/test_github.py`, `apps/mergeval/tests/test_engine.py`, `apps/mergeval/tests/test_preview.py`
 
 **Evidence** The pilot previously repeated the rollout owner in validation and both GraphQL queries. The lane fingerprint already includes the full repository name.
 

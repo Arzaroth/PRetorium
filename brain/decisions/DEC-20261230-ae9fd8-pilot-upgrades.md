@@ -12,9 +12,9 @@
 
 **Why** Completed runs leave permits behind. An empty permit table is expected only on the first migration. Later upgrades must preserve dispatch history, review counts and verification evidence.
 
-**Where** `.repo/verify_upgrade.py`, `OPERATIONS.md`
+**Where** `apps/mergeval/.repo/verify_upgrade.py`, `apps/mergeval/OPERATIONS.md`
 
-**Tests** `tests/test_recovery.py`
+**Tests** `apps/mergeval/tests/test_recovery.py`
 
 **Evidence** The offline restore clears heartbeats. The recovery tests compare both directions and reject an outstanding permit, an active job or a change to stored evidence.
 

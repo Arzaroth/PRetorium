@@ -16,7 +16,7 @@
 
 **Tests** `dashboard/**`
 
-**Evidence** User request for a compact operator console coordinated with sOCRates. See [the trust model](../architecture.md).
+**Evidence** User request for a compact operator console coordinated with sOCRates. See [the trust model](../../../../brain/mergeval/architecture.md).
 
 **Revisit** Before allowing different viewer audiences per lane, adding authenticated writes or querying unlimited history.
 

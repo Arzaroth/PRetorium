@@ -3,7 +3,7 @@
 The Unix socket authenticates the peer UID. A lane allowlist limits which local
 accounts can inspect, enqueue or cancel. Policy fixes the owner, repository ID,
 target, installation, workflow blob, check producers and review gates.
-[Owner policy](decisions/DEC-20261229-cd3eb8-owner-policy.md) requires every lane
+[Owner policy](../decisions/DEC-20261229-cd3eb8-owner-policy.md) requires every lane
 to match the deployment's top-level `allowed_owners` list. A missing list, a
 malformed owner anywhere in the list, an unauthorized owner or a lane-level
 override blocks startup. A dot is valid in a repository name only. Review and merge
@@ -55,7 +55,7 @@ Only read credentials are reused. The service never receives PR code.
 
 ## Blood engine and host
 
-[DEC-20261228-330cc1](decisions/DEC-20261228-330cc1-blood.md) separates
+[DEC-20261228-330cc1](../decisions/DEC-20261228-330cc1-blood.md) separates
 the coordinator from system I/O. The socket handler sends authenticated
 commands to a fresh native child. Workers hold the lane lock throughout a
 tick. Only ticks receive dispatch and merge operations. Each operation consumes
@@ -71,11 +71,11 @@ provides fault containment, with no privilege separation.
 
 The Blood policy digest includes an engine version. Old consent and verification
 cannot enable a new merge. Only read-only recovery accepts a matching legacy
-digest. See [cutover](../OPERATIONS.md#switching-to-blood).
+digest. See [cutover](../../apps/mergeval/OPERATIONS.md#switching-to-blood).
 
 ## Coordination under load
 
-[DEC-20261229-cdbb66](decisions/DEC-20261229-cdbb66-queue-capacity.md) adds an installation-wide request budget and durable admission before either kind of dispatch. The host tracks REST and GraphQL windows separately, reserves the last five percent for active validation and reconciliation, and applies installation backoff on throttling. Local commands share the same budget. Worker timers reconcile lost events. A signed completion can shorten a wait but cannot supply a verdict.
+[DEC-20261229-cdbb66](../decisions/DEC-20261229-cdbb66-queue-capacity.md) adds an installation-wide request budget and durable admission before either kind of dispatch. The host tracks REST and GraphQL windows separately, reserves the last five percent for active validation and reconciliation, and applies installation backoff on throttling. Local commands share the same budget. Worker timers reconcile lost events. A signed completion can shorten a wait but cannot supply a verdict.
 
 Ready requests compete by least recent repository grant and then job ID. Each lane still has a single authoritative candidate. SQLite records occupancy before network I/O. Cancellation cannot return a busy slot early. Interrupted dispatches without a run ID quarantine a slot for a day. Known detached runs are reaped after observed completion. The limit controls Mergeval dispatches only, not the capacity of GitHub or unrelated workflows.
 
@@ -83,14 +83,14 @@ With a pinned preview workflow, Blood rechecks both heads, consent snapshots, pr
 
 ## Sources
 
-- [Lane admission](../engine/commands.blood), [review queries](../engine/review.blood), [configuration tests](../tests/test_service.py) and [routing tests](../tests/test_github.py)
+- [Lane admission](../../apps/mergeval/engine/commands.blood), [review queries](../../apps/mergeval/engine/review.blood), [configuration tests](../../apps/mergeval/tests/test_service.py) and [routing tests](../../apps/mergeval/tests/test_github.py)
 
-- [Capacity](../mergeval/capacity.py), [pressure tests](../tests/test_capacity.py), [budgets](../mergeval/budget.py) and [throttling tests](../tests/test_budget.py)
-- [Signed events](../mergeval/events.py), [listener tests](../tests/test_events.py), [health and recovery](../mergeval/recovery.py) and [restore tests](../tests/test_recovery.py)
-- [Preview policy](../engine/preview.blood), [host](../mergeval/preview.py), [disposable workflow](../.github/workflows/mergeval-preview.yml) and [invalidation tests](../tests/test_preview.py)
+- [Capacity](../../apps/mergeval/mergeval/capacity.py), [pressure tests](../../apps/mergeval/tests/test_capacity.py), [budgets](../../apps/mergeval/mergeval/budget.py) and [throttling tests](../../apps/mergeval/tests/test_budget.py)
+- [Signed events](../../apps/mergeval/mergeval/events.py), [listener tests](../../apps/mergeval/tests/test_events.py), [health and recovery](../../apps/mergeval/mergeval/recovery.py) and [restore tests](../../apps/mergeval/tests/test_recovery.py)
+- [Preview policy](../../apps/mergeval/engine/preview.blood), [host](../../apps/mergeval/mergeval/preview.py), [disposable workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval-preview.yml) and [invalidation tests](../../apps/mergeval/tests/test_preview.py)
 
 
-- [Peer identity and workers](../mergeval/service.py), [persistence](../mergeval/queue.py) and [host protocol](../mergeval/engine.py)
-- [Commands](../engine/commands.blood), [state transitions](../engine/queue.blood) and [policy](../engine/policy.blood)
-- [App API](../mergeval/github.py), [CI](../engine/integration.blood), [reviews](../engine/review.blood) and [workflow](../.github/workflows/mergeval.yml)
-- [Engine failures](../tests/test_engine.py), [queue races](../tests/test_queue.py), [API checks](../tests/test_github.py) and [socket tests](../tests/test_service.py)
+- [Peer identity and workers](../../apps/mergeval/mergeval/service.py), [persistence](../../apps/mergeval/mergeval/queue.py) and [host protocol](../../apps/mergeval/mergeval/engine.py)
+- [Commands](../../apps/mergeval/engine/commands.blood), [state transitions](../../apps/mergeval/engine/queue.blood) and [policy](../../apps/mergeval/engine/policy.blood)
+- [App API](../../apps/mergeval/mergeval/github.py), [CI](../../apps/mergeval/engine/integration.blood), [reviews](../../apps/mergeval/engine/review.blood) and [workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval.yml)
+- [Engine failures](../../apps/mergeval/tests/test_engine.py), [queue races](../../apps/mergeval/tests/test_queue.py), [API checks](../../apps/mergeval/tests/test_github.py) and [socket tests](../../apps/mergeval/tests/test_service.py)

@@ -12,9 +12,9 @@
 
 **Why** A dispatch result alone says nothing about which tree ran. The merge API has no target precondition.
 
-**Where** `mergeval/**`
+**Where** `apps/mergeval/mergeval/**`
 
-**Tests** `tests/**`
+**Tests** `apps/mergeval/tests/**`
 
 **Evidence** [GitHub merge endpoint](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) and the project brief.
 

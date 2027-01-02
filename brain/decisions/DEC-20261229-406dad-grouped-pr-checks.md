@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The user requested one PR failure notification including Dashboard. The agent chose the shared grouped baseline and a path-sensitive dashboard step.
 

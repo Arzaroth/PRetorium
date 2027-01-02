@@ -12,7 +12,7 @@
 
 **Why** Reviewers can identify the bot and inspect both revisions without giving the App permission to comment. Only the queue can validate an authorized integration.
 
-**Where** `icon.png`, `.github/actions/pr-test/action.yml`, `README.md`
+**Where** `apps/mergeval/icon.png`, `apps/mergeval/README.md`
 
 **Tests** `.repo/scan` checks the workflow. Render the summary with distinct SHAs and verify the links and image on a pull request.
 

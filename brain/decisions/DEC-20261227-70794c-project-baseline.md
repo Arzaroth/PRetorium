@@ -12,9 +12,9 @@
 
 **Why** A small runtime makes the host installation reproducible without installing Python packages as root.
 
-**Where** `LICENSE`, `icon.png`, `.repo/**`, `.github/workflows/**`, `.agents/skills/**`, `.claude/skills/**`, `.gitignore`, `.mise.toml`, `.python-version`, `pyproject.toml`, `uv.lock`, `mise-tasks/**`, `brain/impact.json`
+**Where** `apps/mergeval/LICENSE`, `apps/mergeval/icon.png`, `apps/mergeval/.gitignore`, `apps/mergeval/.python-version`, `apps/mergeval/pyproject.toml`, `apps/mergeval/uv.lock`
 
-**Tests** `.repo/test`, `.repo/lint`
+**Tests** `apps/mergeval/.repo/test`
 
 **Evidence** Project setup request and shared repository baseline.
 

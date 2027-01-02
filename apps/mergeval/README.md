@@ -22,10 +22,10 @@ merge token. There are no enrolled repositories in this distribution. Initial de
 is limited to Arzaroth. The operator must install and verify a trusted workflow for
 each target before considering live use.
 
-- [Private dashboard](brain/dashboard.md) traces integration jobs and links to exact sOCRates revisions.
+- [Private dashboard](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/brain/dashboard.md) traces integration jobs and links to exact sOCRates revisions.
 - [Agent guide](OPERATIONS.md) covers inspection, consent, cancellation and recovery.
-- [Safety model](brain/architecture.md) covers the trust boundary and GitHub races.
-- [Roadmap](ROADMAP.md) tracks rollout and limitations.
+- [Safety model](../../brain/mergeval/architecture.md) covers the trust boundary and GitHub races.
+- [Roadmap](../../ROADMAP.md) tracks rollout and limitations.
 - [MIT license](LICENSE)
 
 ## Implementation
@@ -44,13 +44,12 @@ The [Blood pilot](OPERATIONS.md#switching-to-blood) is live for
 ## Local verification
 
 On x86-64-v3 Linux with Python 3.11+, OpenSSL, Bash, Clang 16+, Git and mise, run the following
-from a trusted checkout.
+from the root of a trusted checkout.
 
 ```sh
 mise install
-mise run check
-.repo/test
-mise run bundle /tmp/mergeval.pyz
+apps/mergeval/check
+(cd apps/mergeval && mise-tasks/bundle /tmp/mergeval.pyz)
 python3 -I /tmp/mergeval.pyz --help
 ```
 
@@ -62,5 +61,5 @@ temporary directory. It does not need the compiler.
 
 Tests use synthetic API responses, temporary keys, a real Unix socket and SQLite.
 The candidate workflow runs lint and tests on a disposable GitHub-hosted runner.
-The [workflow](.github/workflows/mergeval.yml) is specific to this project.
+The [workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval.yml) is specific to this project.
 Adapt and audit the validation command before using it in any other repository.
