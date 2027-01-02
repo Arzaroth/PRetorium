@@ -34,6 +34,21 @@ class Capacity(Bench):
             ["Arzaroth/Example", "Arzaroth/Other"],
         )
 
+    def test_an_unclear_answer_about_a_run_keeps_its_runner(self):
+        self.start()
+        self.enqueue()
+        run = until(lambda: self.world.dispatches)[0]["run"]
+        until(lambda: self.call("result", 1)["state"] == "testing")
+        self.call("cancel", 1)
+        self.stop()
+        self.world.finish(run)
+        self.world.rule(f"GET .*/actions/runs/{run}$", reply(200, dict(id=run)))
+        self.round()
+        self.assertIn("Invalid detached run response job=1", self.journal())
+        self.assertEqual(self.sql("SELECT busy FROM permits"), [{"busy": 1}])
+        self.round()
+        self.assertEqual(self.sql("SELECT busy FROM permits"), [{"busy": 0}])
+
     def test_lanes_take_turns(self):
         for number in (2, 3):
             self.repository.open(number)
@@ -172,8 +187,8 @@ class Deadlines(Bench):
 
 
 class Previews(Bench):
-    def prepare(self, slots=2):
-        self.config |= dict(slots=slots, reserved=1, previews={LANE: PREVIEW})
+    def prepare(self, slots=2, workflow=PREVIEW):
+        self.config |= dict(slots=slots, reserved=1, previews={LANE: workflow})
         self.repository.open(2)
         self.start()
         self.enqueue()
@@ -218,6 +233,13 @@ class Previews(Bench):
                 )
                 self.round()
                 self.assertEqual(self.world.dispatches[2]["workflow"], "mergeval.yml")
+
+    def test_a_changed_preview_workflow_is_never_started(self):
+        self.prepare(workflow="a" * 40)
+        self.stop()
+        self.round()
+        self.assertEqual(len(self.world.dispatches), 1)
+        self.assertEqual(self.sql("SELECT 1 FROM permits WHERE preview=1"), [])
 
     def test_the_reserved_runner_is_not_used_for_previews(self):
         self.prepare(slots=1)

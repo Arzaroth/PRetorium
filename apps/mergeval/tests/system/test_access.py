@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import struct
 import threading
 import time
 from contextlib import closing
@@ -271,6 +272,16 @@ class Hooks(Bench):
         for request, status in cases.items():
             with self.subTest(request):
                 self.assertEqual(self.raw(request).split(b" ")[1], status)
+        with closing(socket.create_connection(("127.0.0.1", PORT), timeout=10)) as slow:
+            slow.sendall(head)
+            time.sleep(0.2)
+            slow.sendall(b"Content-Length: 2\r\n\r\n{}")
+            self.assertEqual(slow.makefile("rb").readline().split(b" ")[1], b"403")
+        gone = socket.create_connection(("127.0.0.1", PORT), timeout=10)
+        gone.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        gone.sendall(head)
+        time.sleep(0.2)
+        gone.close()
         began = time.monotonic()
         self.raw(head + b"Content-Length: 20\r\n\r\n{}")
         self.assertLess(time.monotonic() - began, 7)

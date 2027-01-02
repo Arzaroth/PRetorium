@@ -33,6 +33,47 @@ class Config(Bench):
             (0, ""),
         )
 
+    def test_a_wrong_command_is_explained(self):
+        for line in (
+            [],
+            ["unknown"],
+            ["queue"],
+            ["queue", LANE, "more"],
+            ["cancel", LANE, "x"],
+            ["inspect", LANE, 1],
+            ["enqueue", LANE, 1, "a" * 40],
+            ["enqueue", LANE, 1, "a" * 40, "--review", "x", "--attempts", "x"],
+            ["queue", LANE, "--review", "x"],
+            ["--review", "x", "queue", LANE],
+            ["replay"],
+            ["replay", "--engine"],
+            ["health"],
+            ["cancel", LANE, 1, "--engine", "x"],
+            ["backup", "x"],
+            ["check"],
+            ["serve", "x", "y"],
+        ):
+            with self.subTest(line):
+                done = self.program(*line)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertIn("usage: mergeval", done.stderr)
+
+    def test_missing_files_and_services_are_reported(self):
+        broken = WORK / "broken.json"
+        broken.write_text("{")
+        for line in (
+            ["check", WORK / "missing.json"],
+            ["check", broken],
+            ["serve", WORK / "missing.json"],
+            ["queue", LANE],
+            ["health", WORK / "missing"],
+            ["backup", WORK / "missing", WORK / "copy"],
+        ):
+            with self.subTest(line):
+                done = self.program(*line)
+                self.assertEqual((done.returncode, done.stdout), (1, ""))
+                self.assertNotEqual(done.stderr, "")
+
     def test_every_unsafe_policy_is_refused(self):
         lanes = {
             "Invalid repository": [
