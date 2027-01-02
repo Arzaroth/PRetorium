@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+mkdir "$temp/public"
+echo '{"app":1,"lanes":[{"repo":"Arzaroth/Test","branch":"main","repository_id":77,"operators":["PRIVATE"],"live":true}]}' > "$temp/config"
+sqlite3 "$temp/db" <<'SQL'
+CREATE TABLE permits(busy);
+INSERT INTO permits VALUES(1),(0);
+CREATE TABLE heartbeat(lane,updated,blocked);
+INSERT INTO heartbeat VALUES('Arzaroth/Test@main',111,222),('PRIVATE',0,0);
+CREATE TABLE queue(lane,id,number,head,created,live,state,reason,started,base,candidate,tree,result,run,preview,preview_run,active,actor,evidence);
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<60)
+INSERT INTO queue SELECT 'Arzaroth/Test@main',i,i,lower(hex(zeroblob(20))),100,1,
+    iif(i=1,'merging','failed'),'PRIVATE',null,null,null,null,null,null,null,null,i=1,'PRIVATE','PRIVATE' FROM n;
+UPDATE queue SET lane='PRIVATE' WHERE id=60;
+SQL
+publish() {
+    ./publish "$temp/config" "$temp/db" "$temp/public"
+}
+publish
+out="$temp/public/status.json"
+jq -e '.busy==1 and .slots==4 and (.lanes|length)==1 and (.lanes[0] |
+    .target.repository_id==77 and .blocked==222 and (.jobs|length)==51 and
+    .jobs[0].id==59 and .jobs[-1].id==1 and (.jobs[-1].reason|contains("uncertain")))' "$out"
+if grep -q PRIVATE "$out"; then exit 1; fi
+cp "$out" "$temp/original"
+echo '{}' > "$temp/config"
+if publish; then exit 1; fi
+cmp "$out" "$temp/original"

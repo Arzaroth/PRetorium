@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+(
+    cd export
+    blood test
+    blood check
+    blood lint
+    BLOOD_CPU=generic blood build -o ../.snapshot
+)
+tests/export
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build

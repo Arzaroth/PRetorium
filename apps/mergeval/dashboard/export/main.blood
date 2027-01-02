@@ -1,0 +1,104 @@
+namespace snapshot
+
+@derive(std.Json)
+priv struct Config { slots: u64 = 4, lanes: Vec<Target> }
+
+@derive(std.Json)
+priv struct Target { repo: str, branch: str, repository_id: u64, live: bool = false }
+
+@derive(std.Json)
+priv struct Beat { lane: str, updated: u64, blocked: u64 }
+
+@derive(std.Json)
+priv struct Job {
+    lane: str, id: u64, number: u64, head: str, created: u64, live: u64, state: str,
+    reason: str, started: u64, base: str, candidate: str, tree: str, result: str,
+    run: u64, preview: str, previewRun: u64,
+}
+
+@derive(std.Json)
+priv struct Data { generated: u64, busy: u64, beats: Vec<Beat>, jobs: Vec<Job> }
+
+@derive(std.Json)
+priv struct Lane { target: Target, updated: u64, blocked: u64, jobs: Vec<Job> }
+
+@derive(std.Json)
+priv struct Snapshot { generated: u64, busy: u64, slots: u64, lanes: Vec<Lane> }
+
+priv fn explain(state: str, reason: str) -> str {
+    if reason.is_empty() { return "" }
+    if state == "merging" { return "Outcome uncertain. Reconcile the write before retrying." }
+    if reason.starts_with("Integration CI ") { return "Candidate CI did not pass. Inspect the Actions run." }
+    if reason.starts_with("Missing, ambiguous") || reason.starts_with("Missing or unsuccessful") {
+        return "Required checks are missing or unsuccessful."
+    }
+    match reason {
+        "Target moved, inspect again" | "Feedback changed, re-review" |
+        "Stale integration or feedback, re-review" | "Policy changed, re-enqueue" |
+        "Waiting for GitHub mergeability" | "Tips changed before merge" |
+        "No matching successful dry run" | "Interrupted dispatch, inspect Actions before re-enqueue" => reason.clone(),
+        _ => if state == "failed" { "Inspect the job in the operator CLI." }
+            else if state == "queued" || state == "testing" { "Waiting for a retry." } else { "" },
+    }
+}
+
+priv fn project(config: Config, data: Data) -> Snapshot {
+    let lanes: Vec<Lane> = []
+    for target in config.lanes {
+        let name = "${target.repo}@${target.branch}"
+        let lane = Lane { target: target.clone(), updated: 0, blocked: 0, jobs: [] }
+        for beat in data.beats {
+            if beat.lane == name {
+                lane.updated = beat.updated
+                lane.blocked = beat.blocked
+            }
+        }
+        for job in data.jobs {
+            if job.lane == name {
+                let item = job.clone()
+                item.reason = explain(job.state, job.reason)
+                lane.jobs.push(move item)
+            }
+        }
+        lanes.push(move lane)
+    }
+    Snapshot { generated: data.generated, busy: data.busy, slots: config.slots, lanes: move lanes }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let .Some(path) = std.sys.Env.arg(0) else { return 1 }
+        let source = std.sys.Fs.read_text(path) catch { _ => {
+            std.sys.Stdio.eprintln("Cannot read config")
+            return 1
+        } }
+        let config = std.json.decode<Config>(source) catch { _ => {
+            std.sys.Stdio.eprintln("Cannot decode config")
+            return 2
+        } }
+        let input = std.sys.Stdio.read_all_bytes(67108864) catch { _ => {
+            std.sys.Stdio.eprintln("Cannot read query")
+            return 3
+        } }
+        let json = input.to_str() catch { _ => {
+            std.sys.Stdio.eprintln("Cannot read text")
+            return 4
+        } }
+        let data = std.json.decode<Data>(json) catch { _ => {
+            std.sys.Stdio.eprintln("Cannot decode rows")
+            return 5
+        } }
+        let output = std.json.encode(project(config, data))
+        std.sys.Stdio.write_out(output) catch { _ => {
+            std.sys.Stdio.eprintln("Cannot write snapshot")
+            return 6
+        } }
+        0
+    }
+}
+
+test "free text never reaches the dashboard" {
+    assert explain("cancelled", "Cancelled by operator").is_empty()
+    assert !explain("failed", "private detail").contains("private")
+    assert !explain("merging", "private detail").contains("private")
+}

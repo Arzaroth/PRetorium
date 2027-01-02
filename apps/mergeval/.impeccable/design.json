@@ -1,0 +1,292 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T21:34:48Z",
+  "title": "Mergeval",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "background",
+        "displayName": "Mist",
+        "canonical": "#f4f6f5",
+        "tonalRamp": [
+          "oklch(15% 0.0009 165.1)",
+          "oklch(26% 0.0016 165.1)",
+          "oklch(38% 0.0024 165.1)",
+          "oklch(49% 0.0025 165.1)",
+          "oklch(61% 0.0024 165.1)",
+          "oklch(72% 0.0017 165.1)",
+          "oklch(84% 0.0010 165.1)",
+          "oklch(95% 0.0003 165.1)"
+        ]
+      },
+      "paper": {
+        "role": "surface",
+        "displayName": "Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0.0)",
+          "oklch(26% 0.0000 0.0)",
+          "oklch(38% 0.0000 0.0)",
+          "oklch(49% 0.0000 0.0)",
+          "oklch(61% 0.0000 0.0)",
+          "oklch(72% 0.0000 0.0)",
+          "oklch(84% 0.0000 0.0)",
+          "oklch(95% 0.0000 0.0)"
+        ]
+      },
+      "line": {
+        "role": "border",
+        "displayName": "Divider",
+        "canonical": "#dce4e1",
+        "tonalRamp": [
+          "oklch(15% 0.0036 171.8)",
+          "oklch(26% 0.0062 171.8)",
+          "oklch(38% 0.0090 171.8)",
+          "oklch(49% 0.0095 171.8)",
+          "oklch(61% 0.0092 171.8)",
+          "oklch(72% 0.0066 171.8)",
+          "oklch(84% 0.0038 171.8)",
+          "oklch(95% 0.0012 171.8)"
+        ]
+      },
+      "fg": {
+        "role": "text",
+        "displayName": "Ink",
+        "canonical": "#142d2a",
+        "tonalRamp": [
+          "oklch(15% 0.0119 185.5)",
+          "oklch(26% 0.0206 185.5)",
+          "oklch(38% 0.0301 185.5)",
+          "oklch(49% 0.0317 185.5)",
+          "oklch(61% 0.0309 185.5)",
+          "oklch(72% 0.0222 185.5)",
+          "oklch(84% 0.0127 185.5)",
+          "oklch(95% 0.0040 185.5)"
+        ]
+      },
+      "dim": {
+        "role": "secondary text",
+        "displayName": "Muted ink",
+        "canonical": "#516963",
+        "tonalRamp": [
+          "oklch(15% 0.0113 178.0)",
+          "oklch(26% 0.0196 178.0)",
+          "oklch(38% 0.0286 178.0)",
+          "oklch(49% 0.0301 178.0)",
+          "oklch(61% 0.0293 178.0)",
+          "oklch(72% 0.0211 178.0)",
+          "oklch(84% 0.0120 178.0)",
+          "oklch(95% 0.0038 178.0)"
+        ]
+      },
+      "jade": {
+        "role": "primary",
+        "displayName": "Jade",
+        "canonical": "#006859",
+        "tonalRamp": [
+          "oklch(15% 0.0319 178.2)",
+          "oklch(26% 0.0553 178.2)",
+          "oklch(38% 0.0808 178.2)",
+          "oklch(49% 0.0850 178.2)",
+          "oklch(61% 0.0829 178.2)",
+          "oklch(72% 0.0595 178.2)",
+          "oklch(84% 0.0340 178.2)",
+          "oklch(95% 0.0106 178.2)"
+        ]
+      },
+      "sun": {
+        "role": "warning",
+        "displayName": "Amber",
+        "canonical": "#a44309",
+        "tonalRamp": [
+          "oklch(15% 0.0532 44.3)",
+          "oklch(26% 0.0923 44.3)",
+          "oklch(38% 0.1348 44.3)",
+          "oklch(49% 0.1419 44.3)",
+          "oklch(61% 0.1384 44.3)",
+          "oklch(72% 0.0994 44.3)",
+          "oklch(84% 0.0568 44.3)",
+          "oklch(95% 0.0177 44.3)"
+        ]
+      },
+      "blue": {
+        "role": "progress",
+        "displayName": "Blue",
+        "canonical": "#285da8",
+        "tonalRamp": [
+          "oklch(15% 0.0499 257.7)",
+          "oklch(26% 0.0864 257.7)",
+          "oklch(38% 0.1263 257.7)",
+          "oklch(49% 0.1330 257.7)",
+          "oklch(61% 0.1297 257.7)",
+          "oklch(72% 0.0931 257.7)",
+          "oklch(84% 0.0532 257.7)",
+          "oklch(95% 0.0166 257.7)"
+        ]
+      },
+      "danger": {
+        "role": "error",
+        "displayName": "Red",
+        "canonical": "#ae2634",
+        "tonalRamp": [
+          "oklch(15% 0.0642 21.1)",
+          "oklch(26% 0.1112 21.1)",
+          "oklch(38% 0.1626 21.1)",
+          "oklch(49% 0.1711 21.1)",
+          "oklch(61% 0.1669 21.1)",
+          "oklch(72% 0.1198 21.1)",
+          "oklch(84% 0.0685 21.1)",
+          "oklch(95% 0.0214 21.1)"
+        ]
+      },
+      "junction": {
+        "role": "diagram",
+        "displayName": "Deep emerald",
+        "canonical": "#092f32",
+        "tonalRamp": [
+          "oklch(15% 0.0156 202.7)",
+          "oklch(26% 0.0270 202.7)",
+          "oklch(38% 0.0394 202.7)",
+          "oklch(49% 0.0415 202.7)",
+          "oklch(61% 0.0405 202.7)",
+          "oklch(72% 0.0291 202.7)",
+          "oklch(84% 0.0166 202.7)",
+          "oklch(95% 0.0052 202.7)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Interface text and times"
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "View heading"
+      },
+      "job": {
+        "displayName": "Job",
+        "purpose": "Queue row title"
+      },
+      "hash": {
+        "displayName": "Hash",
+        "purpose": "Commit and tree identifiers"
+      }
+    },
+    "shadows": [
+      {
+        "name": "workspace",
+        "value": "0 5px 16px -12px #112c2930",
+        "purpose": "Separate the workspace from the page."
+      }
+    ],
+    "motion": [
+      {
+        "name": "hover",
+        "value": "background-color .15s ease-out",
+        "purpose": "Queue rows and links"
+      },
+      {
+        "name": "flow",
+        "value": "flow 3s linear infinite",
+        "purpose": "Testing only. Respect reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "1100px"
+      },
+      {
+        "name": "picker",
+        "value": "880px"
+      },
+      {
+        "name": "phone",
+        "value": "600px"
+      },
+      {
+        "name": "short desktop",
+        "value": "(min-width:881px) and (max-height:780px)"
+      },
+      {
+        "name": "short phone",
+        "value": "(max-width:600px) and (max-height:820px)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Current tab",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Mark the open view.",
+      "html": "<a class=\"ds-tab\" href=\"#queue\" aria-current=\"page\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 7 12 2l10 5-10 5Z M2 12l10 5 10-5 M2 17l10 5 10-5\"/></svg>Queue</a>",
+      "css": ".ds-tab{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:9px;height:44px;font-weight:540;text-decoration:none;color:#006859;border-bottom:3px solid currentColor}.ds-tab:hover,.ds-tab:active{color:#006859}.ds-tab:focus-visible{outline:2px solid #285da8;outline-offset:-2px}"
+    },
+    {
+      "name": "Job search",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "Filter the queue.",
+      "html": "<label class=\"ds-search\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6\"/></svg><input type=\"search\" aria-label=\"Search jobs\" placeholder=\"Find PR, SHA or state\"></label>",
+      "css": ".ds-search{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:9px;min-height:39px;background:#fff;color:#516963;border:1px solid #dce4e1;border-radius:9px;padding:0 12px}.ds-search input{font:inherit;font-weight:500;font-size:.88rem;color:#142d2a;width:175px;border:none}.ds-search input::placeholder{color:#516963}.ds-search input:hover,.ds-search input:active{cursor:text}.ds-search input:focus-visible{outline:none}.ds-search:focus-within{border-color:#285da8}"
+    },
+    {
+      "name": "Selected job",
+      "kind": "button",
+      "refersTo": "job",
+      "description": "Inspect this revision.",
+      "html": "<button class=\"ds-job\" aria-pressed=\"true\"><span>Mergeval #42<code>2ae89dac · Live</code></span><span class=\"ds-testing\">Testing</span></button>",
+      "css": ".ds-job{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:flex;align-items:center;justify-content:space-between;width:100%;padding:16px;text-align:left;color:#142d2a;background:#fff;border:0;border-bottom:1px solid #dce4e1;font-size:1rem;font-weight:590;cursor:pointer}.ds-job code{display:block;color:#516963;font:.76rem ui-monospace,monospace;margin-top:5px}.ds-job:hover,.ds-job[aria-pressed=true],.ds-job:active{background:color-mix(in srgb,#006859 8%,#fff)}.ds-job:focus-visible{outline:2px solid #285da8;outline-offset:-2px}.ds-testing{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:6px;color:#285da8;background:color-mix(in srgb,currentColor 10%,#fff);padding:3px 9px;border-radius:6px;font-size:.8rem;font-weight:550}.ds-testing:before{content:\"\";width:7px;height:7px;border-radius:50%;background:currentColor}"
+    },
+    {
+      "name": "Testing status",
+      "kind": "chip",
+      "refersTo": "testing",
+      "description": "Candidate checks in progress.",
+      "html": "<span class=\"ds-testing\">Testing</span>",
+      "css": ".ds-testing{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:6px;color:#285da8;background:color-mix(in srgb,currentColor 10%,#fff);padding:3px 9px;border-radius:6px;font-size:.8rem;font-weight:550}.ds-testing:before{content:\"\";width:7px;height:7px;border-radius:50%;background:currentColor}"
+    },
+    {
+      "name": "Integration path",
+      "kind": "custom",
+      "refersTo": "junction",
+      "description": "Two input revisions meet at one candidate.",
+      "html": "<figure aria-label=\"Integration path\" class=\"ds-map\"><svg aria-hidden=\"true\" viewBox=\"0 0 1000 200\" preserveAspectRatio=\"none\"><path stroke=\"#60ebbb\" d=\"M142 49 H249 C351 49 319 100 429 100 H558\"/><path stroke=\"#ffb674\" d=\"M142 151 H249 C351 151 319 100 429 100 H558\"/><path stroke=\"#97ceff\" d=\"M423 100 H557\"/><path stroke=\"#b3cbc6\" stroke-dasharray=\"5 6\" d=\"M558 100 H864\"/></svg><span class=\"ds-base\"><b>master</b><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12h6a4 4 0 1 1 8 0 4 4 0 1 1-8 0 M16 12h6\"/></svg><code>b9a2c3df</code></span><span class=\"ds-topic\"><b>PR #42</b><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12h6a4 4 0 1 1 8 0 4 4 0 1 1-8 0 M16 12h6\"/></svg><code>2ae89dac</code></span><span class=\"ds-candidate\"><b>Candidate</b><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 2h6 M10 2v7L4 20q0 2 2 2h12q2 0 2-2L14 9V2 M7 15h10\"/></svg><code>edda98c3</code></span><span class=\"ds-exit\"><b>Merge</b><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M6 7v15 M6 7q0 12 10 12 M20 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0\"/></svg><code>Pending</code></span></figure>",
+      "css": ".ds-map{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; margin:0;position:relative;height:185px;border-radius:11px;background:radial-gradient(#9be8c32b .85px,transparent 1px) 0 0/16px 16px,linear-gradient(115deg,#07504370,transparent 55%,#05162570),#092f32}.ds-map>svg{width:100%;height:100%;fill:none}.ds-map>svg path{stroke-width:2.5;vector-effect:non-scaling-stroke}.ds-map span{position:absolute;display:grid;grid-template-rows:20px 34px 20px;align-items:center;justify-items:center;top:50%;left:14.2%;transform:translate(-50%,-50%)}.ds-map b{color:#e8fff4;font-size:.72rem;font-weight:580}.ds-map code{font-size:.72rem}.ds-map .ds-base{top:24.5%;color:#60ebbb}.ds-map .ds-topic{top:75.5%;color:#ffb674}.ds-map .ds-candidate{left:55.8%;color:#97ceff}.ds-map .ds-exit{left:86.4%;color:#b3cbc6}.ds-map span svg{background:#0e3439;border-radius:50%}.ds-map .ds-candidate svg{padding:8px;color:#0e3439;background:#97ceff;outline:3px solid #97ceff1f}.ds-map .ds-exit svg{padding:6px;border:2px solid currentColor}"
+    },
+    {
+      "name": "Revision history",
+      "kind": "button",
+      "refersTo": "history",
+      "description": "Inspect all attempts for this revision.",
+      "html": "<a class=\"ds-action\" href=\"#history\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12h6a4 4 0 1 1 8 0 4 4 0 1 1-8 0 M16 12h6\"/></svg>Revision history</a>",
+      "css": ".ds-action{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:9px;min-height:39px;padding:0 12px;border-radius:9px;font-size:.88rem;font-weight:570;text-decoration:none;background:#fff;color:#006859;border:1px solid #dce4e1}.ds-action:hover,.ds-action:active{background:color-mix(in srgb,#006859 8%,#fff)}.ds-action:focus-visible{outline:2px solid #285da8;outline-offset:-2px}"
+    },
+    {
+      "name": "Review in sOCRates",
+      "kind": "button",
+      "refersTo": "review",
+      "description": "Open the review for this exact head.",
+      "html": "<a class=\"ds-action\" href=\"#review\">Review in sOCRates<svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 18 18 6 M6 6h12v12\"/></svg></a>",
+      "css": ".ds-action{font:15px/1.45 'IBM Plex Sans Variable',sans-serif;font-variant-numeric:tabular-nums; display:inline-flex;align-items:center;gap:9px;min-height:39px;padding:0 12px;border-radius:9px;font-size:.88rem;font-weight:570;text-decoration:none;background:#006859;color:#fff;border:1px solid transparent}.ds-action:hover,.ds-action:active{filter:brightness(.92)}.ds-action:focus-visible{outline:2px solid #285da8;outline-offset:-2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The merge timetable",
+    "overview": "Read down the lanes to find a job, then across the rails to see which commits meet in the candidate. Keep the job, its checks and the outcome together on one screen whenever space allows.",
+    "keyCharacteristics": [
+      "Group jobs by repository and target branch.",
+      "Label each stop with its revision or state."
+    ],
+    "rules": [],
+    "dos": [
+      "Do label the destination Merge for live jobs and Verify for dry runs.",
+      "Do give Candidate CI and Preview only separate rows."
+    ],
+    "donts": [
+      "Don't show a held job as failed or confirmed."
+    ]
+  }
+}

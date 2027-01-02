@@ -12,11 +12,11 @@
 
 **Why** Observe merges without giving HTTP clients access to the coordinator. Keep generated data independent from merge decisions.
 
-**Where** `.impeccable/design.json`, `.github/workflows/dashboard.yml`, `dashboard/**`, `brain/impact.json`
+**Where** `apps/mergeval/.impeccable/design.json`, `apps/mergeval/dashboard/**`
 
-**Tests** `dashboard/**`
+**Tests** `apps/mergeval/dashboard/**`
 
-**Evidence** User request for a compact operator console coordinated with sOCRates. See [the trust model](../../../../brain/mergeval/architecture.md).
+**Evidence** User request for a compact operator console coordinated with sOCRates. See [the trust model](../mergeval/architecture.md).
 
 **Revisit** Before allowing different viewer audiences per lane, adding authenticated writes or querying unlimited history.
 
