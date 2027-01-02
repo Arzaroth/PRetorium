@@ -18,6 +18,12 @@ priv fn items(value: std.json.Value) -> Vec<std.json.Value> {
     out
 }
 
+/// The items of a list. Scanners write an empty one as null.
+priv fn listing(value: std.json.Value, name: str) -> Vec<std.json.Value> fails { Problem } {
+    if !value.is_array() && !value.is_null() { fail problem("$name gave an unreadable answer") }
+    items(value)
+}
+
 /// The old and new names of the files that moved between two commits.
 priv fn renames(old: str, new: str) -> Map<str, str> needs { std.sys.Process } fails { Problem } {
     let parts = exact(["diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", old.clone(), new.clone(), "--"])?.split("\0")
@@ -123,7 +129,7 @@ priv fn rules(base: str, mut scan: Scan) needs { std.sys.Process } fails { Probl
             scan.problems.push("Semgrep reported $kind")
             continue
         }
-        let rule = if error.get_view("rule_id") is .Some(_) { text(error, "rule_id")? } else { "parser" }
+        let rule = if error.get_view("rule_id") is .Some(named) && !named.is_null() { text(error, "rule_id")? } else { "parser" }
         scan.warnings.push("Semgrep did not finish ${text(error, "path")?} ($kind, $rule)")
         explained.push(code)
     }

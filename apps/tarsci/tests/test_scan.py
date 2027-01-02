@@ -142,6 +142,22 @@ class Scan:
         repo.answers["actionlint new"] = []
         self.assertEqual(repo.scan("HEAD^")["existing"], 0)
 
+    def test_a_message_that_may_quote_a_secret_is_withheld(self):
+        repo = self.before_and_after(STEPS, STEPS)
+        repo.answers["actionlint new"] = [lint(2, message="PRIVATE")]
+        self.assertIn("PRIVATE", places(repo.scan("HEAD^", code=1))[0])
+        leak = {"Commit": "a" * 40, "File": f"{FLOWS}/ci.yml", "StartLine": 2, "RuleID": "key"}
+        for answer, code, problems in (([leak], 1, []), ("bad", 2, ["Betterleaks failed (exit 0). Check the scanner and the Git history"])):
+            repo.answers["betterleaks"] = {"code": 0, "out": answer}
+            self.assertEqual(repo.scan("HEAD^", code=code, problems=problems)["findings"][-1]["detail"], "Message withheld. The file may hold a secret")
+            self.assertNotIn("PRIVATE", repo.raw)
+
+    def test_a_long_script_is_compared(self):
+        script = STEPS + "      - run: |\n" + "".join(f"          echo {i} {'x' * 50}\n" for i in range(4000))
+        repo = self.before_and_after(script, script + "          echo more\n")
+        repo.answers |= {"actionlint old": [lint(5)], "actionlint new": [lint(5)]}
+        self.assertEqual(repo.scan("HEAD^")["existing"], 1)
+
     def test_zizmor_follows_a_step(self):
         before = STEPS + "      - name: Build\n        run: bad\n"
         repo = self.before_and_after(before, before.replace("Build", "Compile").replace("steps:\n", "steps:\n      - run: clean\n"))
@@ -276,8 +292,9 @@ class Scan:
                 self.assertEqual(places(found), ["semgrep lib.rs:2:9 tls"] if results else [])
                 if code == 0 and errors:
                     self.assertIn("Semgrep did not finish big.rs", found["warnings"][0])
-        repo.answers["semgrep"] = {"code": 0, "out": {"results": [], "errors": [{k: v for k, v in partial.items() if k != "rule_id"}]}}
-        self.assertEqual(repo.scan(base)["warnings"], ["Semgrep did not finish big.rs (PartialParsing, parser)"])
+        nameless = [{k: v for k, v in partial.items() if k != "rule_id"}, partial | {"rule_id": None}]
+        repo.answers["semgrep"] = {"code": 0, "out": {"results": [], "errors": nameless}}
+        self.assertEqual(repo.scan(base)["warnings"], ["Semgrep did not finish big.rs (PartialParsing, parser)"] * 2)
         (args, _), = repo.calls("semgrep")
         for flag in ("--strict", "--error", "--x-ignore-semgrepignore-files"):
             self.assertIn(flag, args)
@@ -294,6 +311,8 @@ class Scan:
         cases = [
             ("actionlint", 3, [], failed), ("actionlint", 1, [], "actionlint failed without a finding"), ("actionlint", 0, "bad", unreadable), ("zizmor", 1, [], failed),
             ("zizmor", 0, "bad", unreadable), ("trivy", 1, {}, failed), ("trivy", 0, "bad", unreadable), ("trivy", 0, [], unreadable), ("trivy", 0, {"Results": [{}]}, "An answer has no Target"),
+            ("actionlint", 0, {}, unreadable), ("zizmor", 0, {}, unreadable), ("zizmor", 0, "null", unreadable), ("zizmor", 0, [{"ident": "x", "locations": {}}], unreadable),
+            ("trivy", 0, {"Results": {}}, unreadable), ("trivy", 0, {"Results": [{"Target": "x", "Vulnerabilities": 1}]}, unreadable),
             ("actionlint", 0, [{"filepath": 1}], "filepath is not text"),
         ]
         for name, code, out, problem in cases:

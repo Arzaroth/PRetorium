@@ -95,7 +95,7 @@ priv fn after_last(path: str, prefix: str) -> str { if path.starts_with(prefix) 
 
 priv fn is_action(path: str) -> bool { path == "action.yml" || path == "action.yaml" || path.ends_with("/action.yml") || path.ends_with("/action.yaml") }
 
-priv fn tree(commit: str, root: str) -> Tree needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+priv fn tree(mut book: Book, commit: str, root: str) -> Tree needs { std.sys.Process, std.sys.Fs } fails { Problem } {
     folder(root)?
     let all = blobs(commit)?
     let batch: Vec<Blob> = []
@@ -110,17 +110,17 @@ priv fn tree(commit: str, root: str) -> Tree needs { std.sys.Process, std.sys.Fs
     for file in all {
         if !is_workflow(file.path) { continue }
         let content = std.sys.Fs.read_text("$root/${file.path}") catch { _ => fail problem("${file.path} is not UTF-8") }
-        workflows.insert(file.path.clone(), workflow(content))
+        workflows.insert(file.path.clone(), workflow(mut book, content))
     }
     Tree { root: root.clone(), files: all.map({ file => file.path.clone() }), workflows }
 }
 
-priv fn head_of(tree: Tree, base: Tree, renames: Map<str, str>) -> Head {
+priv fn head_of(mut book: Book, tree: Tree, base: Tree, renames: Map<str, str>) -> Head {
     let moves: Map<str, Move> = Map.new()
     for path in base.workflows.keys_view() {
         let target = renames.lookup(path) ?? path.clone()
         let .Some(before) = base.workflows.lookup(path) else { continue }
-        if tree.workflows.lookup(target) is .Some(after) { moves.insert(path.clone(), Move { path: target, partner: partners(before, after) }) }
+        if tree.workflows.lookup(target) is .Some(after) { moves.insert(path.clone(), Move { path: target, partner: partners(mut book, before, after) }) }
     }
     Head { tree: tree.clone(), renames: renames.clone(), moves }
 }
@@ -158,7 +158,7 @@ priv fn lint(tree: Tree, head: Option<Head>, work: str) -> Vec<Hit> needs { std.
     let report = std.json.Value.parse(ran.text) catch { _ => fail problem("actionlint gave an unreadable answer") }
     if ran.code == 1 && report.len() == 0 { fail problem("actionlint failed without a finding") }
     let out: Vec<Hit> = []
-    for item in items(report) {
+    for item in listing(report, "actionlint")? {
         let (path, line, column) = (text(item, "filepath")?, number(item, "line")?, number(item, "column")?)
         if head is .Some(now) {
             let .Some(place) = now_at(now, tree, path, line, column) else { continue }
@@ -193,9 +193,10 @@ priv fn audit(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys.Proces
     if ran.code != 0 { fail problem("zizmor failed (exit ${ran.code})") }
     let report = std.json.Value.parse(ran.text) catch { _ => fail problem("zizmor gave an unreadable answer") }
     let out: Vec<Hit> = []
-    for item in items(report) {
+    if report.is_null() { fail problem("zizmor gave an unreadable answer") }
+    for item in listing(report, "zizmor")? {
         let rule = text(item, "ident")?
-        for place in items(field(item, "locations")?) {
+        for place in listing(field(item, "locations")?, "zizmor")? {
             let symbolic = field(place, "symbolic")?
             if field(symbolic, "kind")?.as_str() != .Some("Primary") { continue }
             let path = text(field(field(symbolic, "key")?, "Local")?, "verbatim_path")?
@@ -217,10 +218,10 @@ priv fn dependencies(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys
     let report = std.json.Value.parse(ran.text) catch { _ => fail problem("trivy gave an unreadable answer") }
     if !report.is_object() { fail problem("trivy gave an unreadable answer") }
     let out: Vec<Hit> = []
-    for result in items(report.get("Results") ?? std.json.Value.Null) {
+    for result in listing(report.get("Results") ?? std.json.Value.Null, "trivy")? {
         let target = text(result, "Target")?
         let path = if head is .Some(now) { now.renames.lookup(target) ?? target } else { target }
-        for item in items(result.get("Vulnerabilities") ?? std.json.Value.Null) {
+        for item in listing(result.get("Vulnerabilities") ?? std.json.Value.Null, "trivy")? {
             let (rule, detail) = (text(item, "VulnerabilityID")?, "${text(item, "PkgName")?}@${text(item, "InstalledVersion")?}")
             out.push(Hit { key: "dependency\n$path\n$rule\n$detail", finding: Finding { tool: "trivy", path: path.clone(), line: 0, column: 0, rule, detail } })
         }
@@ -239,16 +240,24 @@ priv fn hits(tree: Tree, head: Option<Head>, work: str) -> Vec<Hit> needs { std.
 }
 
 /// Compares the findings in the files of both commits, so a moved line or a renamed step stays an existing one.
-priv fn compare(base: str, work: str, mut scan: Scan) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
-    let current = tree("HEAD", "$work/head")?
+/// actionlint can quote a value, so its message is left out for a file with a secret or if nobody `searched` for one.
+priv fn compare(base: str, work: str, searched: bool, mut scan: Scan) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let book = Book { numbers: Map.new(), entries: [] }
+    let current = tree(mut book, "HEAD", "$work/head")?
     let left: Map<str, u64> = Map.new()
+    let secret = scan.findings.filter({ finding => finding.tool == "betterleaks" }).map({ finding => finding.path.clone() })
     if !base.is_empty() {
-        let before = tree(base, "$work/base")?
-        for hit in hits(before, .Some(head_of(current, before, renames(base, "HEAD")?)), work)? { left.insert(hit.key.clone(), (left.lookup(hit.key) ?? 0) + 1) }
+        let before = tree(mut book, base, "$work/base")?
+        for hit in hits(before, .Some(head_of(mut book, current, before, renames(base, "HEAD")?)), work)? { left.insert(hit.key.clone(), (left.lookup(hit.key) ?? 0) + 1) }
     }
     for hit in hits(current, .None, work)? {
         let n = left.lookup(hit.key) ?? 0
-        if n == 0 { scan.findings.push(hit.finding.clone()); continue }
+        if n == 0 {
+            let finding = hit.finding.clone()
+            if finding.tool == "actionlint" && (!searched || secret.contains(finding.path)) { finding.detail = "Message withheld. The file may hold a secret" }
+            scan.findings.push(finding)
+            continue
+        }
         left.insert(hit.key.clone(), n - 1)
         scan.existing += 1
     }
@@ -266,8 +275,9 @@ priv fn scanned(name: str) -> Scan needs { std.sys.Process, std.sys.Fs } fails {
     let work = std.sys.Fs.resolve(made.text.trim()) catch { _ => fail problem("Cannot create a temporary folder") }
     let scan = Scan {}
     if (try leaks(base, mut scan)) is .Err(why) { scan.problems.push(why.message) }
+    let searched = scan.problems.is_empty()
     if (try rules(base, mut scan)) is .Err(why) { scan.problems.push(why.message) }
-    if (try compare(base, work, mut scan)) is .Err(why) { scan.problems.push(why.message) }
+    if (try compare(base, work, searched, mut scan)) is .Err(why) { scan.problems.push(why.message) }
     std.sys.Fs.remove_tree(work) catch { std.sys.IoError { .. } => scan.warnings.push("Cannot delete $work") }
     scan.scan = if !scan.problems.is_empty() { "incomplete" } else if !scan.findings.is_empty() { "findings" } else { "clean" }
     scan
