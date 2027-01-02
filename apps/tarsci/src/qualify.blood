@@ -1,0 +1,33 @@
+namespace tarsci
+
+@derive(std.Json)
+pub struct Reference { pub collector: str, pub examples: Map<str, str> }
+
+@derive(std.Json)
+pub struct Trial { pub collector: str, pub observed: Map<str, str> }
+
+/// Every reference needs these examples. It can add others.
+priv const ROLES: [(str, str); 3] = [("valid-change", "pass"), ("known-defect", "fail"), ("no-work", "fail")]
+
+pub fn decisive(reference: Reference) -> bool {
+    for role in ROLES { if reference.examples.lookup(role.0) != .Some(role.1.clone()) { return false } }
+    for name in reference.examples.keys_view() {
+        let outcome = reference.examples.lookup(name) ?? ""
+        if outcome != "pass" && outcome != "fail" { return false }
+    }
+    !reference.collector.is_empty()
+}
+
+/// Why a proposed checker cannot replace the reference, or an empty text if it can.
+pub fn objection(reference: Reference, trial: Trial) -> str {
+    if trial.collector != reference.collector { return "untrusted-collector" }
+    for name in reference.examples.keys_view() { if !trial.observed.contains(name) { return "missing-example" } }
+    for name in reference.examples.keys_view() {
+        let expected = reference.examples.lookup(name) ?? ""
+        let seen = trial.observed.lookup(name) ?? ""
+        if seen == expected { continue }
+        if expected == "pass" { return "blocks-valid-change" }
+        return if seen == "pass" { "accepts-known-defect" } else { "unclear-outcome" }
+    }
+    ""
+}

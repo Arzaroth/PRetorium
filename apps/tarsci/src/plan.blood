@@ -1,0 +1,45 @@
+namespace tarsci
+
+/// Trusted policy for one check. A path ending in `/` covers everything below it.
+@derive(std.Json)
+pub struct Policy { pub check: str, pub definition: Vec<str>, pub inputs: Vec<str>, pub unaffected: Vec<str> }
+
+@derive(std.Json)
+pub struct Plan { pub plan: str, pub reason: str, pub paths: Vec<str> }
+
+pub fn usable(policy: Policy) -> bool {
+    for list in [policy.definition.clone(), policy.inputs.clone(), policy.unaffected.clone()] {
+        for path in list { if !canonical(path) { return false } }
+    }
+    !policy.check.is_empty() && !policy.definition.is_empty() && !policy.inputs.is_empty()
+}
+
+pub fn choose(policy: Policy, changed: Vec<str>) -> Plan {
+    let rules = [("definition-changed", policy.definition.clone()), ("input-changed", policy.inputs.clone())]
+    for rule in rules {
+        let hits: Vec<str> = []
+        for path in changed { if covered(path, rule.1) { hits.push(path.clone()) } }
+        if !hits.is_empty() { return Plan { plan: "run", reason: rule.0.clone(), paths: hits } }
+    }
+    let unknown: Vec<str> = []
+    for path in changed { if !covered(path, policy.unaffected) { unknown.push(path.clone()) } }
+    if !unknown.is_empty() { return Plan { plan: "run", reason: "unknown-impact", paths: unknown } }
+    Plan { plan: "skip", reason: "unaffected", paths: changed.clone() }
+}
+
+pub fn refuse(reason: str) -> Plan { Plan { plan: "refuse", reason: reason.clone(), paths: [] } }
+
+/// Git lists paths without `.`, `..` or doubled slashes. A rule written any other way never matches.
+priv fn canonical(path: str) -> bool {
+    let parts = path.split("/")
+    for i in 0..parts.len() {
+        let directory = i > 0 && i + 1 == parts.len()
+        if (parts[i].is_empty() && !directory) || parts[i] == "." || parts[i] == ".." { return false }
+    }
+    true
+}
+
+priv fn covered(path: str, rules: Vec<str>) -> bool {
+    for rule in rules { if path == rule || (rule.ends_with("/") && path.starts_with(rule)) { return true } }
+    false
+}

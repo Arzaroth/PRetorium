@@ -34,22 +34,27 @@ def commit(root, files):
     return git(root, "rev-parse", "HEAD")
 
 
+def history(root, contract, case):
+    """Build the history of one selection case and return its base and head."""
+    git(root, "init", "--quiet", "--initial-branch=target")
+    selector = {".repo/evidence.py": (ROOT / ".repo/evidence.py").read_text()}
+    base = commit(root, contract["base"] | selector)
+    if case.get("history") == "criss-cross":
+        target = commit(root, {"target.txt": "target\n"})
+        git(root, "checkout", "--quiet", "-b", "candidate", base)
+        other = commit(root, {"candidate.txt": "candidate\n"})
+        git(root, "merge", "--quiet", "--no-edit", target)
+        git(root, "checkout", "--quiet", "target")
+        git(root, "merge", "--quiet", "--no-edit", other)
+        base = git(root, "rev-parse", "HEAD")
+        git(root, "checkout", "--quiet", "candidate")
+    return base, commit(root, case["change"])
+
+
 def frozen_selection(contract, case):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        git(root, "init", "--quiet", "--initial-branch=target")
-        selector = {".repo/evidence.py": (ROOT / ".repo/evidence.py").read_text()}
-        base = commit(root, contract["base"] | selector)
-        if case.get("history") == "criss-cross":
-            target = commit(root, {"target.txt": "target\n"})
-            git(root, "checkout", "--quiet", "-b", "candidate", base)
-            other = commit(root, {"candidate.txt": "candidate\n"})
-            git(root, "merge", "--quiet", "--no-edit", target)
-            git(root, "checkout", "--quiet", "target")
-            git(root, "merge", "--quiet", "--no-edit", other)
-            base = git(root, "rev-parse", "HEAD")
-            git(root, "checkout", "--quiet", "candidate")
-        head = commit(root, case["change"])
+        base, head = history(root, contract, case)
         result = subprocess.run(
             [sys.executable, "-B", ".repo/evidence.py", "scope"],
             cwd=root,
@@ -63,7 +68,7 @@ def frozen_selection(contract, case):
 
 
 def apply(contract, change):
-    record = deepcopy({key: contract[key] for key in ("requirement", "result")})
+    record = deepcopy({key: contract[key] for key in ("requirement", "result", "observed")})
     for path, value in change.items():
         keys = path.split(".")
         # Input names contain dots, so everything after "inputs" is one key.
@@ -92,12 +97,13 @@ class Selection(unittest.TestCase):
 class Results(unittest.TestCase):
     def test_base_record_satisfies_the_requirement(self):
         contract = load("results")
-        requirement, result = contract["requirement"], contract["result"]
+        requirement, result, observed = (contract[key] for key in ("requirement", "result", "observed"))
         for key in ("repository", "candidate", "check", "definition", "policy", "inputs"):
             self.assertEqual(result[key], requirement[key])
-        self.assertIn(result["attested_by"], requirement["collectors"])
+        self.assertIn(observed["collector"], requirement["collectors"])
+        self.assertEqual(observed["artifact"], result["artifact"])
         self.assertEqual(result["work"]["executed"], requirement["expected_work"])
-        self.assertLessEqual(result["age_hours"], requirement["reuse"]["max_age_hours"])
+        self.assertLessEqual(observed["age_hours"], requirement["reuse"]["max_age_hours"])
 
     def test_each_case_is_a_distinct_change_with_one_verdict(self):
         contract = load("results")

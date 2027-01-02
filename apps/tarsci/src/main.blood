@@ -1,0 +1,104 @@
+namespace tarsci
+
+priv struct Problem { message: str }
+
+@derive(std.Json)
+priv struct Claim { requirement: Requirement, result: std.json.Value, observed: Observed }
+
+@derive(std.Json, Copy)
+priv struct Version { version: u64 }
+
+@derive(std.Json)
+priv struct Candidate { reference: Reference, trial: Trial }
+
+priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify\naccept and qualify read one JSON document from standard input."
+
+priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
+
+priv fn git(args: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    let command = std.sys.command("git")
+    command.args = ["--no-replace-objects"]
+    for arg in args { command.args.push(arg.clone()) }
+    command.timeout_ns = 60000000000
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("git is unavailable") }
+    if out.timed_out { fail problem("git did not finish") }
+    if out.status == (.Code { code: 1 }) && args[0] == "merge-base" { return "" }
+    if out.status != (.Code { code: 0 }) { fail problem("git ${args[0]} failed") }
+    out.stdout
+}
+
+priv fn revision(text: str) -> bool {
+    if text.len() != 40 && text.len() != 64 { return false }
+    for c in text.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false } }
+    true
+}
+
+priv fn planned(args: Vec<str>) -> Plan needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let text = std.sys.Fs.read_text(args[1]) catch { _ => fail problem("Cannot read the policy") }
+    let policy = std.json.decode<Policy>(text) catch { _ => fail problem("The policy is not valid") }
+    if !usable(policy) { fail problem("The policy is incomplete") }
+    if !revision(args[2]) || !revision(args[3]) { fail problem("Expected full commit IDs") }
+    for commit in [args[2].clone(), args[3].clone()] {
+        if git(["rev-parse", "--verify", "--quiet", "${commit}^{commit}"])?.trim() != commit { fail problem("Unknown commit $commit") }
+    }
+    if git(["rev-parse", "--is-shallow-repository"])?.trim() != "false" { return refuse("shallow-history") }
+    let bases = git(["merge-base", "--all", args[2].clone(), args[3].clone()])?.trim().lines()
+    if bases.is_empty() { return refuse("unrelated-history") }
+    if bases.len() > 1 { return refuse("ambiguous-base") }
+    let listing = git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", bases[0].clone(), args[3].clone()])?
+    if !listing.is_empty() && !listing.ends_with("\0") { fail problem("git returned a partial list") }
+    let changed: Vec<str> = []
+    for path in listing.split("\0") { if !path.is_empty() { changed.push(path.clone()) } }
+    choose(policy, changed)
+}
+
+priv fn input() -> str needs { std.sys.Stdio } fails { Problem } {
+    let bytes = std.sys.Stdio.read_all_bytes(4194304) catch { _ => fail problem("Cannot read the input") }
+    bytes.to_str() catch { _ => fail problem("The input is not text") }
+}
+
+priv fn accepted(text: str) -> Answer fails { Problem } {
+    let claim = std.json.decode<Claim>(text) catch { _ => fail problem("The requirement or the observation is not valid") }
+    if !complete(claim.requirement) { fail problem("The requirement is incomplete") }
+    let raw = std.json.encode(claim.result)
+    let stated = std.json.decode<Version>(raw) catch { std.json.Bad { .. } => return .Refused("malformed-result") }
+    if stated.version != VERSION { return .Refused("unknown-version") }
+    let result = std.json.decode<Result>(raw) catch { std.json.Bad { .. } => return .Refused("malformed-result") }
+    judge(claim.requirement, result, claim.observed)
+}
+
+priv fn qualified(text: str) -> str fails { Problem } {
+    let candidate = std.json.decode<Candidate>(text) catch { _ => fail problem("The input is not valid") }
+    if !decisive(candidate.reference) { fail problem("The reference needs a valid change, a known defect and an empty run") }
+    objection(candidate.reference, candidate.trial)
+}
+
+priv fn answer(args: Vec<str>) -> (str, bool) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    if args.len() == 4 && args[0] == "plan" {
+        let plan = planned(args)?
+        return (std.json.encode(plan), plan.plan != "refuse")
+    }
+    if args == ["accept"] {
+        return match accepted(input()?)? {
+            .Fresh => ("{\"accepted\":true,\"as\":\"fresh\"}", true)
+            .Reused => ("{\"accepted\":true,\"as\":\"reused\"}", true)
+            .Refused(reason) => ("{\"accepted\":false,\"reason\":\"$reason\"}", false)
+        }
+    }
+    if args == ["qualify"] {
+        let reason = qualified(input()?)?
+        return if reason.is_empty() { ("{\"qualified\":true}", true) } else { ("{\"qualified\":false,\"reason\":\"$reason\"}", false) }
+    }
+    fail problem(USAGE)
+}
+
+/// Exits with 0 for an answer that lets work continue, 1 for a refusal and 2 without an answer.
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs } {
+        let (text, good) = answer(std.os.args()) catch {
+            Problem { message } => { std.sys.Stdio.eprintln(message); return 2 }
+        }
+        std.sys.Stdio.write_out("$text\n") catch { _ => { std.sys.Stdio.eprintln("Cannot write the answer"); return 2 } }
+        if good { 0 } else { 1 }
+    }
+}
