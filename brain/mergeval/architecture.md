@@ -16,8 +16,11 @@ Re-evaluate it at enqueue and before dispatch and merge. GitHub reviews, threads
 comments and approvals must be readable in full. Over 100 results fail closed.
 Local OCR and findings resolution require an operator attestation. The queue checks
 the declared attempt ceiling and rejects decreases. It cannot count reviews performed
-outside it. Hosted OCR additionally requires the publisher's overview and statuses,
-and CodeRabbit requires an explicit head verdict when configured. A corrective head
+outside it. Hosted OCR additionally requires the publisher's statuses and a
+complete report that agrees with them, as decided by the
+[shared reader](../../contracts/review/README.md#the-shared-reader). A follow-up counts
+only if the commit it starts from belongs to the PR and has a full review.
+CodeRabbit requires an explicit head verdict when configured. A corrective head
 without current evidence stays out of automated merging. GitHub enforces branch rules
 again. The App must never have a bypass.
 

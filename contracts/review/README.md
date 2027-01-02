@@ -27,6 +27,16 @@ reproduce the report text in the fixtures exactly. The same run covers the
 [operator cases](../operations/README.md). Add `--write` to record a
 change in observed.json, then explain any new difference.
 
+## The shared reader
+
+[libs/review](../../libs/review/reader.blood) reads the whole report and answers with a
+full review, a delta or the reason for rejection. It compares the report with
+the commit status and performs no network access. A delta only names the
+commit it starts from. The caller has to fetch that commit's statuses and ask
+`published` whether they show a full review. Mergeval does both before a merge.
+[One test](../../tests/contracts/test_reader.py) gives every case to the reader and
+[another](../../apps/mergeval/tests/test_hosted.py) sends them through Mergeval's merge gate.
+
 ## Limits
 
 - The replay calls the publisher's reservation, planning and report code.

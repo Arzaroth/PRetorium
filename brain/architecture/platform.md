@@ -23,6 +23,9 @@ the programs separate where they act on the world.
 | `assets/baseline/` | Templates Gitruvius distributes to managed repositories |
 | `tests/` | Cross-program integration, parity, migration and evaluation cases |
 
+[The Blood workspace](../../workspace.blood) lists the packages that share a
+library. sOCRates stays outside it until it uses one.
+
 Run tasks from the root, with optional component selection for development.
 A component can need its own build manifest, browser tests or data migrations.
 Register those requirements in the root build. Do not copy the baseline,
