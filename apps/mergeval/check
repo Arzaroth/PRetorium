@@ -6,4 +6,5 @@ uv run --locked ruff check mergeval tests .repo/toolchain.py .repo/verify_upgrad
 uv run --locked mypy mergeval
 .repo/test
 UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv/3.11 .repo/test
+TESTS='' RECORD='' PYTHONPATH=$PWD tests/system/run python3 -B -m mergeval
 mise x pnpm@10.33.0 -- dashboard/check
