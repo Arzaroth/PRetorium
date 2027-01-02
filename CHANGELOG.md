@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TarsCI scans a branch for secrets, unsafe workflows and vulnerable dependencies. It tells new findings from existing ones like the root script, and answers in JSON.
 - Gitruvius tells whether the hosted review of a PR is complete and has findings, by the same rules as Mergeval.
 - Gitruvius waits for reviews, checks and people on a PR, reserves a PR head for one session and sets how a GitLab project squashes. It can always put the setting back.
 - Gitruvius reads the new layout of CodeRabbit reviews, where the old script sees none and waits until its time runs out.
