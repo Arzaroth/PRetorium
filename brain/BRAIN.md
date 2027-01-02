@@ -5,6 +5,7 @@
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
 - [Where do reviews, credentials and Git objects live?](socrates/services.md) See the [review lifecycle](socrates/reviews.md) and the [dashboard](socrates/dashboard.md).
+- [How does Mergeval authorize and recover a merge?](mergeval/architecture.md) See its [tools](mergeval/stack.md) and [operations](../apps/mergeval/OPERATIONS.md).
 - [When does a review count, and what does it cost?](../contracts/review/README.md)
 - [Which commands will Gitruvius offer, and when must they refuse?](../contracts/operations/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.

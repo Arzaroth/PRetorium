@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Imported the Mergeval service with its history. The PR comparison now measures both programs. The merge workflows stay with the live service.
 - Imported the sOCRates service and dashboard with their history. Root CI runs their complete check. The live service still deploys from its own repository.
 - Added nine defects with correct twins and six traces of agent friction. One reproducer per pair proves both labels.
 - Mapped every command of the frozen helpers to Gitruvius with its authority. Recorded refusal cases, two unsafe merge behaviours and a draft of the next baseline manifest.
