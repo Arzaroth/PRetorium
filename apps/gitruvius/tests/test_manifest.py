@@ -60,6 +60,7 @@ class Manifest(Managed):
         self.assertEqual((manifest["version"], manifest["tools"]), (3, self.pins))
         self.assertEqual(manifest["files"], {name: digest(self.repo / name) for name in manifest["files"]})
         self.assertEqual(manifest["retired"], {name: digest(SOURCE / name) for name in RETIRED})
+        self.assertEqual(manifest["executable"][-1], ".repo/scan")
         self.assertEqual(self.upgrade(), [])
         self.checked()
         self.sync(code=1, error="These templates go back to manifest version 2. Add --rollback\n")
@@ -76,6 +77,10 @@ class Manifest(Managed):
         shutil.copytree(SOURCE, older)
         (older / ".repo/brain.py").write_text("another version")
         self.sync("--rollback", "--apply", source=older, code=1, error="The templates hold another version of .repo/brain.py\n")
+        shutil.copy(SOURCE / ".repo/brain.py", older / ".repo/brain.py")
+        (older / ".repo/scan").chmod(0o644)
+        self.sync("--rollback", "--apply", source=older, code=1, error="The templates hold another version of .repo/scan\n")
+        (older / ".repo/scan").chmod(0o755)
         (older / ".repo/brain.py").unlink()
         self.sync("--rollback", "--apply", source=older, code=1, error="The templates lack .repo/brain.py\n")
         self.write(".repo/scan", "mine")
@@ -94,9 +99,11 @@ class Manifest(Managed):
         self.write(".repo/scenario.py", "from evidence import run\n")
         self.write("README.md", "Run .repo/security.py\n")
         self.write("notes.py", "import security\n")
+        self.write("tools/security.py", "x = 1\n")
         users = {
             ".repo/helper.py": ("import json, decisions as records\n", ".repo/decisions.py"),
             ".repo/test": ("python3 .repo/stack.py\n", ".repo/stack.py"),
+            "tests/a_workload.py": ("from stack import run\n", ".repo/stack.py"),
             "tests/test_it.py": ('sys.path.insert(0, ".repo")\nfrom evidence import run\n', ".repo/evidence.py"),
         }
         for name, (text, _) in users.items():
@@ -168,6 +175,9 @@ class Manifest(Managed):
         for text in ("{", '{"tarsci": {"version": "1"}}', "[]"):
             pins.write_text(text)
             self.upgrade("--apply", code=1, error=f"Unreadable tool pins in {self.next}/../tools.json\n")
+        for name in self.pins:
+            pins.write_text(json.dumps({other: pin for other, pin in self.pins.items() if other != name}))
+            self.upgrade("--apply", code=1, error=f"There is no pin for {name} in {self.next}/../tools.json\n")
         self.assertEqual(self.tree(), self.before)
 
     def test_a_later_sync_keeps_the_record(self):
@@ -197,5 +207,8 @@ class Manifest(Managed):
         drift = audit(self.next, "owner/repo ")
         self.assertNotIn(".repo", drift)
         self.write(".repo/scan", "back")
+        self.assertIn("owner/repo .repo/scan", audit(self.next, "owner/repo "))
+        (self.repo / ".repo/scan").unlink()
+        (self.repo / ".repo/scan").mkdir()
         self.assertIn("owner/repo .repo/scan", audit(self.next, "owner/repo "))
         self.assertIn(MANIFEST, audit(SOURCE, "owner/repo "))

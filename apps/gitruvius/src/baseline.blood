@@ -12,6 +12,9 @@ priv struct Pin { version: str, digest: str }
 @derive(std.Json)
 priv struct Manifest { version: u64, files: Map<str, str>, executable: Vec<str>, tools: Map<str, Pin> = Map.new(), retired: Map<str, str> = Map.new() }
 
+/// The last copy of a script that a tool replaced.
+priv struct Gone { digest: str, executable: bool }
+
 priv fn bare(digest: str) -> str { after(digest, "sha256:") ?? digest.clone() }
 
 priv fn baseline_check() needs { std.sys.Fs, std.sys.Env } fails { Problem } {
@@ -20,7 +23,7 @@ priv fn baseline_check() needs { std.sys.Fs, std.sys.Env } fails { Problem } {
     require(manifest.version <= LATEST, "This repository has a newer baseline. Update Gitruvius first")?
     let complete = if manifest.version == LATEST { manifest.tools.contains("gitruvius") && manifest.tools.contains("tarsci") } else { manifest.files.contains(".repo/stack.py") }
     require(manifest.version >= COPIED && complete, "Refresh the baseline using new-repo")?
-    for name in manifest.executable { require(manifest.files.contains(name), "Unknown executable in baseline")? }
+    for name in manifest.executable { require(manifest.files.contains(name) || manifest.retired.contains(name), "Unknown executable in baseline")? }
     for name in manifest.files.keys_view() {
         require(intact(name, manifest.files.get_cloned(name) ?? "", manifest.executable.contains(name)),
             "Managed file drift: $name. Update the new-repo template and sync.")?
@@ -115,11 +118,12 @@ priv fn pins_of(root: str) -> std.json.Value needs { std.sys.Fs } fails { Proble
     let path = "$root/../tools.json"
     if kind(path) is .None { return .Null }
     let text = read(path)?
-    let _ = std.json.decode<Map<str, Pin>>(text) catch { _ => fail problem("Unreadable tool pins in $path") }
+    let pins = std.json.decode<Map<str, Pin>>(text) catch { _ => fail problem("Unreadable tool pins in $path") }
+    for name in ["gitruvius", "tarsci"] { require(pins.contains(name), "There is no pin for $name in $path")? }
     std.json.Value.parse(text) catch { _ => fail problem("Unreadable tool pins in $path") }
 }
 
-priv fn manifest_of(files: Vec<Template>, grouped: bool, pins: std.json.Value, retired: Map<str, str>) -> std.json.Value {
+priv fn manifest_of(files: Vec<Template>, grouped: bool, pins: std.json.Value, retired: Map<str, Gone>) -> std.json.Value {
     let pinned = !pins.is_null()
     let digests = std.json.object()
     let executable: Vec<str> = []
@@ -127,21 +131,23 @@ priv fn manifest_of(files: Vec<Template>, grouped: bool, pins: std.json.Value, r
         digests.push(file.name, .Str { value: "${if pinned { "sha256:" } else { "" }}${sealed(std.bytes.of_str(file.data))}" })
         if file.executable { executable.push(file.name.clone()) }
     }
+    let gone = std.json.object()
+    for name in sorted_names(retired) {
+        let .Some(last) = retired.get_view(name) else { continue }
+        gone.push(name, .Str { value: "sha256:${last.digest}" })
+        if last.executable { executable.push(name.clone()) }
+    }
     let out = std.json.object()
     out.push("version", std.json.Value.from_u64(if pinned { LATEST } else { COPIED }))
     if pinned { out.push("tools", pins) }
     out.push("files", digests.finish())
     out.push("executable", std.json.decode<std.json.Value>(std.json.encode(executable)) ?? .Null)
-    if pinned {
-        let gone = std.json.object()
-        for name in sorted_names(retired) { gone.push(name, .Str { value: "sha256:${bare(retired.get_cloned(name) ?? "")}" }) }
-        out.push("retired", gone.finish())
-    }
+    if pinned { out.push("retired", gone.finish()) }
     if grouped { out.push("group_pr_checks", .Bool { value: true }) }
     out.finish()
 }
 
-priv fn manifest_text(files: Vec<Template>, grouped: bool, pins: std.json.Value, retired: Map<str, str>) -> str { "${std.json.encode_pretty(manifest_of(files, grouped, pins, retired))}\n" }
+priv fn manifest_text(files: Vec<Template>, grouped: bool, pins: std.json.Value, retired: Map<str, Gone>) -> str { "${std.json.encode_pretty(manifest_of(files, grouped, pins, retired))}\n" }
 
 /// Writes a file next to its place, then moves it there, so that no reader sees half of it.
 priv fn place(name: str, data: str, executable: bool) needs { std.sys.Fs, std.sys.Random } fails { Problem } {
@@ -177,6 +183,15 @@ priv fn digests_of(value: std.json.Value, key: str) -> Map<str, str> {
     out
 }
 
+priv fn executables(value: std.json.Value) -> Vec<str> { std.json.decode<Vec<str>>((value.get("executable") ?? std.json.Value.Null).encode()) ?? [] }
+
+priv fn gone_of(value: std.json.Value) -> Map<str, Gone> {
+    let out: Map<str, Gone> = Map.new()
+    let executable = executables(value)
+    for (name, digest) in digests_of(value, "retired").entries() { out.insert(name.clone(), Gone { digest: digest.clone(), executable: executable.contains(name) }) }
+    out
+}
+
 /// Whether a line of Python imports the module.
 priv fn imports(line: str, module: str) -> bool {
     let rest = after(line.trim(), "from ") ?? after(line.trim(), "import ") ?? return false
@@ -187,23 +202,30 @@ priv fn imports(line: str, module: str) -> bool {
 /// The project's own files that still use a retired one. TarsCI offers the helpers of `evidence` to a scenario.
 priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     let out: Vec<str> = []
-    for name in sorted(listed(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?) {
+    let names = sorted(listed(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?)
+    for name in names {
         if name.ends_with(".md") || name == MANIFEST || retired.contains(name) || managed.any({ file => file.name == name }) || !direct(name) { continue }
         let text = lossy(name)?
-        let python = name.ends_with(".py") && (name.starts_with(".repo/") || text.contains(".repo"))
+        let near = name.starts_with(".repo/") || text.contains(".repo")
         for old in retired {
             let module = (after(old, ".repo/") ?? "").replace(".py", "")
             let offered = name == ".repo/scenario.py" && module == "evidence"
-            let used = text.contains(old) || (python && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }))
+            let used = text.contains(old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && (near || !provided(names, old, module)) && text.lines().any({ line => imports(line, module) }))
             if used { out.push("$name uses $old"); break }
         }
     }
     out
 }
 
+/// Whether the project has a module of its own with the name of a retired one.
+priv fn provided(names: Vec<str>, old: str, module: str) -> bool {
+    names.any({ name => name != old && ("/$name".ends_with("/$module.py") || "/$name".contains("/$module/")) })
+}
+
 /// What a sync leaves in place of the recorded files that the templates no longer have.
 priv fn retire(names: Vec<str>, recorded: Map<str, str>, executable: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     let present: Vec<str> = []
+    if names.is_empty() { return present }
     let edited: Vec<str> = []
     for name in names {
         if absent(name) { continue }
@@ -235,13 +257,13 @@ priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Proces
     let back = version == LATEST && pins.is_null()
     require(back == wanted.rollback, if back { "These templates go back to manifest version 2. Add --rollback" } else { "There is nothing to roll back" })?
     let recorded = digests_of(old, "files")
-    let gone = digests_of(old, "retired")
+    let gone = gone_of(old)
     let changed: Vec<Template> = []
     let conflicts: Vec<str> = []
     for file in files {
         require(placeable(file.name), "Unsafe destination ${file.name}")?
         let digest = sealed(std.bytes.of_str(file.data))
-        if back && gone.get_view(file.name) is .Some(last) { require(digest == last, "The templates hold another version of ${file.name}")? }
+        if back && gone.get_view(file.name) is .Some(last) { require(digest == last.digest && file.executable == last.executable, "The templates hold another version of ${file.name}")? }
         let _ = gone.shift_remove(file.name)
         if kind(file.name) is .Some(_) {
             let current = sealed(std.sys.Fs.read(file.name) catch { _ => fail problem("Cannot read ${file.name}") })
@@ -263,9 +285,9 @@ priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Proces
         require(missing.is_empty(), "The templates lack ${std.text.join(missing, ", ")}")?
     }
     if back || !pins.is_null() {
-        let executable = std.json.decode<Vec<str>>((old.get("executable") ?? std.json.Value.Null).encode()) ?? []
+        let executable = executables(old)
         removed = retire(retired, recorded, executable, files)?
-        if !back { for name in retired { gone.insert(name.clone(), recorded.get_cloned(name) ?? "") } }
+        if !back { for name in retired { gone.insert(name.clone(), Gone { digest: recorded.get_cloned(name) ?? "", executable: executable.contains(name) }) } }
     } else {
         let left = retired.filter({ name => !absent(name) })
         require(left.is_empty(), "Review retired baseline files and move or remove them: ${std.text.join(left, ", ")}")?

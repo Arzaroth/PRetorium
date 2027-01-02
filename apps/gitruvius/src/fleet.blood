@@ -47,7 +47,7 @@ priv fn identity(data: [u8], executable: bool) -> str {
     "${std.text.to_hex(std.crypto.sha1(all).to_vec())} $executable"
 }
 
-priv fn expected(source: str, grouped: bool, retired: Map<str, str>) -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
+priv fn expected(source: str, grouped: bool, retired: Map<str, Gone>) -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
     let files = templates(source, grouped)?
     let out: Map<str, str> = Map.new()
     for file in files { out.insert(file.name.clone(), identity(std.bytes.of_str(file.data), file.executable)) }
@@ -75,8 +75,8 @@ priv fn tools_of(config: Option<str>, toolchain: Option<str>) -> Map<str, str> f
     out
 }
 
-/// What one repository holds. `manifest` is the text of its baseline manifest.
-priv struct State { files: Map<str, str>, tools: Map<str, str>, manifest: str }
+/// What one repository holds. `manifest` is the text of its baseline manifest, and `back` the retired paths that exist.
+priv struct State { files: Map<str, str>, tools: Map<str, str>, manifest: str, back: Vec<str> }
 
 priv fn inside_checkout(root: str, name: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
     let path = "$root/$name"
@@ -101,8 +101,8 @@ priv fn local_state(root: str, names: Vec<str>) -> State needs { std.sys.Fs } fa
         files.insert(name.clone(), identity(data, runnable(path)))
     }
     let manifest = optional(root, MANIFEST)? ?? ""
-    for name in retired_by(manifest).keys_view() { if inside_checkout(root, name)? is .Some(_) { files.insert(name.clone(), "") } }
-    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest }
+    let back = sorted_names(retired_by(manifest)).filter({ name => !absent("$root/$name") })
+    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest, back }
 }
 
 priv fn remote_file(slug: str, files: Map<str, str>, name: str) -> Option<str> needs { std.sys.Process } fails { Problem } {
@@ -116,13 +116,17 @@ priv fn remote_state(slug: str) -> State needs { std.sys.Process } fails { Probl
     let answer = forge("repos/$slug/git/trees/HEAD?recursive=1")?
     require((answer.get("truncated") ?? std.json.Value.Null).as_bool() == .Some(false), "Incomplete default branch tree")?
     let files: Map<str, str> = Map.new()
+    let paths: Set<str> = Set.new()
     let .List { items } = answer.get("tree") ?? std.json.Value.Null else { fail problem("gh gave an unreadable answer") }
     for i in 0..items.len() {
         let mode = text_of(items[i], "mode")
+        let _ = paths.insert(text_of(items[i], "path"))
         if mode == "100644" || mode == "100755" { files.insert(text_of(items[i], "path"), "${text_of(items[i], "sha")} ${mode == "100755"}") }
     }
     let tools = tools_of(remote_file(slug, files, ".mise.toml")?, remote_file(slug, files, "rust-toolchain.toml")?)?
-    State { files, tools, manifest: remote_file(slug, files, MANIFEST)? ?? "" }
+    let manifest = remote_file(slug, files, MANIFEST)? ?? ""
+    let back = sorted_names(retired_by(manifest)).filter({ name => paths.contains(name) })
+    State { files, tools, manifest, back }
 }
 
 priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
@@ -138,14 +142,14 @@ priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process
     ["decision audit: ${std.text.join(lines.slice(start, lines.len()), "; ")}"]
 }
 
-priv fn retired_by(manifest: str) -> Map<str, str> { digests_of(std.json.Value.parse(manifest) ?? std.json.Value.Null, "retired") }
+priv fn retired_by(manifest: str) -> Map<str, Gone> { gone_of(std.json.Value.parse(manifest) ?? std.json.Value.Null) }
 
 priv fn together(state: State) -> bool {
     let manifest = std.json.Value.parse(state.manifest) ?? std.json.Value.Null
     (manifest.get("group_pr_checks") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
 
-priv fn sorted_names(map: Map<str, str>) -> Vec<str> {
+priv fn sorted_names(map: Map<str, Gone>) -> Vec<str> {
     let out = map.keys_view().to_vec()
     out.sort()
     out
@@ -159,7 +163,7 @@ priv fn drift_of(state: State, fleet: Fleet) -> Vec<str> needs { std.sys.Fs } fa
     let names = wanted.keys_view().to_vec()
     names.sort()
     for name in names { if state.files.get_cloned(name) != wanted.get_cloned(name) { out.push(name.clone()) } }
-    for name in sorted_names(retired) { if state.files.contains(name) { out.push(name.clone()) } }
+    out.append_cloned(state.back)
     if together && !state.files.contains(TEST_ACTION) { out.push(TEST_ACTION.clone()) }
     out
 }
