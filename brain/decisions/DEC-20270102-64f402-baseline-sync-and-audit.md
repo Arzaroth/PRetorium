@@ -18,7 +18,7 @@
 
 **Evidence** On the public repositories the audit prints the same lines and exit codes as the frozen helper, locally and through GitHub. Of 143 sync answers 111 are identical. The others differ in how a refusal is worded, or also report an execute bit that only the owner has.
 
-**Revisit** In M4, when the package decides where the installed program keeps its templates.
+**Revisit** When Blood can embed files. DEC-20270102-6b2d8e hands out the templates next to the programs.
 
 **Alternatives** Generate Blood source from the templates, which adds a build step and a second copy to review. Download the templates, which needs the network and a trusted revision for every check.
 

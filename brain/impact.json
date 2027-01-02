@@ -7,13 +7,13 @@
   "apps/socrates/README.md": ["apps/socrates/check"],
   "apps/tarsci/README.md": ["apps/tarsci/src/*", "apps/tarsci/package.blood", "apps/tarsci/check"],
   "apps/gitruvius/README.md": ["apps/gitruvius/src/*", "apps/gitruvius/package.blood", "apps/gitruvius/check", "assets/**"],
-  "brain/architecture/platform.md": ["workspace.blood", "mise-tasks/package", "mise-tasks/qualify", "tests/packages/*", "tests/qualification/*"],
+  "brain/architecture/platform.md": ["workspace.blood", "mise-tasks/package", "mise-tasks/kit", "mise-tasks/qualify", "tests/packages/*", "tests/qualification/*"],
   "brain/mergeval/architecture.md": ["apps/mergeval/src/**", "apps/mergeval/engine/**"],
   "brain/mergeval/dashboard.md": ["apps/mergeval/dashboard/**", "apps/mergeval/src/store.blood"],
   "brain/mergeval/stack.md": ["apps/mergeval/check", "apps/mergeval/package.blood", "apps/mergeval/tests/measure", ".mise.toml"],
   "contracts/evaluation/README.md": ["contracts/evaluation/*.json", "tests/contracts/test_evaluation.py"],
   "contracts/operations/README.md": ["contracts/operations/*.json", "tests/contracts/operations.py", "tests/contracts/surface.py", "tests/contracts/test_operations.py"],
   "contracts/verification/README.md": ["contracts/verification/*.json", "tests/contracts/test_verification.py"],
-  "brain/migration.md": ["tests/migration/**", "mise-tasks/rehearse-import"],
+  "brain/migration.md": ["tests/migration/**", "tests/cutover/**", "mise-tasks/rehearse-import"],
   "README.md": ["icon.png", "art/**", "LICENSE"]
 }

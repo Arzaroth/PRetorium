@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+status=0
+gitruvius baseline check || status=1
+gitruvius decisions audit || status=1
+gitruvius brain check --audit || status=1
+mise-tasks/scan || status=1
+exit "$status"

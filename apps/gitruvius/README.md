@@ -118,7 +118,8 @@ newer version. If a `tools.json` lies next to that directory, the sync moves the
 manifest. It then pins the tools named there and deletes the scripts they replace. It keeps every file in place if one of those
 scripts has local edits or if a project file still uses one. An interrupted sync can run again. `--rollback` goes back to
 version 2 and needs templates with the same scripts. In version 3, `baseline check` also fails for a deleted script that
-is back and for a tool that is missing or is another build. `audit` changes nothing. An inventory of private repositories must be a separate
+is back and for a tool that is missing or is another build. `mise run kit DIRECTORY` puts templates, programs, digests and the previous
+templates into one folder, where `baseline` and `previous/baseline` are the two directories to name. `audit` changes nothing. An inventory of private repositories must be a separate
 file with a `private` key, and works only with `--root`.
 
 `identity` reads your authors from `~/.config/gitruvius/identities.json`, or from the file `GITRUVIUS_IDENTITIES` names:
