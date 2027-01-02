@@ -32,12 +32,12 @@ class Standing(Forge):
             ({"isDraft": True}, "draft", "draft", "decision", "author", ""),
             ({"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}, "conflicts", "conflicts", "defect", "author", ""),
             ({"checks": page([run("FAILURE")]), "mergeStateStatus": "BLOCKED"}, "checks", "checks", "defect", "author", ""),
-            ({"checks": page([run(None, "IN_PROGRESS")]), "mergeStateStatus": "BLOCKED"}, "checks", "checks", "waiting", "forge", f"gitruvius pr watch {PR} --reviewers none"),
+            ({"checks": page([run(None, "IN_PROGRESS")]), "mergeStateStatus": "BLOCKED"}, "checks", "checks", "waiting", "forge", f"gitruvius pr status {PR}"),
             ({"rollup": None}, "checks", "checks", "unknown", "operator", ""),
             ({"threads": page([thread(1), thread(2)])}, "threads", "threads", "defect", "author", f"gitruvius pr threads {PR} --unresolved"),
             ({"mergeStateStatus": "BEHIND"}, "rules", "rules", "defect", "author", f"gitruvius pr rebase {PR}"),
             ({"mergeStateStatus": "BLOCKED"}, "rules", "rules", "decision", "operator", f"gitruvius pr approvals {PR}"),
-            ({"mergeStateStatus": "UNKNOWN", "mergeable": "UNKNOWN"}, "rules", "rules", "waiting", "forge", f"gitruvius pr show {PR}"),
+            ({"mergeStateStatus": "UNKNOWN", "mergeable": "UNKNOWN"}, "conflicts", "rules", "waiting", "forge", f"gitruvius pr show {PR}"),
         )
         for change, following, name, state, who, command in cases:
             with self.subTest(change):
@@ -47,6 +47,15 @@ class Standing(Forge):
                 self.assertTrue(left[name]["reason"])
                 self.assertEqual(left.get("rules", {}).get("reason", "").startswith(rules), name != "rules" and "mergeStateStatus" in change)
                 self.assertNotIn("merge", left)
+
+    def test_the_next_command_keeps_the_options(self):
+        self.answers["graphql"] = pull(mergeStateStatus="BEHIND")
+        credentials = self.root / "credentials"
+        credentials.write_text("it's github.com secret\n")
+        credentials.chmod(0o600)
+        self.env["GITRUVIUS_CREDENTIALS"] = str(credentials)
+        found = json.loads(self.pr("status", "--forge", "github", "--as", "it's", code=1))
+        self.assertEqual(found["steps"][-1]["command"], f"gitruvius pr rebase {PR} --forge github --as 'it'\\''s'")
 
     def test_what_somebody_can_do_goes_first(self):
         self.answers["graphql"] = pull(page([thread(1)]), page([run(None, "QUEUED")]), mergeStateStatus="BLOCKED")
@@ -99,6 +108,10 @@ class Reviewed(Prepared):
                     continue
                 (step,) = (step for step in json.loads(out)["steps"] if step["step"] == "review")
                 self.assertEqual((step["state"], step["who"]), expected.get(kind, ("decision", "operator")))
+        self.prepare(cases["clear"])
+        other = pull(headRefOid=REVIEWED, baseRefName="other")
+        self.answers["graphql"] = {"turns": [{"ok": pull(headRefOid=REVIEWED)}, {"ok": other}]}
+        self.ask("pr", "status", "1", "--repo", "github.com/example-owner/example", "--publisher", PUBLISHER, code=1, error="The PR changed while it was read. Try again")
         self.assertLessEqual({*expected, "moved", "skipped"}, set(cases))
 
 

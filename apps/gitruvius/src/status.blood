@@ -22,6 +22,9 @@ priv fn next_step(steps: Vec<Need>) -> str {
 
 priv fn standing(found: Standing) -> Report { answered("${std.json.encode_pretty(found)}\n", found.ready) }
 
+/// A value as one word of a shell command.
+priv fn shell(text: str) -> str { if plain_part(text) { text.clone() } else { "'${text.replace("'", "'\\''")}'" } }
+
 /// What the forge itself still asks for, in its own word.
 priv fn forge_step(word: str, held: bool, pull: str) -> Need {
     let fine: Vec<str> = ["clean", "has_hooks", "unstable", "mergeable"]
@@ -33,22 +36,22 @@ priv fn forge_step(word: str, held: bool, pull: str) -> Need {
     lacking("rules", "decision", "operator", "The forge refuses the merge. An approval or another rule is missing: $word", "gitruvius pr approvals $pull")
 }
 
-priv fn check_step(ci: str, pull: str) -> Need {
+priv fn check_step(ci: str, pull: str, own: str) -> Need {
     let bad: Vec<str> = ["failure", "error", "failed", "canceled"]
     if ci == "success" { met("checks") }
     else if bad.contains(ci) { lacking("checks", "defect", "author", "A check failed", "") }
     else if ci == "none" { lacking("checks", "unknown", "operator", "No check ran for this head", "") }
     else if ci == "manual" || ci == "skipped" { lacking("checks", "decision", "operator", "The checks wait for somebody to start them", "") }
-    else { lacking("checks", "waiting", "forge", "The checks are not finished", "gitruvius pr watch $pull --reviewers none") }
+    else { lacking("checks", "waiting", "forge", "The checks are not finished", "gitruvius pr status $pull$own") }
 }
 
-priv fn review_step(call: Call, head: str, pull: str) -> Need needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+priv fn review_step(call: Call, head: str, pull: str, own: str) -> Need needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     let found = review_evidence(call)?
     let lines = found.text.split("\n")
     require(lines[0] == "head=$head", "The PR changed while it was read. Try again")?
     let reason = ""
     for line in lines { reason = after(line, "reason=") ?? reason }
-    let command = "gitruvius review evidence $pull --publisher ${option(call, "--publisher")}"
+    let command = "gitruvius review evidence $pull$own"
     match found.code {
         0 => met("review")
         1 => lacking("review", "defect", "author", "The review of this head has findings", command)
@@ -64,6 +67,9 @@ priv fn pull_status(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, s
     let forge = forge_at(call, whole_address(option(call, "--repo"))?)?
     let place = "${forge.name}/${forge.path}"
     let pull = "$number --repo $place"
+    for name in ["--forge", "--as"] { if !option(call, name).is_empty() { pull.push(" $name ${shell(option(call, name))}") } }
+    let publisher = option(call, "--publisher")
+    let own = if publisher.is_empty() { "" } else { " --publisher ${shell(publisher)}" }
     let state: Map<str, str> = Map.new()
     for (key, value) in facts(forge, number)? { state.insert(key.clone(), value.clone()) }
     let head = fact(state, "head")
@@ -76,11 +82,18 @@ priv fn pull_status(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, s
     }
     let mergeable = fact(state, "mergeable")
     out.steps.push(if fact(state, "draft") == "true" { lacking("draft", "decision", "author", "The PR is a draft", "") } else { met("draft") })
-    out.steps.push(if mergeable == "conflict" { lacking("conflicts", "defect", "author", "The branch conflicts with its base", "") } else { met("conflicts") })
-    out.steps.push(check_step(fact(state, "ci"), pull))
+    out.steps.push(if mergeable == "conflict" { lacking("conflicts", "defect", "author", "The branch conflicts with its base", "") }
+        else if mergeable == "unknown" { lacking("conflicts", "waiting", "forge", "The forge has not worked out yet whether the branch conflicts with its base", "gitruvius pr status $pull$own") }
+        else { met("conflicts") })
+    out.steps.push(check_step(fact(state, "ci"), pull, own))
     let threads = fact(state, "unresolved")
     out.steps.push(if threads == "0" { met("threads") } else { lacking("threads", "defect", "author", "Review threads without an answer that settles them: $threads", "gitruvius pr threads $pull --unresolved") })
-    if !option(call, "--publisher").is_empty() { out.steps.push(review_step(call, head, pull)?) }
+    if !publisher.is_empty() {
+        out.steps.push(review_step(call, head, pull, own)?)
+        for (key, value) in facts(forge, number)? {
+            if key == "head" || key == "base" || key == "base_sha" { require(value == fact(state, key), "The PR changed while it was read. Try again")? }
+        }
+    }
     let held = out.steps.any({ step => step.state != "met" })
     out.steps.push(forge_step(fact(state, "merge_state"), held, pull))
     out.ready = !out.steps.any({ step => step.state != "met" })
