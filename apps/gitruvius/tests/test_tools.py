@@ -96,6 +96,9 @@ class Tools(Parity):
         for change in ({"metrics": [[1, 2, 3]]}, {"head": "a"}):
             self.install(MEASURED | change)
             self.refuse("contradicts itself", "evidence", "compare", "--base", "a", "--head", "b", ran=True)
+        for action, answer in (("scope", {"version": 1, "run": True}), ("compare", MEASURED)):
+            self.install(answer, 1)
+            self.refuse("tarsci 0.1.0 failed", "evidence", action, "--base", "a", "--head", "b", ran=True)
         self.assertFalse((self.repo / "comparison.json").exists())
         self.install(CLEAN)
         (self.bin / "tarsci").write_text("#!/missing/program\n")
@@ -105,12 +108,12 @@ class Tools(Parity):
         self.assertIn(f'OWN_VERSION: str = "{re.search(r"version: .([0-9.]+)", (ROOT / "apps/gitruvius/package.blood").read_text())[1]}"', source)
 
     def test_scan_findings(self):
-        rows = [LEAK, LEAK | {"path": "ci.yml", "column": 4, "rule": "actionlint/syntax", "detail": ""}, LEAK | {"path": "Cargo.lock", "line": 0, "rule": "CVE-1", "detail": "demo@1"}]
+        rows = [LEAK, LEAK | {"tool": "actionlint", "path": "ci.yml", "column": 4, "rule": "actionlint/syntax", "detail": ""}, LEAK | {"tool": "trivy", "path": "Cargo.lock", "line": 0, "rule": "CVE-1", "detail": "demo@1"}]
         self.install(CLEAN | {"scan": "findings", "findings": rows, "warnings": ["Semgrep did not finish big.rs"]}, 1)
         result = self.ours("security", "scan", "--base", "main")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.splitlines(), [
-            r'Finding: "a\n\u0023#[x:3: key (commit abc)"', 'Finding: "ci.yml:3:4: actionlint/syntax"', 'Finding: "Cargo.lock: CVE-1 (demo@1)"',
+            r'Finding: "a\n\u0023#[x:3: betterleaks key (commit abc)"', 'Finding: "ci.yml:3:4: actionlint/syntax"', 'Finding: "Cargo.lock: trivy CVE-1 (demo@1)"',
             'Warning: "Semgrep did not finish big.rs"', "2 existing workflow or dependency findings",
         ])
         self.assertEqual(result.stderr, "from the project\n")
