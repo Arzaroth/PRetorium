@@ -1,0 +1,286 @@
+namespace tarsci
+
+@derive(std.Json)
+priv struct Finding { tool: str, path: str, line: u64, column: u64, rule: str, detail: str }
+
+/// `existing` counts the findings that the base already has.
+@derive(std.Json)
+priv struct Scan { version: u64 = 1, scan: str = "", existing: u64 = 0, findings: Vec<Finding> = [], warnings: Vec<str> = [], problems: Vec<str> = [] }
+
+priv struct Ran { code: u64, text: str }
+
+/// The regular files of a commit, written without filters or links.
+priv struct Tree { root: str, files: Vec<str>, workflows: Map<str, Workflow> }
+
+/// What became of a workflow of the base.
+priv struct Move { path: str, partner: Vec<Option<u64>> }
+
+/// What the base has to know about the head to compare their findings.
+priv struct Head { tree: Tree, renames: Map<str, str>, moves: Map<str, Move> }
+
+/// Findings with the same key are the same one before and after a change.
+priv struct Hit { key: str, finding: Finding }
+
+priv const KILLED: u64 = 255
+
+priv fn tool(program: str, args: Vec<str>, folder: str) -> Ran needs { std.sys.Process } fails { Problem } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.cwd = folder.clone()
+    command.timeout_ns = 1800000000000
+    let out = std.sys.run_bytes(command, 0) catch { _ => fail problem("$program is unavailable") }
+    if out.timed_out { fail problem("$program did not finish") }
+    if out.truncated { fail problem("$program wrote too much") }
+    let code = match out.status { .Code { code } => code.to_u64(), _ => KILLED }
+    let text = std.text.from_utf8(out.stdout) catch { _ => fail problem("$program did not answer in UTF-8") }
+    Ran { code, text }
+}
+
+/// Git's answer without any change, such as a list of paths.
+priv fn exact(args: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    let all: Vec<str> = ["--no-replace-objects"]
+    for arg in args { all.push(arg.clone()) }
+    let ran = tool("git", all, "")?
+    if ran.code != 0 { fail problem("git ${args[0]} failed") }
+    ran.text
+}
+
+priv fn folder(path: str) needs { std.sys.Fs } fails { Problem } { std.sys.Fs.make_dir_all(path) catch { _ => fail problem("Cannot create $path") } }
+
+priv fn save(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Problem } {
+    folder(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, bytes) catch { _ => fail problem("Cannot write $path") }
+}
+
+priv struct Blob { id: str, path: str, size: u64 }
+
+priv fn blobs(commit: str) -> Vec<Blob> needs { std.sys.Process } fails { Problem } {
+    let out: Vec<Blob> = []
+    for entry in exact(["ls-tree", "-rlz", commit.clone()])?.split("\0") {
+        let tab = entry.find("\t") ?? continue
+        let words = entry[0..tab].clone().split(" ").filter({ word => !word.is_empty() })
+        let path = entry[tab + 1..].clone()
+        if words.len() != 4 || (words[0] != "100644" && words[0] != "100755") { continue }
+        for part in path.split("/") { if part.is_empty() || part == "." || part == ".." || part == ".git" { fail problem("Unexpected path in Git") } }
+        out.push(Blob { id: words[2].clone(), path, size: std.num.parse_u64(words[3]) catch { _ => fail problem("Git has no file for $path") } })
+    }
+    out
+}
+
+priv const BATCH: u64 = 67108864
+
+priv fn unpack(files: Vec<Blob>, root: str, list: str) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    save(list, std.bytes.of_str("${std.text.join(files.map({ file => file.id.clone() }), "\n")}\n"))?
+    let command = std.sys.command("sh")
+    command.args = ["-c", "exec git --no-replace-objects cat-file --batch < \"$$1\"", "sh", list.clone()]
+    let out = std.sys.run_bytes(command, 0) catch { _ => fail problem("git is unavailable") }
+    if out.truncated || out.status != (.Code { code: 0 }) { fail problem("git cat-file failed") }
+    let at: u64 = 0
+    for file in files {
+        let header = std.bytes.of_str("${file.id} blob ${file.size}\n")
+        let start = at + header.len()
+        let end = start + file.size
+        if end >= out.stdout.len() || out.stdout.slice(at, start) != header || out.stdout[end] != '\n' { fail problem("Git has no file for ${file.path}") }
+        save("$root/${file.path}", out.stdout.slice(start, end))?
+        at = end + 1
+    }
+}
+
+priv fn is_workflow(path: str) -> bool {
+    let name = after_last(path, ".github/workflows/")
+    path == ".github/workflows/$name" && !name.contains("/") && ((name.ends_with(".yml") && name.len() > 4) || (name.ends_with(".yaml") && name.len() > 5))
+}
+
+priv fn after_last(path: str, prefix: str) -> str { if path.starts_with(prefix) { path[prefix.len()..].clone() } else { path.clone() } }
+
+priv fn is_action(path: str) -> bool { path == "action.yml" || path == "action.yaml" || path.ends_with("/action.yml") || path.ends_with("/action.yaml") }
+
+priv fn tree(mut book: Book, commit: str, root: str) -> Tree needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    folder(root)?
+    let all = blobs(commit)?
+    let batch: Vec<Blob> = []
+    let size: u64 = 0
+    for file in all {
+        if !batch.is_empty() && size + file.size > BATCH { unpack(batch, root, "$root.list")?; batch = []; size = 0 }
+        batch.push(file.clone())
+        size += file.size
+    }
+    if !batch.is_empty() { unpack(batch, root, "$root.list")? }
+    let workflows: Map<str, Workflow> = Map.new()
+    for file in all {
+        if !is_workflow(file.path) { continue }
+        let content = std.sys.Fs.read_text("$root/${file.path}") catch { _ => fail problem("${file.path} is not UTF-8") }
+        workflows.insert(file.path.clone(), workflow(mut book, content))
+    }
+    Tree { root: root.clone(), files: all.map({ file => file.path.clone() }), workflows }
+}
+
+priv fn head_of(mut book: Book, tree: Tree, base: Tree, renames: Map<str, str>) -> Head {
+    let moves: Map<str, Move> = Map.new()
+    for path in base.workflows.keys_view() {
+        let target = renames.lookup(path) ?? path.clone()
+        let .Some(before) = base.workflows.lookup(path) else { continue }
+        if tree.workflows.lookup(target) is .Some(after) { moves.insert(path.clone(), Move { path: target, partner: partners(mut book, before, after) }) }
+    }
+    Head { tree: tree.clone(), renames: renames.clone(), moves }
+}
+
+/// Where a line of the base is in the head. Lines and columns count from one.
+priv fn now_at(head: Head, base: Tree, path: str, line: u64, column: u64) -> Option<(str, u64, u64)> {
+    let move_to = head.moves.lookup(path) ?? return .None
+    if line == 0 || line > move_to.partner.len() { return .None }
+    let to = move_to.partner[line - 1] ?? return .None
+    if column == 0 { return .Some((move_to.path.clone(), to + 1, 0)) }
+    let old = line_of(base, path, line - 1).text.len()
+    let new = line_of(head.tree, move_to.path, to).text.len()
+    .Some((move_to.path.clone(), to + 1, if column + new > old { column + new - old } else { 0 }))
+}
+
+priv fn line_of(tree: Tree, path: str, index: u64) -> Line {
+    let empty = Line { inside: [], text: "" }
+    let found = tree.workflows.lookup(path) ?? return empty
+    found.lines.get_cloned(index) ?? empty
+}
+
+/// Runs actionlint on copies. Configuration in the repository then has no effect.
+priv fn lint(tree: Tree, head: Option<Head>, work: str) -> Vec<Hit> needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    folder("$work/.git")?
+    let args: Vec<str> = ["-shellcheck=", "-format", "{{json .}}"]
+    for path in tree.files {
+        if !is_workflow(path) && !is_action(path) { continue }
+        save("$work/$path", std.sys.Fs.read("${tree.root}/$path") catch { _ => fail problem("Cannot read $path") })?
+    }
+    let names = tree.files.filter({ path => is_workflow(path) })
+    names.sort()
+    args.append_move(names)
+    let ran = tool("actionlint", args, work)?
+    if ran.code > 1 { fail problem("actionlint failed (exit ${ran.code})") }
+    let report = std.json.Value.parse(ran.text) catch { _ => fail problem("actionlint gave an unreadable answer") }
+    if ran.code == 1 && report.len() == 0 { fail problem("actionlint failed without a finding") }
+    let out: Vec<Hit> = []
+    for item in listing(report, "actionlint")? {
+        let (path, line, column) = (text(item, "filepath")?, number(item, "line")?, number(item, "column")?)
+        if head is .Some(now) {
+            let .Some(place) = now_at(now, tree, path, line, column) else { continue }
+            path = place.0.clone()
+            line = place.1
+            column = place.2
+        }
+        let rule = "actionlint/${text(item, "kind")?}"
+        let detail = text(item, "message")?.replace("$work/", "")
+        out.push(Hit { key: "lint\n$path:$line:$column\n$rule\n$detail", finding: Finding { tool: "actionlint", path, line, column, rule, detail } })
+    }
+    out
+}
+
+/// What surrounds a finding in a step. It stays the same when other parts of the workflow change.
+priv fn surroundings(tree: Tree, head: Option<Head>, path: str, place: std.json.Value) -> str fails { Problem } {
+    let route = field(field(field(place, "symbolic")?, "route")?, "route")?
+    let concrete = field(place, "concrete")?
+    let feature = text(concrete, "feature")?
+    let parts = items(route)
+    for i in 1..parts.len() {
+        if (parts[i - 1].get("Key") ?? std.json.Value.Null).as_str() != .Some("steps") || parts[i].get_view("Index") is .None { continue }
+        let row = number(field(field(concrete, "location")?, "start_point")?, "row")?
+        if head is .Some(now) && now_at(now, tree, path, row + 1, 0) is .Some(found) { return "${code(line_of(now.tree, found.0, found.1 - 1).inside)}$feature" }
+        return "${code(line_of(tree, path, row).inside)}$feature"
+    }
+    "${route.encode()}\n$feature"
+}
+
+priv fn audit(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys.Process } fails { Problem } {
+    let ran = tool("zizmor", ["--no-config", "--offline", "--min-severity", "high", "--format", "json", "--no-exit-codes", ".github/workflows"], tree.root)?
+    if ran.code != 0 { fail problem("zizmor failed (exit ${ran.code})") }
+    let report = std.json.Value.parse(ran.text) catch { _ => fail problem("zizmor gave an unreadable answer") }
+    let out: Vec<Hit> = []
+    if report.is_null() { fail problem("zizmor gave an unreadable answer") }
+    for item in listing(report, "zizmor")? {
+        let rule = text(item, "ident")?
+        let known = out.len()
+        for place in listing(field(item, "locations")?, "zizmor")? {
+            let symbolic = field(place, "symbolic")?
+            if field(symbolic, "kind")?.as_str() != .Some("Primary") { continue }
+            let path = text(field(field(symbolic, "key")?, "Local")?, "verbatim_path")?
+            if !is_workflow(path) || !tree.files.contains(path) { fail problem("zizmor named an unexpected file") }
+            let target = if head is .Some(now) { now.renames.lookup(path) ?? path.clone() } else { path.clone() }
+            let point = field(field(field(place, "concrete")?, "location")?, "start_point")?
+            let finding = Finding { tool: "zizmor", path: target.clone(), line: number(point, "row")? + 1, column: number(point, "column")? + 1, rule: rule.clone(), detail: "" }
+            out.push(Hit { key: "audit\n$target\n$rule\n${surroundings(tree, head, path, place)?}", finding })
+        }
+        if out.len() == known { fail problem("zizmor gave an unreadable answer") }
+    }
+    out
+}
+
+priv fn dependencies(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys.Process } fails { Problem } {
+    let ran = tool("trivy", [
+        "fs", "--config", "", "--ignorefile", "", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--ignore-unfixed", "--include-dev-deps", "--format", "json", "--no-progress", ".",
+    ], tree.root)?
+    if ran.code != 0 { fail problem("trivy failed (exit ${ran.code})") }
+    let report = std.json.Value.parse(ran.text) catch { _ => fail problem("trivy gave an unreadable answer") }
+    if !report.is_object() { fail problem("trivy gave an unreadable answer") }
+    let out: Vec<Hit> = []
+    for result in listing(report.get("Results") ?? std.json.Value.Null, "trivy")? {
+        let target = text(result, "Target")?
+        let path = if head is .Some(now) { now.renames.lookup(target) ?? target } else { target }
+        for item in listing(result.get("Vulnerabilities") ?? std.json.Value.Null, "trivy")? {
+            let (rule, detail) = (text(item, "VulnerabilityID")?, "${text(item, "PkgName")?}@${text(item, "InstalledVersion")?}")
+            out.push(Hit { key: "dependency\n$path\n$rule\n$detail", finding: Finding { tool: "trivy", path: path.clone(), line: 0, column: 0, rule, detail } })
+        }
+    }
+    out
+}
+
+priv fn hits(tree: Tree, head: Option<Head>, work: str) -> Vec<Hit> needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let out: Vec<Hit> = []
+    if !tree.workflows.is_empty() {
+        out.append_move(lint(tree, head, if head is .None { "$work/new" } else { "$work/old" })?)
+        out.append_move(audit(tree, head)?)
+    }
+    out.append_move(dependencies(tree, head)?)
+    out
+}
+
+/// Compares the findings in the files of both commits, so a moved line or a renamed step stays an existing one.
+/// actionlint can quote a value, so its message is left out if the branch has a secret or nobody `searched` for one.
+priv fn compare(base: str, work: str, searched: bool, mut scan: Scan) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let book = Book { numbers: Map.new(), entries: [] }
+    let current = tree(mut book, "HEAD", "$work/head")?
+    let left: Map<str, u64> = Map.new()
+    let quotable = searched && scan.findings.filter({ finding => finding.tool == "betterleaks" }).is_empty()
+    if !base.is_empty() {
+        let before = tree(mut book, base, "$work/base")?
+        for hit in hits(before, .Some(head_of(mut book, current, before, renames(base, "HEAD")?)), work)? { left.insert(hit.key.clone(), (left.lookup(hit.key) ?? 0) + 1) }
+    }
+    for hit in hits(current, .None, work)? {
+        let n = left.lookup(hit.key) ?? 0
+        if n == 0 {
+            let finding = hit.finding.clone()
+            if finding.tool == "actionlint" && !quotable { finding.detail = "Message withheld. The branch may hold a secret" }
+            scan.findings.push(finding)
+            continue
+        }
+        left.insert(hit.key.clone(), n - 1)
+        scan.existing += 1
+    }
+}
+
+/// Searches the commits since the base for secrets and its files for new defects. Without a base it searches everything.
+priv fn scanned(name: str) -> Scan needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    if name.starts_with("-") { fail problem(USAGE) }
+    if !git(["status", "--porcelain", "--untracked-files=normal"])?.is_empty() { fail problem("Commit the changes before the scan") }
+    if git(["rev-parse", "--is-shallow-repository"])?.trim() != "false" { fail problem("The scan needs the complete history. Run git fetch --unshallow") }
+    let base = if name.is_empty() { "" } else { git(["merge-base", name.clone(), "HEAD"])?.trim() }
+    if !name.is_empty() && base.is_empty() { fail problem("$name and HEAD share no history") }
+    let made = tool("mktemp", ["-d"], "")?
+    if made.code != 0 { fail problem("Cannot create a temporary folder") }
+    let work = std.sys.Fs.resolve(made.text.trim()) catch { _ => fail problem("Cannot create a temporary folder") }
+    let scan = Scan {}
+    if (try leaks(base, mut scan)) is .Err(why) { scan.problems.push(why.message) }
+    let searched = scan.problems.is_empty()
+    if (try rules(base, mut scan)) is .Err(why) { scan.problems.push(why.message) }
+    if (try compare(base, work, searched, mut scan)) is .Err(why) { scan.problems.push(why.message) }
+    std.sys.Fs.remove_tree(work) catch { std.sys.IoError { .. } => scan.warnings.push("Cannot delete $work") }
+    scan.scan = if !scan.problems.is_empty() { "incomplete" } else if !scan.findings.is_empty() { "findings" } else { "clean" }
+    scan
+}

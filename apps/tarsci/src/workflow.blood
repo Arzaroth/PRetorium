@@ -1,0 +1,409 @@
+namespace tarsci
+
+/// A key or a whole step around a line of a workflow. `what` is its number in the book.
+@derive(std.Eq, Copy)
+priv struct Level { depth: u64, step: bool, what: u64 }
+
+/// Every distinct key and step once, so that the lines of a long step do not each hold a copy of it.
+priv struct Book { numbers: Map<str, u64>, entries: Vec<Vec<str>> }
+
+priv fn entry(mut book: Book, fields: Vec<str>) -> u64 {
+    let key = "${fields.len()}\n${std.text.join(fields, "\n")}"
+    if book.numbers.lookup(key) is .Some(known) { return known }
+    let number = book.entries.len()
+    book.numbers.insert(key, number)
+    book.entries.push(fields.clone())
+    number
+}
+
+priv fn first(book: Book, level: Level) -> str { book.entries[level.what].get_cloned(0) ?? "" }
+
+priv struct Line { inside: Vec<Level>, text: str }
+
+/// The lines of a workflow, with the steps known by their ID or, in `plain`, by their other fields.
+priv struct Workflow { lines: Vec<Line>, plain: Vec<Line> }
+
+priv fn blank(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+priv fn lead(text: str) -> u64 {
+    let n: u64 = 0
+    while n < text.len() && blank(text.byte(n)) { n += 1 }
+    n
+}
+
+priv fn bare(text: str) -> str { text[lead(text)..].clone() }
+
+/// The text from a column on. It can lie behind the end of a line.
+priv fn from(text: str, column: u64) -> str {
+    if column >= text.len() { "" } else { text[std.text.floor_char_boundary(text, column)..].clone() }
+}
+
+priv fn spaces(n: u64) -> str { let out = ""; for _ in 0..n { out.push(" ") }; out }
+
+priv fn text_lines(text: str) -> Vec<str> {
+    let out = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if out.len() > 0 && out[out.len() - 1].is_empty() { out = out.slice(0, out.len() - 1) }
+    out
+}
+
+/// Whether nothing but a comment follows.
+priv fn finished(rest: str) -> bool {
+    let i: u64 = 0
+    while i < rest.len() && (rest.byte(i) == ' ' || rest.byte(i) == '\t') { i += 1 }
+    i == rest.len() || (i > 0 && rest.byte(i) == '#')
+}
+
+/// The name of a key and the text after its colon. The name can be quoted.
+priv fn key_of(text: str) -> Option<(str, str)> {
+    if text.is_empty() { return .None }
+    let quoted = text.byte(0) == '"' || text.byte(0) == '\''
+    let start: u64 = if quoted { 1 } else { 0 }
+    let end = start
+    while end < text.len() {
+        let c = text.byte(end)
+        let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+        if !letter && !(end > start && ((c >= '0' && c <= '9') || c == '-')) { break }
+        end += 1
+    }
+    if end == start { return .None }
+    let at = end
+    if quoted {
+        if at >= text.len() || text.byte(at) != text.byte(0) { return .None }
+        at += 1
+    }
+    while at < text.len() && (text.byte(at) == ' ' || text.byte(at) == '\t') { at += 1 }
+    if at >= text.len() || text.byte(at) != ':' { return .None }
+    .Some((text[start..end].clone(), text[at + 1..].clone()))
+}
+
+priv fn named(field: str) -> str {
+    let .Some((name, rest)) = key_of(field) else { return field.clone() }
+    if name == "id" || name == "name" || name == "uses" || name == "timeout-minutes" { "$name:$rest" } else { field.clone() }
+}
+
+/// A step with an ID is known by that ID alone, unless `plain` leaves IDs out.
+priv fn step_at(mut book: Book, lines: Vec<str>, index: u64, indent: u64, plain: bool) -> Level {
+    let opening = bare(from(bare(lines[index]), 2))
+    let fields: Vec<str> = []
+    let column: u64 = 0
+    if !opening.is_empty() && !opening.starts_with("#") { fields.push(opening); column = indent + 2 }
+    for n in index + 1..lines.len() {
+        let depth = lead(lines[n])
+        if depth == lines[n].len() || lines[n].byte(depth) == '#' { continue }
+        if depth <= indent { break }
+        if column == 0 { column = depth }
+        fields.push(from(lines[n], column))
+    }
+    fields = fields.map({ field => named(field) })
+    if plain { return Level { depth: indent, step: true, what: entry(mut book, fields.filter({ field => !field.starts_with("id:") })) } }
+    for field in fields { if field.starts_with("id:") { return key_line(mut book, indent, field) } }
+    Level { depth: indent, step: true, what: entry(mut book, fields) }
+}
+
+priv fn is_steps(book: Book, level: Level) -> bool { !level.step && first(book, level) == "steps:" }
+
+priv fn key_line(mut book: Book, indent: u64, text: str) -> Level { Level { depth: indent, step: false, what: entry(mut book, [text.clone()]) } }
+
+/// The keys and steps around every line.
+priv fn outline(mut book: Book, lines: Vec<str>, plain: bool) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let inside: Vec<Level> = []
+    for index in 0..lines.len() {
+        let line = lines[index].clone()
+        let indent = lead(line)
+        let content = line[indent..].clone()
+        if content.is_empty() || content.starts_with("#") { out.push(Line { inside: inside.clone(), text: line }); continue }
+        let key = key_of(content)
+        for name in ["steps:", "\"steps\":", "'steps':"] { if content.starts_with(name) && finished(content[name.len()..]) { content = "steps:" } }
+        if content.starts_with("-") && finished(content[1..]) { content = "- "; line = "${line[0..indent]}- " }
+        let sequence = content.starts_with("- ")
+        while inside.len() > 0 && inside[inside.len() - 1].depth >= indent {
+            let around = last(inside)
+            if sequence && around.depth == indent && is_steps(book, around) { break }
+            inside = inside.slice(0, inside.len() - 1)
+        }
+        let job = inside.len() == 1 && !inside[0].step && first(book, inside[0]) == "jobs:"
+        if inside.is_empty() || job {
+            if key is .Some(found) && finished(found.1) && (job || found.0 == "jobs") { content = "${found.0}:"; line = "${line[0..indent]}$content" }
+        }
+        if !sequence { inside.push(key_line(mut book, indent, content)); out.push(Line { inside: inside.clone(), text: line }); continue }
+        inside.push(step_at(mut book, lines, index, indent, plain))
+        out.push(Line { inside: inside.clone(), text: line.clone() })
+        let opening = bare(from(line, indent + 2))
+        if !opening.is_empty() && !opening.starts_with("#") { inside.push(key_line(mut book, line.len() - opening.len(), opening)) }
+    }
+    out
+}
+
+priv fn workflow(mut book: Book, text: str) -> Workflow {
+    let lines = text_lines(text)
+    Workflow { lines: outline(mut book, lines, false), plain: outline(mut book, lines, true) }
+}
+
+/// A text that is equal only for equal levels of the same book.
+priv fn code(levels: Vec<Level>) -> str {
+    let out = ""
+    for level in levels { out.push("${level.depth} ${level.step} ${level.what}\n") }
+    out
+}
+
+priv fn is_item(text: str) -> bool { bare(text).starts_with("- ") }
+
+priv fn last(levels: Vec<Level>) -> Level { levels[levels.len() - 1] }
+
+/// How often a step with this field exists at one place.
+priv fn occurrences(book: Book, lines: Vec<Line>, prefix: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for line in lines {
+        if line.inside.is_empty() || !is_item(line.text) || !last(line.inside).step { continue }
+        let place = code(line.inside.slice(0, line.inside.len() - 1))
+        for field in book.entries[last(line.inside).what] {
+            if field.starts_with(prefix) { out.insert("$place$field", (out.lookup("$place$field") ?? 0) + 1) }
+        }
+    }
+    out
+}
+
+/// Each field with the deeper lines that belong to it.
+priv fn grouped(fields: Vec<str>) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for field in fields {
+        if !out.is_empty() && (field.starts_with(" ") || field.starts_with("\t")) {
+            let group = out[out.len() - 1].clone()
+            group.push(field.clone())
+            out[out.len() - 1] = group
+        } else { out.push([field.clone()]) }
+    }
+    out
+}
+
+priv fn unordered(groups: Vec<Vec<str>>) -> str {
+    let out = groups.map({ group => "${group.len()}\n${std.text.join(group, "\n")}\n" })
+    out.sort()
+    "fields\n${std.text.join(out, "")}"
+}
+
+priv fn listed(mut map: Map<str, Vec<u64>>, key: str, number: u64) {
+    let found = map.lookup(key) ?? []
+    found.push(number)
+    map.insert(key.clone(), found)
+}
+
+@derive(Copy)
+priv enum Edit { Rename, Timeout, Action }
+
+priv struct Counts { names: Map<str, u64>, actions: Map<str, u64> }
+
+priv fn counts(book: Book, lines: Vec<Line>) -> Counts { Counts { names: occurrences(book, lines, "name:"), actions: occurrences(book, lines, "uses:") } }
+
+priv fn once(here: Map<str, u64>, there: Map<str, u64>, key: str) -> bool { here.lookup(key) == .Some(1) && there.lookup(key) == .Some(1) }
+
+/// What identifies a step after an edit of one kind. Empty if it has several names.
+priv fn identity(book: Book, place: Vec<Level>, fields: Vec<str>, here: Counts, there: Counts, edit: Edit) -> str {
+    let names = fields.filter({ field => field.starts_with("name:") })
+    if names.len() > 1 { return "" }
+    if names.len() == 1 && once(here.names, there.names, "${code(place)}${names[0]}") { return "name\n${names[0]}\n" }
+    let rest = fields.filter({ field => !field.starts_with("name:") })
+    if edit is .Timeout { rest = rest.filter({ field => !field.starts_with("timeout-minutes:") }) }
+    let actions = rest.filter({ field => field.starts_with("uses:") })
+    if edit is .Action && names.is_empty() && actions.len() == 1 && !place.is_empty() && is_steps(book, last(place)) &&
+        once(here.actions, there.actions, "${code(place)}${actions[0]}") { rest = actions }
+    unordered(grouped(rest))
+}
+
+/// The lines without a partner, by what still identifies them after an edit.
+priv fn renamed(mut book: Book, lines: Vec<Line>, free: Vec<bool>, here: Counts, there: Counts, edit: Edit) -> Map<str, Vec<u64>> {
+    let out: Map<str, Vec<u64>> = Map.new()
+    let known: Map<str, u64> = Map.new()
+    for i in 0..lines.len() {
+        if !free[i] { continue }
+        let inside = lines[i].inside.clone()
+        for index in 0..inside.len() {
+            if !inside[index].step { continue }
+            let place = inside.slice(0, index)
+            let spot = code(inside.slice(0, index + 1))
+            if !known.contains(spot) { known.insert(spot.clone(), entry(mut book, [identity(book, place, book.entries[inside[index].what], here, there, edit)])) }
+            let who = known.lookup(spot) ?? 0
+            if book.entries[who][0].is_empty() { break }
+            let depth = inside[index].depth
+            let nested = inside.slice(index + 1, inside.len())
+            let text = lines[i].text.clone()
+            if nested.is_empty() && from(text, depth).starts_with("- ") {
+                text = "${spaces(depth + 2)}${from(text, depth + 2)}"
+                nested = [key_line(mut book, depth + 2, bare(text))]
+            }
+            listed(mut out, "${code(place)}$depth $who\n${code(nested)}$text", i)
+            break
+        }
+    }
+    out
+}
+
+/// The lines by their step without its ID, and without its time limit if `timeless`.
+priv fn identified(mut book: Book, lines: Vec<Line>, timeless: bool) -> Map<str, Vec<u64>> {
+    let out: Map<str, Vec<u64>> = Map.new()
+    let shorter: Map<u64, u64> = Map.new()
+    for i in 0..lines.len() {
+        let inside = lines[i].inside.clone()
+        if timeless {
+            for k in 1..inside.len() {
+                if !inside[k].step || !is_steps(book, inside[k - 1]) { continue }
+                let step = inside[k].what
+                if !shorter.contains(step) { shorter.insert(step, entry(mut book, book.entries[step].filter({ field => !field.starts_with("timeout-minutes:") }))) }
+                inside[k] = Level { depth: inside[k].depth, step: true, what: shorter.lookup(step) ?? step }
+            }
+        }
+        let text = lines[i].text.clone()
+        if is_item(text) {
+            let depth = last(inside).depth + 2
+            text = "${spaces(depth)}${from(text, depth)}"
+            inside.push(key_line(mut book, depth, bare(text)))
+        }
+        listed(mut out, "${code(inside)}$text", i)
+    }
+    out
+}
+
+priv fn step_id(book: Book, inside: Vec<Level>) -> str {
+    for i in 1..inside.len() { if is_steps(book, inside[i - 1]) && !inside[i].step && first(book, inside[i]).starts_with("id:") { return first(book, inside[i]) } }
+    ""
+}
+
+/// The lines by their position relative to their list of steps.
+priv fn reindented(mut book: Book, lines: Vec<Line>) -> Map<str, Vec<u64>> {
+    let out: Map<str, Vec<u64>> = Map.new()
+    for i in 0..lines.len() {
+        let inside = lines[i].inside.clone()
+        for index in 1..inside.len() {
+            if !is_steps(book, inside[index - 1]) { continue }
+            let depth = inside[index].depth
+            let text = lines[i].text.clone()
+            if lead(text) < text.len() && text.starts_with(spaces(depth)) {
+                let nested = inside.slice(index, inside.len()).map({ level => Level { depth: level.depth - depth, step: level.step, what: level.what } })
+                let relative = text[depth..].clone()
+                if nested.len() == 1 && !step_id(book, inside).is_empty() && relative.starts_with("- ") {
+                    relative = "  ${relative[2..]}"
+                    nested.push(key_line(mut book, 2, bare(relative)))
+                }
+                let around = inside.slice(0, index).map({ level => Level { depth: 0, step: level.step, what: level.what } })
+                listed(mut out, "${code(around)}steps\n${code(nested)}$relative", i)
+            }
+            break
+        }
+    }
+    out
+}
+
+/// Whether the field opens a script of several lines.
+priv fn opens_script(field: str) -> bool {
+    if !field.starts_with("run:") { return false }
+    let rest = bare(field[4..].clone())
+    if !rest.starts_with("|") && !rest.starts_with(">") { return false }
+    rest = rest[1..].clone()
+    if rest.starts_with("+") || rest.starts_with("-") { rest = rest[1..].clone() }
+    bare(rest).is_empty()
+}
+
+/// The commands of each step that has a script and no name. Equal steps at one place cannot be told apart and are left out.
+priv fn scripts(book: Book, lines: Vec<Line>) -> Map<str, Map<str, Vec<u64>>> {
+    let out: Map<str, Map<str, Vec<u64>>> = Map.new()
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..lines.len() {
+        let inside = lines[i].inside.clone()
+        if inside.len() < 2 || !is_steps(book, inside[inside.len() - 2]) || !is_item(lines[i].text) { continue }
+        let step = last(inside)
+        if !step.step || book.entries[step.what].any({ field => field.starts_with("name:") }) { continue }
+        let groups = grouped(book.entries[step.what])
+        let runs = groups.filter({ group => opens_script(group[0]) })
+        if runs.len() != 1 { continue }
+        let opening = runs[0][0].clone()
+        let rest = groups.map({ group => if group[0] == opening { group.slice(0, 1) } else { group.clone() } })
+        let key = "${code(inside.slice(0, inside.len() - 1))}${step.depth}\n${unordered(rest)}"
+        seen.insert(key.clone(), (seen.lookup(key) ?? 0) + 1)
+        let body: Map<str, Vec<u64>> = Map.new()
+        let running = first(book, step) == opening
+        for j in i + 1..lines.len() {
+            let text = lines[j].text.clone()
+            let depth = lead(text)
+            if depth == text.len() || text.byte(depth) == '#' { continue }
+            if depth <= step.depth { break }
+            if depth == step.depth + 2 { running = text[depth..] == opening } else if running { listed(mut body, text, j) }
+        }
+        out.insert(key, body)
+    }
+    for key in seen.keys_view() { if seen.lookup(key) != .Some(1) { let _ = out.remove(key) } }
+    out
+}
+
+/// The commands that both scripts hold, in the order of the first one.
+priv fn shared(script: Map<str, Vec<u64>>, other: Map<str, Vec<u64>>) -> Vec<str> {
+    let found: Map<u64, str> = Map.new()
+    let order: Vec<u64> = []
+    for text in script.keys_view() {
+        if !other.contains(text) { continue }
+        for i in script.lookup(text) ?? [] { order.push(i); found.insert(i, text.clone()) }
+    }
+    order.sort()
+    order.map({ i => found.lookup(i) ?? "" })
+}
+
+priv struct Pairing { partner: Vec<Option<u64>>, used: Vec<bool>, left: u64 }
+
+priv fn join(mut pairing: Pairing, i: u64, j: u64) {
+    if pairing.partner[i] is .Some(_) || pairing.used[j] { return }
+    pairing.partner[i] = .Some(j)
+    pairing.used[j] = true
+    pairing.left -= 1
+}
+
+/// Pairs the lines whose key is unique on both sides.
+priv fn unique(before: Map<str, Vec<u64>>, after: Map<str, Vec<u64>>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for key in before.keys_view() {
+        let (one, other) = (before.lookup(key) ?? [], after.lookup(key) ?? [])
+        if one.len() == 1 && other.len() == 1 { out.push((one[0], other[0])) }
+    }
+    out
+}
+
+/// The line that each line of an old workflow became, as far as that is certain.
+priv fn partners(mut book: Book, before: Workflow, after: Workflow) -> Vec<Option<u64>> {
+    let (old, new) = (before.lines.clone(), after.lines.clone())
+    let fewer = if old.len() < new.len() { old.len() } else { new.len() }
+    let pairing = Pairing { partner: Vec.filled(old.len(), .None), used: Vec.filled(new.len(), false), left: fewer }
+    let places: Map<str, Vec<u64>> = Map.new()
+    for j in 0..new.len() { listed(mut places, "${code(new[j].inside)}${new[j].text}", j) }
+    let taken: Map<str, u64> = Map.new()
+    for i in 0..old.len() {
+        let key = "${code(old[i].inside)}${old[i].text}"
+        let n = taken.lookup(key) ?? 0
+        let found = places.lookup(key) ?? []
+        if n < found.len() { join(mut pairing, i, found[n]); taken.insert(key, n + 1) }
+    }
+    let edits: Vec<Edit> = [.Rename, .Timeout, .Action]
+    for edit in edits {
+        if pairing.left == 0 { break }
+        let (here, there) = (counts(book, old), counts(book, new))
+        let free = pairing.partner.map({ found => found is .None })
+        let open = pairing.used.map({ used => !used })
+        for (i, j) in unique(renamed(mut book, old, free, here, there, edit), renamed(mut book, new, open, there, here, edit)) { join(mut pairing, i, j) }
+    }
+    for timeless in [false, true] {
+        if pairing.left == 0 { break }
+        for (i, j) in unique(identified(mut book, before.plain, timeless), identified(mut book, after.plain, timeless)) {
+            let (one, other) = (step_id(book, old[i].inside), step_id(book, new[j].inside))
+            if (!one.is_empty() || !other.is_empty()) && (one.is_empty() || other.is_empty() || one == other) { join(mut pairing, i, j) }
+        }
+    }
+    if pairing.left > 0 { for (i, j) in unique(reindented(mut book, old), reindented(mut book, new)) { join(mut pairing, i, j) } }
+    if pairing.left > 0 {
+        let (left, right) = (scripts(book, old), scripts(book, new))
+        for key in left.keys_view() {
+            let .Some(one) = left.lookup(key) else { continue }
+            let .Some(other) = right.lookup(key) else { continue }
+            if shared(one, other) != shared(other, one) { continue }
+            for (i, j) in unique(one, other) { join(mut pairing, i, j) }
+        }
+    }
+    pairing.partner
+}

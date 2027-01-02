@@ -1,4 +1,6 @@
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -8,29 +10,37 @@ from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tests/contracts"))
+sys.path[:0] = [str(ROOT / "tests/contracts"), str(Path(__file__).resolve().parent)]
+from test_scan import Scan
 from test_verification import apply, commit, git, history, load
 
 
-class TarsCI(unittest.TestCase):
+class TarsCI(Scan, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.work.cleanup)
         cls.program = Path(cls.work.name) / "tarsci"
+        # kcov can write its breakpoints into a child process that is loaded at the same address.
+        linker = Path(cls.work.name) / "cc"
+        linker.write_text(f'#!/bin/sh\nexec {shlex.quote(os.environ.get("BLOOD_CC", "clang"))} -no-pie "$@"\n')
+        linker.chmod(0o755)
         build = ["blood", "build", "tarsci.main", "--dev", "--symbols", "-o", cls.program]
-        subprocess.run(build, cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(build, cwd=ROOT, check=True, capture_output=True, env={**os.environ, "BLOOD_CC": str(linker)})
 
     @classmethod
     def tearDownClass(cls):
-        report = json.loads((Path(cls.work.name) / "coverage/tarsci/coverage.json").read_text())
+        work = Path(cls.work.name)
+        subprocess.run(["kcov", "--merge", work / "merged", *work.glob("trace*")], check=True, stdout=subprocess.DEVNULL)
+        (path,) = work.glob("merged/*/coverage.json")
+        report = json.loads(path.read_text())
         lines = {Path(row["file"]).name: float(row["percent_covered"]) for row in report["files"]}
         print("TarsCI line coverage", report["percent_covered"], lines)
         if float(report["percent_covered"]) < 98:
             raise AssertionError("TarsCI needs 98% line coverage")
 
     def run_program(self, *args, text="", cwd=ROOT, **options):
-        trace = Path(self.work.name) / "coverage"
+        trace = tempfile.mkdtemp(prefix="trace", dir=self.work.name)
         command = [shutil.which("kcov"), f"--include-path={ROOT / 'apps/tarsci/src'}", trace, self.program, *args]
         return subprocess.run(command, input=text, cwd=cwd, capture_output=True, text=True, **options)
 
