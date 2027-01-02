@@ -10,27 +10,69 @@ priv fn check_pattern(name: str) fails { Problem } {
     for segment in segments { require(segment == "**" || !segment.contains("**"), "Use ** as a whole path segment in `$name`")? }
 }
 
-priv fn fits(pattern: str, name: str) -> bool {
-    if !wildcard(pattern) { return pattern == name }
-    let rule = points(pattern)
-    let text = points(name)
-    let reached = Vec.filled<bool>(text.len() + 1, false)
-    reached[0] = true
-    for c in rule {
-        let before = reached.clone()
-        for j in 0..text.len() + 1 {
-            reached[j] = if c == '*' { before[j] || (j > 0 && reached[j - 1]) }
-            else { j > 0 && before[j - 1] && (c == '?' || c == text[j - 1]) }
-        }
-    }
-    reached[text.len()]
-}
+/// One step of a pattern. An inverted empty set matches any character.
+priv struct Step { star: bool, inverted: bool, set: Vec<(std.text.Char, std.text.Char)> }
 
 priv fn points(text: str) -> Vec<std.text.Char> {
     let out: Vec<std.text.Char> = []
     for c in text.chars() { out.push(c) }
     out
 }
+
+priv fn step(rule: Vec<std.text.Char>, start: u64, end: u64) -> Step {
+    let out = Step { star: false, inverted: rule[start] == '!', set: [] }
+    let at = if out.inverted { start + 1 } else { start }
+    while at < end {
+        let last = if at + 2 < end && rule[at + 1] == '-' { at + 2 } else { at }
+        out.set.push((rule[at], rule[last]))
+        at = last + 1
+    }
+    out
+}
+
+priv fn compile(pattern: str, sets: bool) -> Vec<Step> {
+    let rule = points(pattern)
+    let out: Vec<Step> = []
+    let at: u64 = 0
+    while at < rule.len() {
+        let c = rule[at]
+        at += 1
+        if c == '[' && sets {
+            let end = if at < rule.len() && rule[at] == '!' { at + 2 } else { at + 1 }
+            while end < rule.len() && rule[end] != ']' { end += 1 }
+            if end < rule.len() { out.push(step(rule, at, end)); at = end + 1; continue }
+        }
+        out.push(Step { star: c == '*', inverted: c == '?', set: if c == '?' { [] } else { [(c, c)] } })
+    }
+    out
+}
+
+priv fn allows(step: Step, c: std.text.Char) -> bool {
+    for (low, high) in step.set { if low <= c && c <= high { return !step.inverted } }
+    step.inverted
+}
+
+priv fn matches(pattern: str, name: str, sets: bool) -> bool {
+    let head: u64 = 0
+    while head < pattern.len() && pattern.byte(head) != '*' && pattern.byte(head) != '?' && pattern.byte(head) != '[' { head += 1 }
+    if !name.starts_with(pattern[0..head]) { return false }
+    let text = points(name[head..].clone())
+    let reached = Vec.filled<bool>(text.len() + 1, false)
+    reached[0] = true
+    for step in compile(pattern[head..].clone(), sets) {
+        let before = reached.clone()
+        for j in 0..text.len() + 1 {
+            reached[j] = if step.star { before[j] || (j > 0 && reached[j - 1]) }
+            else { j > 0 && before[j - 1] && allows(step, text[j - 1]) }
+        }
+    }
+    reached[text.len()]
+}
+
+priv fn fits(pattern: str, name: str) -> bool { matches(pattern, name, false) }
+
+/// Matches the whole path with shell rules, where `*` also crosses directories.
+priv fn glob(pattern: str, name: str) -> bool { matches(pattern, name, true) }
 
 /// Whether the path matches, where `**` stands for any number of directories.
 priv fn covers(pattern: str, path: str) -> bool {

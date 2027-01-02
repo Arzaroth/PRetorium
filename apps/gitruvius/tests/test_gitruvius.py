@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-HELPERS = {"decisions": "decisions.py", "review": "reviewers.py", "baseline": "stack.py"}
+HELPERS = {"decisions": "decisions.py", "review": "reviewers.py", "baseline": "stack.py", "brain": "brain.py"}
 PROGRAM, TRACE = os.environ["GITRUVIUS"], os.environ["GITRUVIUS_TRACE"]
 IDENTITY = {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER")
             for key, value in (("NAME", "Test"), ("EMAIL", "test@example.invalid"))}
@@ -66,8 +67,22 @@ class Parity(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def ours(self, *args):
-        command = [shutil.which("kcov"), f"--include-path={ROOT / 'apps/gitruvius/src'}", TRACE, PROGRAM, *args]
-        return subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True)
+        """Sometimes kcov kills a child process or never returns. Only those runs are repeated."""
+        tracer = [shutil.which("kcov"), "--collect-only", f"--include-path={ROOT / 'apps/gitruvius/src'}", TRACE]
+        for _ in range(8):
+            process = subprocess.Popen(
+                [*tracer, PROGRAM, *args], cwd=self.repo, env=self.env, start_new_session=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                out, err = process.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.communicate()
+                continue
+            if "was stopped by signal" not in err:
+                return subprocess.CompletedProcess(args, process.returncode, out, err)
+        self.fail("The coverage tracer keeps stopping the program")
 
     def theirs(self, *args):
         group, action, *rest = args

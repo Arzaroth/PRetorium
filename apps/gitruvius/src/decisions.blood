@@ -245,8 +245,6 @@ priv fn create(name: str, adr: bool) -> str needs { std.sys.Fs, std.sys.Clock, s
     fail problem("Could not allocate a unique decision ID")
 }
 
-priv struct Report { text: str, failure: str }
-
 priv fn audit(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) -> Report needs { std.sys.Fs } {
     let out = ""
     for row in records {
@@ -262,7 +260,7 @@ priv fn audit(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) -> Repor
     for line in problems { out.push("$line\n") }
     out.push("${gaps.len()} tracked files without a decision\n")
     for line in gaps { out.push("$line\n") }
-    Report { text: out, failure: if gaps.is_empty() && problems.is_empty() { "" } else { "Decision audit failed" } }
+    refused(out, if gaps.is_empty() && problems.is_empty() { "" } else { "Decision audit failed" })
 }
 
 priv fn check_decisions(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) fails { Problem } {

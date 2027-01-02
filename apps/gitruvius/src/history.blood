@@ -38,17 +38,18 @@ priv fn retired_paths(cited: Map<str, str>, deleted: Set<str>) -> Vec<str> fails
     out
 }
 
-/// The path a `Decision-unchanged: path | reason` trailer explains.
-priv fn explained(line: str) -> Option<str> {
-    let .Some(rest) = after(line, "Decision-unchanged: ") else { return .None }
+priv struct Note { path: str, reason: str }
+
+/// The path and the reason of a `Name: path | reason` line in a commit message.
+priv fn trailer(line: str, name: str) -> Option<Note> {
+    let rest = after(line, name) ?? return .None
     let at: u64 = 1
     loop {
-        let .Some(bar) = position(rest, " | ", at) else { return .None }
+        let bar = position(rest, " | ", at) ?? return .None
         at = bar + 1
         let reason = rest[bar + 3..].clone()
-        if reason.is_empty() || blank(reason.byte(0)) { continue }
-        for gap in ["todo", "n/a", "unknown", "-"] { if std.text.lower(reason.trim()) == gap { return .None } }
-        return .Some(rest[0..bar].clone())
+        if reason.is_empty() || std.text.is_whitespace(std.text.decode_char(reason, 0).c) { continue }
+        return .Some(Note { path: rest[0..bar].clone(), reason: std.text.lower(reason.trim()) })
     }
 }
 
@@ -116,7 +117,10 @@ priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, st
                 let .Some(i) = find(records, key) else { fail problem("Unknown decision $key") }
                 covered.append_cloned(coverage[i])
             }
-            if explained(line) is .Some(path) { covered.push(path) }
+            if trailer(line, "Decision-unchanged: ") is .Some(note) {
+                let reason = note.reason.clone()
+                if reason != "todo" && reason != "n/a" && reason != "unknown" && reason != "-" { covered.push(note.path) }
+            }
         }
         if covered.any({ path => pending.contains(path) }) {
             let later = listed(["diff", "--name-only", "-z", "--no-renames", entries[at].clone(), "HEAD"])?

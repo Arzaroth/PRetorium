@@ -1,0 +1,136 @@
+namespace gitruvius
+
+/// The files each page describes, in the order of the map.
+priv struct Contract { page: str, patterns: Vec<str> }
+
+priv fn shown(value: std.json.Value) -> str {
+    if value.is_null() { return "None" }
+    if value.as_bool() is .Some(flag) { return if flag { "True" } else { "False" } }
+    if value.as_str() is .Some(text) { return quoted(text) }
+    value.encode()
+}
+
+priv fn check_map(map: std.json.Value, files: Set<str>, mut errors: Vec<str>) -> Vec<Contract> {
+    let out: Vec<Contract> = []
+    let .Object { keys, values } = map else { return out }
+    let names = sorted(files)
+    for i in 0..keys.len() {
+        let page = keys[i].clone()
+        if !files.contains(page) || !page.ends_with(".md") || !values[i].is_array() || values[i].len() == 0 {
+            errors.push("Invalid impact entry: $page")
+            continue
+        }
+        let patterns: Vec<str> = []
+        for j in 0..values[i].len() {
+            let .Some(entry) = values[i].at_view(j) else { break }
+            let pattern = entry.as_str() ?? ""
+            if pattern.is_empty() { errors.push("$page: invalid pattern ${shown(entry)}"); continue }
+            if !names.any({ name => glob(pattern, name) }) { errors.push("$page: no files match $pattern") }
+            patterns.push(pattern)
+        }
+        out.push(Contract { page, patterns })
+    }
+    out
+}
+
+/// The contracts of an older revision. They still bind a branch that removes them.
+priv fn older_contracts(text: str, source: str) -> Vec<Contract> fails { Problem } {
+    let map = std.json.Value.parse(text) catch { _ => fail problem("$source: not valid JSON") }
+    let .Object { keys, values } = map else { fail problem("Invalid base contract map") }
+    let out: Vec<Contract> = []
+    for i in 0..keys.len() {
+        let patterns = std.json.decode<Vec<str>>(values[i].encode()) catch { _ => fail problem("Invalid base contract: ${keys[i]}") }
+        out.push(Contract { page: keys[i].clone(), patterns })
+    }
+    out
+}
+
+priv fn affected(contract: Contract, paths: Vec<str>) -> Vec<str> {
+    paths.filter { path => contract.patterns.any({ pattern => glob(pattern, path) }) }
+}
+
+priv fn check_impact(contracts: Vec<Contract>, reference: str) -> Vec<str> needs { std.sys.Process } fails { Problem } {
+    let base = git(["merge-base", reference.clone(), "HEAD"])?.trim().clone()
+    let changed: Vec<str> = []
+    let updated: Vec<str> = []
+    let records = git(["diff", "--raw", "--no-abbrev", "--no-renames", "-z", base.clone(), "HEAD"])?.split("\0")
+    let at: u64 = 0
+    while at + 1 < records.len() {
+        let entry = records[at].split(" ")
+        changed.push(records[at + 1].clone())
+        if entry[2] != entry[3] { updated.push(records[at + 1].clone()) }
+        at += 2
+    }
+    changed.sort()
+    let all = contracts.clone()
+    if !git(["ls-tree", "--name-only", base.clone(), "--", MAP.clone()])?.is_empty() {
+        for old in older_contracts(git(["show", "$base:$MAP"])?, "$base:$MAP")? {
+            let known = false
+            for contract in mut all {
+                if contract.page != old.page { continue }
+                known = true
+                contract.patterns.append_cloned(old.patterns)
+            }
+            if !known { all.push(old.clone()) }
+        }
+    }
+    let explained: Set<str> = Set.new()
+    let entries = git(["log", "-z", "--format=%H%x00%b", "$base..HEAD"])?.split("\0")
+    at = 0
+    while at + 1 < entries.len() {
+        for line in entries[at + 1].lines() {
+            let .Some(note) = trailer(line, "Brain-unchanged: ") else { continue }
+            let later = split(git(["diff", "--no-renames", "--name-only", "-z", entries[at].clone(), "HEAD"])?)
+            for contract in all { if contract.page == note.path && affected(contract, later).is_empty() { let _ = explained.insert(note.path.clone()) } }
+        }
+        at += 2
+    }
+    let errors: Vec<str> = []
+    for contract in all {
+        let page = contract.page.clone()
+        let hits = affected(contract, changed)
+        if hits.is_empty() || updated.contains(page) || explained.contains(page) { continue }
+        errors.push("${hits[0]} affects $page. Update it or explain in a commit: Brain-unchanged: $page | reason")
+    }
+    errors
+}
+
+priv fn review_pages(contracts: Vec<Contract>) -> str needs { std.sys.Process } fails { Problem } {
+    let out = ""
+    for contract in contracts {
+        let commit = git(["log", "-1", "--format=%H", "--", contract.page.clone()])?.trim().clone()
+        if commit.is_empty() { continue }
+        let relevant = affected(contract, split(git(["diff", "--no-renames", "--name-only", "-z", commit.clone(), "HEAD"])?))
+        if relevant.is_empty() { continue }
+        let log = git(["log", "--format=%x00/commit/%h", "--diff-merges=separate", "--no-renames", "--name-only", "-z", "$commit..HEAD"])?
+        let changes: Vec<str> = []
+        let entries = log.split("\0/commit/")
+        for i in 1..entries.len() {
+            let end = position(entries[i], "\0", 0) ?? entries[i].len()
+            let sha = entries[i][0..end].clone()
+            let listing = entries[i][end..].clone()
+            let names = (after(listing, "\0\n") ?? listing).split("\0")
+            if changes.len() < 5 && !changes.contains(sha) && relevant.any({ path => names.contains(path) }) { changes.push(sha) }
+        }
+        if !changes.is_empty() { out.push("Review ${contract.page} against changes since ${commit[0..8]}: ${std.text.join(changes, ", ")}\n") }
+    }
+    out
+}
+
+priv fn brain_check(base: str, history: bool) -> Report needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    if history || !base.is_empty() {
+        require(git(["rev-parse", "--is-shallow-repository"])?.trim() != "true", "Documentation history checks require a full checkout. Run git fetch --unshallow")?
+    }
+    if !base.is_empty() {
+        require(git(["status", "--porcelain", "--untracked-files=normal"])?.is_empty(), "Commit changes before checking branch contracts. Use mise run check while editing.")?
+    }
+    let checkout = survey()?
+    let text = read_document(MAP, checkout.all)?
+    let map = std.json.Value.parse(text) catch { std.json.Bad { .. } => fail problem("$MAP: not valid JSON") }
+    if !map.is_object() || map.len() == 0 { fail problem("$MAP needs a contract map") }
+    let errors = check_pages(checkout)?
+    let contracts = check_map(map, checkout.files, mut errors)
+    if errors.is_empty() && !base.is_empty() { errors = check_impact(contracts, base)? }
+    if !errors.is_empty() { return refused("", std.text.join(errors, "\n")) }
+    plain(if history { review_pages(contracts)? } else { "" })
+}

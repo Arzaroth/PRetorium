@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gitruvius checks the handbook and finds the documents a change touches. It reads Markdown like GitHub does, so a link in a comment or a code block no longer counts.
 - Added Gitruvius with the commands for decision records, reviewer limits and baseline integrity. They answer like the scripts they will replace.
 - sOCRates posts a lost review status again on its next scan. Mergeval's dashboard shows a merge that GitHub has not confirmed.
 - Mergeval and sOCRates can record their decisions. A replay compares another version on the same input without network access. Recording is off by default.

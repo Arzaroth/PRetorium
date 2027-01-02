@@ -42,5 +42,5 @@ priv fn review_limits(base: str) -> Report needs { std.sys.Fs, std.sys.Process }
         }
     }
     if !failures.is_empty() { failures.push("Split the branch along a subsystem or layer.") }
-    Report { text: note, failure: std.text.join(failures, "\n") }
+    refused(note, std.text.join(failures, "\n"))
 }

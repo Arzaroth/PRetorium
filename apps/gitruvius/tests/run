@@ -20,14 +20,18 @@ def run(job):
     number, name = job
     env = {**os.environ, "GITRUVIUS_TRACE": str(work / f"trace{number}")}
     test = [sys.executable, "-B", "-m", "unittest", name]
-    return name, subprocess.run(test, cwd=HERE, env=env, capture_output=True, text=True)
+    result = subprocess.run(test, cwd=HERE, env=env, capture_output=True, text=True)
+    if not result.returncode and Path(env["GITRUVIUS_TRACE"]).exists():
+        report = ["kcov", "--report-only", f"--include-path={HERE.parent / 'src'}", env["GITRUVIUS_TRACE"], env["GITRUVIUS"]]
+        subprocess.run(report, check=True, stdout=subprocess.DEVNULL)
+    return name, result
 
 
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     os.environ.update(GITRUVIUS=str(work / "gitruvius"), GITRUVIUS_TRACE="")
     build = ["blood", "build", "--frozen", "gitruvius.main", "--dev", "--symbols", "-o", work / "gitruvius"]
-    subprocess.run(build, cwd=HERE.parents[2], check=True, stdout=sys.stderr)
+    subprocess.run(build, cwd=HERE.parent, check=True, stdout=sys.stderr)
     names = sorted(cases(unittest.defaultTestLoader.discover(str(HERE))))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(run, enumerate(names)))

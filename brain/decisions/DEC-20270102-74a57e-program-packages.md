@@ -12,7 +12,7 @@
 
 **Why** In the full checkout a program can come to depend on a neighbour without anyone noticing. An export without the neighbours fails at once.
 
-**Where** `mise-tasks/package`, `.repo/test`, `.repo/lint` and `.repo/scenario.py`.
+**Where** `mise-tasks/package`, which first downloads the locked packages of a program, `.repo/test`, `.repo/lint` and `.repo/scenario.py`.
 
 **Tests** `tests/packages/test_packages.py` packages every program twice, compares the digests and starts the artifact. `tests/contracts/test_comparison.py` covers the comparison, which no longer allows for a missing program.
 
