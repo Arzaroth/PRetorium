@@ -48,7 +48,7 @@ priv fn trailer(line: str, name: str) -> Option<Note> {
         let bar = position(rest, " | ", at) ?? return .None
         at = bar + 1
         let reason = rest[bar + 3..].clone()
-        if reason.is_empty() || blank(reason.byte(0)) { continue }
+        if reason.is_empty() || std.text.is_whitespace(std.text.decode_char(reason, 0).c) { continue }
         return .Some(Note { path: rest[0..bar].clone(), reason: std.text.lower(reason.trim()) })
     }
 }

@@ -58,6 +58,8 @@ class Links(Handbook):
                 self.assertEqual(built != frozen, text in CORRECTED)
 
     def test_tables_and_long_titles(self):
+        self.index("` ``src/a.ts`` [x](a.md) \\` `` ` `` `b`\n[y](b.md) ` `` c")
+        self.brain(says="brain/BRAIN.md:3 missing brain/b.md")
         self.index('| a | b |\n|---|---|\n| [x](a.md) | `c` [y](b.md) |\n| z | [w](c.md) |\n\n'
                    'text `a\nb` [x](d.md\n"t\nu") and\n[y](e.md) ``` ` ``` [z][r\ns] [w](f.md)\n\n[r s]: g.md\n')
         self.brain(says="brain/BRAIN.md:12 missing brain/f.md")
@@ -77,6 +79,7 @@ class Links(Handbook):
             ("../outside/repo/AGENTS.md", "invalid local alias"), ("../outside/x", "invalid local target"),
             ("../rooted/guide%20book.md", "invalid local alias rooted"), ("../loop", "invalid local target"),
             ("gone/../../AGENTS.md", "invalid local target"), ("../AGENTS.md/x", "invalid local target"),
+            ("../AGENTS.md/../AGENTS.md", "invalid local target"), ("///missing.md", "missing missing.md"), ("///AGENTS.md", ""),
             ("manifest.json/", "not a directory"), ("manifest.json/.", "not a directory"), ("gone.md", "missing brain/gone.md"),
             ("1a:b", "missing brain/1a:b"), ("a%ffb", "missing"),
         ):
@@ -232,7 +235,7 @@ class Impact(Handbook):
         self.commit("change")
         self.span(says="api.rs affects brain/a.md.")
         self.write("brain/a.md", "new")
-        self.commit("document", "Brain-unchanged: brain/b.md | ")
+        self.commit("document", "Brain-unchanged: brain/b.md | \nBrain-unchanged: brain/b.md | \u00a0none")
         self.span(says="api.rs affects brain/b.md.")
         self.commit("explain", "Brain-unchanged: brain/b.md | same format\nBrain-unchanged: brain/c.md | other")
         self.span(ok=True)

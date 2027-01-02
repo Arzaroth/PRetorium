@@ -55,20 +55,30 @@ priv fn pass(mut trace: Trace, literal: str) {
     if literal.contains("\n") || !trace.text[trace.at..found].contains("\n") { trace.at = found + literal.len() }
 }
 
+/// The end of the run of backticks that starts here.
+priv fn run_end(text: str, start: u64) -> u64 {
+    let at = start
+    while at < text.len() && text.byte(at) == '`' { at += 1 }
+    at
+}
+
 priv fn pass_code(mut trace: Trace, text: [u8]) {
-    let .Some(start) = position(trace.text, "`", trace.at) else { return }
-    let body = start
-    while body < trace.text.len() && trace.text.byte(body) == '`' { body += 1 }
-    let at = body
-    while at < trace.text.len() {
-        let end = at
-        while end < trace.text.len() && trace.text.byte(end) == '`' { end += 1 }
-        if end - at == body - start {
-            trace.codes.push(Link { line: start, target: std.text.from_utf8_lossy(text), hidden: false })
-            trace.at = end
+    let code = std.text.from_utf8_lossy(text)
+    let start = position(trace.text, "`", trace.at) ?? return
+    loop {
+        let body = run_end(trace.text, start)
+        let mark = trace.text[start..body].clone()
+        let at = position(trace.text, mark, body) ?? trace.text.len()
+        while at < trace.text.len() && run_end(trace.text, at) - at != mark.len() {
+            at = position(trace.text, mark, run_end(trace.text, at)) ?? trace.text.len()
+        }
+        let body = trace.text[body..at].clone().replace("\n", " ").replace("\\|", "|")
+        if at < trace.text.len() && body.contains(code.replace("\\|", "|")) {
+            trace.codes.push(Link { line: start, target: code, hidden: false })
+            trace.at = at + mark.len()
             return
         }
-        at = if end == at { at + 1 } else { end }
+        start = position(trace.text, "`", start + mark.len()) ?? return
     }
 }
 

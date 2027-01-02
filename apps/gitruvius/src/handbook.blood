@@ -50,7 +50,10 @@ priv fn trail(target: str, checkout: Set<str>) -> Trail needs { std.sys.Fs } fai
                 continue
             }
         }
-        if info.kind != .Symlink { continue }
+        if info.kind != .Symlink {
+            if info.kind != .Dir && !rest.is_empty() { out.broken = true }
+            continue
+        }
         followed += 1
         let alias = if out.inside { relative(at, root) } else { target.clone() }
         let link = std.sys.Fs.read_link(path) catch { _ => fail problem("Cannot read the link $path") }
@@ -78,7 +81,9 @@ priv fn destination(target: str) -> Destination {
     if scheme { rest = target[colon + 1..].clone() }
     if rest.starts_with("//") {
         let host = rest.split("/")[2].split("?")[0].split("#")[0].clone()
-        return if host.contains("[") == host.contains("]") { .Elsewhere } else { .Invalid }
+        if host.contains("[") != host.contains("]") { return .Invalid }
+        if !host.is_empty() { return .Elsewhere }
+        rest = rest[2..].clone()
     }
     let path = rest.split("#")[0].split("?")[0].clone()
     if scheme || path.is_empty() { return .Elsewhere }
