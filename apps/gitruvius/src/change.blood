@@ -328,9 +328,8 @@ priv fn request_review(forge: Forge, number: str, reviewer: str, force: bool) ->
 /// Answers every `pr` command that changes a PR.
 priv fn pull_change(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let action = call.name.split(" ")[1].clone()
-    if action != "create" && !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    let number = if action == "create" { "" } else { pull_number(call)? }
     let place = whole_address(option(call, "--repo"))?
-    let number = call.word.clone()
     let second = call.more.get_cloned(1) ?? ""
     let text = match action {
         "create" => if call.options.contains("--body-file") { prose(call, "")? } else { "" }

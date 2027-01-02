@@ -2,6 +2,8 @@ namespace gitruvius
 
 priv const SQUASH: str = "squash_option"
 
+priv fn option_known(value: str) -> bool { value == "never" || value == "always" || value == "default_on" || value == "default_off" }
+
 /// What a project was set to before Gitruvius changed it.
 priv struct Original { file: str, host: str, path: str, value: str, given: str }
 
@@ -13,7 +15,7 @@ priv fn originals() -> Vec<Original> needs { std.sys.Fs, std.sys.Env } fails { P
         let file = "$folder/${item.name}"
         let found = std.json.Value.parse(read(file)?) ?? std.json.Value.Null
         let (host, path, value) = (text_of(found, "host"), text_of(found, "path"), text_of(found, "original"))
-        require(sound((host.clone(), path.clone())) && !value.is_empty(), "$file does not say what to restore. Set the project by hand and delete the file")?
+        require(sound((host.clone(), path.clone())) && option_known(value), "$file does not say what to restore. Set the project by hand and delete the file")?
         out.push(Original { file, host, path, value, given: text_of(found, "set_to") })
     }
     out
@@ -25,7 +27,7 @@ priv fn forget(file: str) needs { std.sys.Fs } fails { Problem } {
 
 priv fn squash_option(forge: Forge) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
     let value = text_of(ask(forge, "")?, SQUASH)
-    require(!value.is_empty(), "GitLab did not say how ${forge.path} squashes")?
+    require(option_known(value), "GitLab did not say how ${forge.path} squashes")?
     value
 }
 
@@ -41,13 +43,17 @@ priv fn confirm(forge: Forge, value: str, sent: Result<std.json.Value, Problem>)
 }
 
 priv fn squash_set(forge: Forge, value: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem } {
-    let values: Vec<str> = ["never", "always", "default_on", "default_off"]
-    if !values.contains(value) { fail misuse("--value must be never, always, default_on or default_off") }
+    if !option_known(value) { fail misuse("--value must be never, always, default_on or default_off") }
+    let lock = locked("squash")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let path = state_path("squash", std.text.ascii_lower_str("${forge.name}/${forge.path}"))?
     let before = squash_option(forge)?
     let out = "repo=${forge.name}/${forge.path}\nsquash=$value\nwas=$before\nchanged=${before != value}\n"
-    if before == value { return out }
-    let _ = originals()?
-    let path = state_path("squash", std.text.ascii_lower_str("${forge.name}/${forge.path}"))?
+    let known = originals()?
+    if before == value {
+        if known.any({ row => row.file == path && row.value == value }) { forget(path)? }
+        return out
+    }
     let text = record([("host", said(forge.name)), ("path", said(forge.path)), ("original", said(before)), ("set_to", said(value))]).encode()
     let fresh = keep(path, "$text\n")?
     let sent = squash_to(forge, value)
@@ -65,6 +71,8 @@ priv fn squash_restore(call: Call) -> Report needs { std.sys.Process, std.sys.En
         let place = whole_address(repo)?
         chosen = state_path("squash", std.text.ascii_lower_str("${place.0}/${place.1}"))?
     }
+    let lock = locked("squash")?
+    defer std.sys.Fs.Lock.release(move lock)
     let out = ""
     let good = true
     for row in originals()? {

@@ -1,5 +1,7 @@
+import fcntl
 import json
 import re
+import threading
 
 from test_gitruvius import ROOT
 from test_forge import HEAD, HUB, LAB, PROJECT, TIP, Forge, page, pull, thread
@@ -43,17 +45,20 @@ class Claim(State):
 
     def test_refusals(self):
         args = ["--repo", HUB, "--goal", "Fix"]
-        self.claim("x", *args, "--head", HEAD, code=64, error="x is not a PR number")
+        for number in ("x", "07", "0"):
+            self.claim(number, *args, "--head", HEAD, code=64, error=f"{number} is not a PR number")
         self.claim("7", *args, "--head", "abc", code=64, error="Name the head to fix with --head and its full ID")
         self.claim("7", "--repo", HUB, "--head", HEAD, code=64, error="Say what the work is for with --goal")
         self.claim("7", "--repo", "owner/name", "--goal", "Fix", "--head", HEAD, code=64, error="Name the whole repository with --repo HOST/OWNER/NAME")
         self.claim("7", "--repo", "github.com/owner/..", "--goal", "Fix", "--head", HEAD, code=64, error="owner/.. is not a repository on a forge")
         self.state.write_text("")
-        self.assertIn("Cannot create the folder of ", self.refusal(*args, "--head", HEAD))
+        self.assertIn("Cannot create ", self.refusal(*args, "--head", HEAD))
         self.state.unlink()
         (self.state / "claims").mkdir(parents=True)
         (self.state / "claims").chmod(0o500)
-        self.assertIn("Cannot create ", self.refusal(*args, "--head", HEAD))
+        self.assertIn("Cannot write ", self.refusal(*args, "--head", HEAD))
+        (self.state / ".claims.lock").chmod(0)
+        self.assertIn("Cannot lock ", self.refusal(*args, "--head", HEAD))
 
     def refusal(self, *args):
         result = self.ours("pr", "claim", "7", *args)
@@ -123,6 +128,25 @@ class Squash(State):
         self.setting("never", "default_off")
         self.put("default_off")
         self.assertEqual(self.squash("pending"), "")
+        self.setting("default_off", "never")
+        self.put("never")
+        self.setting("default_off")
+        self.put("default_off")
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.squash("pending"), "")
+
+    def test_one_change_at_a_time(self):
+        self.setting("default_off", "never")
+        self.state.mkdir()
+        with (self.state / ".squash.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            other = threading.Thread(target=self.put, args=("never",))
+            other.start()
+            other.join(2)
+            self.assertTrue(other.is_alive())
+            self.assertEqual(self.writes(), [])
+        other.join()
+        self.assertEqual(self.writes(), ["never"])
 
     def test_a_refused_change_leaves_nothing_to_restore(self):
         self.answers[self.change + "never"] = {"fail": "HTTP 403"}
@@ -144,10 +168,11 @@ class Squash(State):
     def test_a_record_that_cannot_be_read(self):
         folder = self.state / "squash"
         folder.mkdir(parents=True)
-        (folder / "x").write_text("{}")
         error = f"{folder}/x does not say what to restore. Set the project by hand and delete the file"
-        for args in (["pending"], ["restore"]):
-            self.squash(*args, code=1, error=error)
+        for text in ("{}", json.dumps({"host": "git.example.org", "path": "a/b", "original": "never&issues_enabled=false"})):
+            (folder / "x").write_text(text)
+            for args in (["pending"], ["restore"]):
+                self.squash(*args, code=1, error=error)
         self.put("never", code=1, error=error)
         self.assertEqual(self.writes(), [])
         (folder / "x").unlink()
@@ -202,6 +227,17 @@ class Watch(State):
         self.answers["graphql"] = pull()
         self.assertIn("still_waiting", self.once(code=3))
 
+    def test_a_failed_comparison_is_made_again(self):
+        place = f"{BASE}/compare/{TIP}...{OTHER}"
+        self.assertIn("still_waiting", self.once(code=3))
+        self.answers["graphql"] = pull(baseRef={"target": {"oid": OTHER}})
+        self.answers |= {place: {"fail": "HTTP 502"}, f"{BASE}/pulls/7/files?per_page=100": [{"filename": "a\nb"}]}
+        self.assertIn("still_waiting", self.once(code=3))
+        self.answers[place] = {"turns": [{"fail": "HTTP 502"}, {"ok": {"files": [{"filename": "a\nb"}]}}]}
+        self.assertIn("files=1 sample='a\\nb' ", self.watch("--timeout", "60", "--interval", "0"))
+        self.answers["graphql"] = pull()
+        self.assertIn("still_waiting", self.once(code=3))
+
     def read(self, *cases):
         for found, said, code in cases:
             with self.subTest(found=found):
@@ -221,6 +257,7 @@ class Watch(State):
     def test_the_newest_answer_counts(self):
         self.read(
             (["Action failed\n\nReview failed"], f"verdict=review_failed head={HEAD}", 5),
+            ([f"{DONE}\nAdd rate limiting"], f"verdict=review_done actionable=2 {ENDS} stale_risk=1", 0),
             ([DONE, "Auto reviews are disabled"], f"verdict=review_done actionable=2 {ENDS} stale_risk=1", 0),
             ([DONE, "Already reviewed the last commit"], f"verdict=review_done actionable=2 {ENDS} stale_risk=0", 0),
             ([f"{DONE} {HEAD}\nToo many files"], f"verdict=review_done actionable=2 {ENDS} stale_risk=1", 0),
@@ -234,6 +271,7 @@ class Watch(State):
             (["Hello there"], f"{WAITING}none unparsed_bot_comments=1 unparsed_sample='Hello there'", 3),
             (["<!-- only -->"], f"{WAITING}none unparsed_bot_comments=1", 3),
             ([LIMIT], f"{WAITING}none blocked=ratelimit retry_at=2027-01-01T11:05:00Z credits_offered=1", 3),
+            (["This reply is rate limited"], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached"], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached. Wait 9999999999 days"], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached. Wait 9999999999999999999999 days"], f"verdict=rate_limited head={HEAD}", 4),
@@ -246,6 +284,11 @@ class Watch(State):
         self.assertEqual(self.once(remark(1, done), code=3, after=noon), "verdict=still_waiting elapsed=0s bot=stale")
         self.assertIn("review_done actionable=0", self.once(remark(1, done, edited="2027-01-01T13:00:00Z"), after=noon))
         self.assertIn("stale_risk=0", self.once(remark(1, done, at="2027-01-01T13:00:00Z"), after=noon))
+        edited = remark(1, "Currently reviewing", edited="2027-01-01T11:00:00Z")
+        self.assertIn("bot=inprogress", self.once(edited, remark(2, done, at="2027-01-01T10:30:00Z"), code=3))
+        limits = remark(1, LIMIT, at="2027-01-01T08:00:00Z"), remark(2, "Review limit reached", at="2027-01-01T10:00:00Z")
+        self.assertEqual(self.once(*limits, code=4), f"verdict=rate_limited head={HEAD} credits_offered=1")
+        self.assertIn("bot=none", self.once(remark(1, "This job hit a rate limit", "ci[bot]"), code=3))
         failed = remark(1, "Review failed.")
         self.assertIn("review_failed", self.once(failed, remark(2, "@coderabbitai review", "ada", "2027-01-01T09:00:00Z"), code=5))
         self.assertIn("still_waiting elapsed=0s bot=none", self.once(failed, remark(2, "@coderabbitai full review", "ada", noon), code=3))
@@ -260,9 +303,10 @@ class Watch(State):
         self.answers["graphql"] = {"turns": [{"ok": pull()}, {"ok": pull(page([thread(1)]))}]}
         self.assertEqual(self.watch(*quick), f"verdict=new_threads unresolved=1 was=0 {URL}")
         self.answers["graphql"] = pull()
-        for states, code in ((["APPROVED"], 0), (["CHANGES_REQUESTED", "APPROVED"], 0), (["APPROVED", "CHANGES_REQUESTED"], 3), (["CHANGES_REQUESTED"], 3)):
+        for states, code in ((["APPROVED"], 0), (["CHANGES_REQUESTED", "APPROVED"], 0), (["APPROVED", "CHANGES_REQUESTED"], 3), (["CHANGES_REQUESTED"], 3), ([], 3)):
             with self.subTest(states=states):
-                self.answers[REVIEWS] = [{"user": {"login": "ada"}, "state": state, "submitted_at": "2027-01-01T10:00:00Z", "body": ""} for state in states]
+                self.answers[REVIEWS] = [{"user": {"login": "helper[bot]"}, "state": "APPROVED", "submitted_at": "2027-01-01T10:00:00Z", "body": ""}]
+                self.answers[REVIEWS] += [{"user": {"login": "ada"}, "state": state, "submitted_at": "2027-01-01T10:00:00Z", "body": ""} for state in states]
                 out = self.watch("--timeout", "0", "--reviewers", "human", code=code)
                 if not code:
                     self.assertEqual(out, f"verdict=approved unresolved=0 merge_state=clean {URL}")

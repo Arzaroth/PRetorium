@@ -93,6 +93,12 @@ priv fn forge_at(call: Call, place: (str, str)) -> Forge needs { std.sys.Process
     signed(call, Forge { host, name, path })?
 }
 
+/// The number of a PR, written in one way only because it is part of the names of state files.
+priv fn pull_number(call: Call) -> str fails { Problem } {
+    if !digits(call.word) || call.word.starts_with("0") { fail misuse("${call.word} is not a PR number") }
+    call.word.clone()
+}
+
 /// Whether both parts of an address are safe to put in a request.
 priv fn sound(place: (str, str)) -> bool {
     let parts = place.1.split("/")

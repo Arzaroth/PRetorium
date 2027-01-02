@@ -36,9 +36,10 @@ priv fn messages(body: str) -> Vec<str> fails { Problem } {
         ("done", r"Actionable comments posted:\s*(\d+)"), ("clean", r"No actionable comments were generated"),
         ("skip", r"Too many files|files exceed the limit"), ("already", r"Already reviewed the last commit"),
         ("inprogress", r"Currently processing new changes|review in progress|Currently reviewing|Review triggered"),
-        ("ratelimit", r"(?i)Review limit reached|rate limit"), ("failed", r"Action failed\W+Review failed|Review failed\."), ("needsreq", r"Auto reviews are disabled"),
+        ("ratelimit", r"(?i)Review limit reached|rate limited by coderabbit"), ("failed", r"Action failed\W+Review failed|Review failed\."), ("needsreq", r"Auto reviews are disabled"),
     ] { if matched(pattern, body)? { out.push(name.clone()) } }
     if out.is_empty() && outside_start(body) is .Some(_) { out.push("outside") }
+    if out.is_empty() && matched(r"(?i)rate limit", body)? { out.push("ratelimit") }
     out
 }
 
@@ -66,11 +67,12 @@ priv fn wait_in(body: str) -> Option<i64> fails { Problem } {
 priv fn opinion(remarks: Vec<std.json.Value>, head: str, since: str, ignored: Vec<str>) -> Opinion fails { Problem } {
     let out = Opinion {}
     let start = moment(since)
-    let bots = remarks.filter({ remark => is_bot(text_of(remark, "author")) })
+    let bots = remarks.filter({ remark => std.text.ascii_lower_str(text_of(remark, "author")).contains("coderabbit") })
     let recent: Vec<std.json.Value> = []
     for remark in bots {
         if start is .Some(from) { if said_at(remark) is .Some(when) && when > from { recent.push(remark.clone()) } } else { recent.push(remark.clone()) }
     }
+    recent.sort_by { a, b => said_at(a).cmp(said_at(b)) }
     if start is .Some(_) { if recent.is_empty() && !bots.is_empty() { out.bot = "stale" } } else { out.stale = !bots.is_empty() }
     let refused: Option<std.time.Timestamp> = .None
     for i in 0..recent.len() {
@@ -105,10 +107,14 @@ priv fn opinion(remarks: Vec<std.json.Value>, head: str, since: str, ignored: Ve
     if refused is .Some(when) && asked_after(remarks, when)? { out.blocked = "" }
     if out.blocked == "already" { out.stale = false }
     for remark in bots { if matched(r"Currently processing new changes|review in progress|Currently reviewing", text_of(remark, "body"))? { out.running = true } }
+    if out.blocked != "ratelimit" { out.credits = false }
     for remark in bots {
+        if out.blocked != "ratelimit" { break }
         let wait = wait_in(text_of(remark, "body"))? ?? continue
         let base = said_at(remark) ?? continue
-        out.retry = .Some(std.time.add(base, std.time.Duration { ns: wait * 1000000000 }) ?? continue)
+        let end = std.time.add(base, std.time.Duration { ns: wait * 1000000000 }) ?? continue
+        if refused is .Some(when) && end <= when { continue }
+        out.retry = .Some(end)
     }
     for remark in remarks {
         let author = text_of(remark, "author")

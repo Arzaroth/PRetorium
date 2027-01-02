@@ -14,26 +14,37 @@ priv fn state_path(name: str, identity: str) -> str needs { std.sys.Env } fails 
     "${state_folder(name)?}/${sealed(std.bytes.of_str(identity))}"
 }
 
-/// Writes a file that must not exist yet. False if it does.
+/// Keeps other Gitruvius processes away from one folder until the lock is released.
+priv fn locked(name: str) -> std.sys.Fs.Lock needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let folder = state_folder(name)?
+    std.sys.Fs.make_dir_all(folder) catch { _ => fail problem("Cannot create $folder") }
+    std.sys.Fs.lock_path(folder) catch { _ => fail problem("Cannot lock $folder") }
+}
+
+priv fn store(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch { _ => fail problem("Cannot write $path") }
+}
+
+/// Writes a file that must not exist yet. False if it does. The caller holds the lock of the folder.
 priv fn keep(path: str, text: str) -> bool needs { std.sys.Fs } fails { Problem } {
-    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".") catch { _ => fail problem("Cannot create the folder of $path") }
-    let file = std.sys.Fs.open(path, .CreateNew) catch { _ => if kind(path) is .Some(_) { return false } else { fail problem("Cannot create $path") } }
-    defer std.sys.Fs.close_quiet(move file)
-    std.sys.Fs.write_all(file, text) catch { _ => fail problem("Cannot write $path") }
+    if kind(path) is .Some(_) { return false }
+    store(path, text)?
     true
 }
 
 /// Reserves one head of a PR for the session that fixes it.
 priv fn pull_claim(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     let (head, goal) = (option(call, "--head"), option(call, "--goal"))
-    if !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    let number = pull_number(call)?
     if !commit_id(head) { fail misuse("Name the head to fix with --head and its full ID") }
     if goal.trim().is_empty() { fail misuse("Say what the work is for with --goal") }
     let place = whole_address(option(call, "--repo"))?
     if !sound(place) { fail misuse("${place.1} is not a repository on a forge") }
-    let pull = std.text.ascii_lower_str("${place.0}/${place.1}#${call.word}")
+    let pull = std.text.ascii_lower_str("${place.0}/${place.1}#$number")
     let path = state_path("claims", "$pull@$head")?
     let text = record([("pull", said(pull)), ("head", said(head)), ("goal", said(goal))]).encode()
+    let lock = locked("claims")?
+    defer std.sys.Fs.Lock.release(move lock)
     if keep(path, "$text\n")? { return plain("claimed $pull at ${head[0..12]}\n") }
     let other = text_of(std.json.Value.parse(read(path)?) ?? std.json.Value.Null, "goal")
     fail problem("Another session already works on $pull at ${head[0..12]}: $other")
