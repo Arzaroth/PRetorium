@@ -12,23 +12,43 @@ import scenario
 
 
 class Comparison(unittest.TestCase):
-    def affected(self, *changed):
-        listing = "".join(name + "\0" for name in changed)
-        with (
-            mock.patch.dict(os.environ, BASE="base", HEAD="head"),
-            mock.patch.object(subprocess, "check_output", return_value=listing),
-        ):
-            return scenario.affected()
+    def affected(self, change):
+        """Apply a change to a small repository and ask which programs it touches."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            git = ["git", "-C", temp, "-c", "user.name=T", "-c", "user.email=t@example.invalid"]
+            subprocess.run([*git, "init", "--quiet"], check=True)
+            for name in ("socrates/src/a.blood", "mergeval/engine/b.blood", "other/c.md"):
+                path = root / "apps" / name
+                path.parent.mkdir(parents=True)
+                path.write_text(f"{name}\n" * 20)
+            for step in (lambda: None, lambda: change(root / "apps")):
+                step()
+                subprocess.run([*git, "add", "-A"], check=True)
+                subprocess.run([*git, "commit", "--quiet", "--no-gpg-sign", "-m", "step"], check=True)
+            here = os.getcwd()
+            os.chdir(temp)
+            try:
+                with mock.patch.dict(os.environ, BASE="HEAD~1", HEAD="HEAD"):
+                    return scenario.affected()
+            finally:
+                os.chdir(here)
 
     def test_only_touched_programs_are_measured(self):
-        socrates, mergeval = "apps/socrates", "apps/mergeval"
-        self.assertEqual(self.affected(f"{socrates}/src/main.blood"), [socrates])
-        self.assertEqual(self.affected(f"{mergeval}/engine/main.blood"), [mergeval])
-        both = self.affected(f"{mergeval}/mergeval/queue.py", f"{socrates}/package.lock")
-        self.assertEqual(both, [socrates, mergeval])
+        for app, name in (("socrates", "src/a.blood"), ("mergeval", "engine/b.blood")):
+            with self.subTest(app):
+                found = self.affected(lambda apps: (apps / app / name).write_text("new\n"))
+                self.assertEqual(found, [f"apps/{app}"])
 
-    def test_a_change_to_the_workload_measures_everything(self):
-        self.assertEqual(self.affected(".repo/scenario.py"), list(scenario.INPUTS))
+    def test_a_file_moved_out_of_a_program_still_counts(self):
+        def change(apps):
+            (apps / "mergeval/engine/b.blood").rename(apps / "other/b.blood")
+            (apps / "socrates/src/a.blood").write_text("new\n")
+
+        self.assertEqual(self.affected(change), ["apps/socrates", "apps/mergeval"])
+
+    def test_a_change_elsewhere_measures_everything(self):
+        self.assertEqual(self.affected(lambda apps: (apps / "other/c.md").write_text("new\n")), list(scenario.INPUTS))
 
     def test_a_missing_program_is_reported_whichever_side_lacks_it(self):
         with (

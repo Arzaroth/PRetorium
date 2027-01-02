@@ -50,7 +50,7 @@ def install():
 
 def affected():
     span = f"{os.environ['BASE']}...{os.environ['HEAD']}"
-    files = subprocess.check_output(["git", "diff", "--name-only", "-z", span], text=True).split("\0")
+    files = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", span], text=True).split("\0")
     hit = [
         app for app, names in INPUTS.items()
         if any(f.startswith(tuple(f"{app}/{name}" for name in names)) for f in files)
