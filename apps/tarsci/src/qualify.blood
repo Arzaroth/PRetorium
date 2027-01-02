@@ -1,0 +1,29 @@
+namespace tarsci
+
+@derive(std.Json)
+pub struct Reference { pub collector: str, pub examples: Map<str, str> }
+
+@derive(std.Json)
+pub struct Trial { pub collector: str, pub observed: Map<str, str> }
+
+/// A reference has to hold a change that passes and a defect that fails.
+pub fn decisive(reference: Reference) -> bool {
+    let outcomes: Vec<str> = []
+    for name in reference.examples.keys_view() { outcomes.push(reference.examples.lookup(name) ?? "") }
+    for outcome in outcomes { if outcome != "pass" && outcome != "fail" { return false } }
+    !reference.collector.is_empty() && outcomes.contains("pass") && outcomes.contains("fail")
+}
+
+/// Why a proposed checker cannot replace the reference, or an empty text if it can.
+pub fn objection(reference: Reference, trial: Trial) -> str {
+    if trial.collector != reference.collector { return "untrusted-collector" }
+    for name in reference.examples.keys_view() { if !trial.observed.contains(name) { return "missing-example" } }
+    for name in reference.examples.keys_view() {
+        let expected = reference.examples.lookup(name) ?? ""
+        let seen = trial.observed.lookup(name) ?? ""
+        if seen == expected { continue }
+        if expected == "pass" { return "blocks-valid-change" }
+        return if seen == "pass" { "accepts-known-defect" } else { "unclear-outcome" }
+    }
+    ""
+}

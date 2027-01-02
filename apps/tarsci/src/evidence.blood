@@ -1,0 +1,79 @@
+namespace tarsci
+
+pub const VERSION: u64 = 1
+
+@derive(std.Json, Copy)
+pub struct Reuse { pub allowed: bool, pub max_age_hours: u64 }
+
+/// What trusted policy expects for one check of one candidate.
+@derive(std.Json)
+pub struct Requirement {
+    pub repository: str, pub candidate: str, pub check: str, pub definition: str, pub policy: str,
+    pub inputs: Map<str, str>, pub expected_work: u64, pub collectors: Vec<str>, pub reuse: Reuse,
+}
+
+@derive(std.Json, Copy)
+pub struct Work { pub selected: u64, pub executed: u64, pub skipped: u64, pub failed: u64 }
+
+/// `found` is the digest of the stored artifact, read again by whoever judges the result.
+@derive(std.Json)
+pub struct Artifact { pub recorded: Option<str>, pub found: Option<str> }
+
+@derive(std.Json)
+pub struct Result {
+    pub version: u64, pub run: str, pub repository: str, pub candidate: str, pub check: str,
+    pub definition: str, pub policy: str, pub inputs: Map<str, Option<str>>, pub attested_by: Option<str>,
+    pub age_hours: u64, pub work: Work, pub outcome: str, pub artifact: Artifact,
+}
+
+pub enum Answer { Fresh, Reused, Refused(str) }
+
+pub fn complete(r: Requirement) -> bool {
+    for text in [r.repository.clone(), r.candidate.clone(), r.check.clone(), r.definition.clone(), r.policy.clone()] {
+        if text.is_empty() { return false }
+    }
+    for name in r.inputs.keys_view() { if (r.inputs.lookup(name) ?? "").is_empty() { return false } }
+    r.inputs.len() > 0 && r.expected_work > 0 && !r.collectors.is_empty() && !r.collectors.contains("")
+}
+
+/// Pass a requirement that `complete` accepts.
+pub fn judge(required: Requirement, result: Result) -> Answer {
+    if result.version != VERSION { return .Refused("unknown-version") }
+    if result.repository != required.repository || result.check != required.check { return .Refused("wrong-subject") }
+    if !required.collectors.contains(result.attested_by ?? "") { return .Refused("untrusted-collector") }
+    if result.definition != required.definition { return .Refused("stale-definition") }
+    if result.policy != required.policy { return .Refused("stale-policy") }
+    for reason in [inputs(required, result), work(required.expected_work, result), artifact(result.artifact)] {
+        if !reason.is_empty() { return .Refused(reason.clone()) }
+    }
+    if result.age_hours > required.reuse.max_age_hours { return .Refused("expired") }
+    if result.candidate == required.candidate { return .Fresh }
+    if !required.reuse.allowed { return .Refused("fresh-run-required") }
+    .Reused
+}
+
+priv fn inputs(required: Requirement, result: Result) -> str {
+    for name in result.inputs.keys_view() { if !required.inputs.contains(name) { return "unknown-input" } }
+    for name in required.inputs.keys_view() {
+        let .Some(.Some(digest)) = result.inputs.lookup(name) else { return "unknown-input" }
+        if digest != (required.inputs.lookup(name) ?? "") { return "stale-input" }
+    }
+    ""
+}
+
+priv fn work(expected: u64, result: Result) -> str {
+    let done = result.work
+    if result.outcome == "failed" { return "failed" }
+    if result.outcome != "passed" { return "incomplete" }
+    if done.failed > 0 || done.executed > done.selected || done.skipped > done.selected { return "contradictory" }
+    if done.executed == 0 { return "no-work" }
+    if done.selected < expected || done.executed < done.selected || done.skipped > 0 { return "incomplete" }
+    ""
+}
+
+priv fn artifact(found: Artifact) -> str {
+    let recorded = found.recorded ?? ""
+    let stored = found.found ?? ""
+    if recorded.is_empty() || stored.is_empty() { return "missing-artifact" }
+    if recorded == stored { "" } else { "altered-artifact" }
+}
