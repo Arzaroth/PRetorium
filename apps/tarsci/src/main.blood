@@ -90,8 +90,7 @@ priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs,
         let scan = scanned(if args.len() == 2 { args[1] } else { "" })?
         return (std.json.encode(scan).replace("##[", "\\u0023#["), if scan.scan == "clean" { 0 } else if scan.scan == "findings" { 1 } else { 2 })
     }
-    if args.len() == 3 && args[0] == "scope" { return (std.json.encode(needed(args[1], args[2])?.0), 0) }
-    if args.len() == 3 && args[0] == "compare" { return (std.json.encode(compared(args[1], args[2])?), 0) }
+    if args.len() == 3 && (args[0] == "scope" || args[0] == "compare") { return (comparison(args)?, 0) }
     if args.len() > 2 && args[0] == "sample" { return (sample(args)?, 0) }
     if args == ["accept"] {
         return match accepted(input()?)? {

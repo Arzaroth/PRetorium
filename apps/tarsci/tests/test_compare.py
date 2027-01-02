@@ -135,21 +135,29 @@ class Compare:
 import os
 from pathlib import Path
 PATHS, NODE, WORKLOAD, SCENE = ("app",), False, "later", None
+TIP = os.environ["HEAD"][:4]
+os.environ["ODD"] = "\\udcff"
 def install():
     os.environ["INSTALLED"] = "yes"
 def prepare(root):
     global WORKLOAD
     WORKLOAD = "sample " + os.environ["BASE"][:4]
+    os.environ.pop("GONE", None)
     print("::warning::noise")
-    (root / "run").write_text('#!/bin/sh\\necho $(cat app) $INSTALLED $1 >> {repo.log}\\n' + ("sleep 0.1\\n" if root.name == "head" else ""))
+    (root / "run").write_text('#!/bin/sh\\necho $(cat app) $INSTALLED $GONE $1 $HEAD | cut -c-20 >> {repo.log}\\n' + ("sleep 0.1\\n" if root.name == "head" else ""))
     (root / "run").chmod(0o755)
     return ["./run", Path(root.name)]
 """
         base = repo.commit({".repo/scenario.py": scenario})
         (repo.root / "link").symlink_to("app")
-        head = repo.commit({"app": "new"})
-        found = repo.ask("compare", GITHUB_ACTIONS="true")
-        self.assertEqual(repo.calls(), ["old yes base", "new yes head", "new yes head", "old yes base"] * 6)
+        head = repo.commit({"app": "new", ".mise.toml": "[broken"})
+        (repo.tools / "cut").symlink_to(shutil.which("cut"))
+        shadow = repo.outer / "shadow"
+        shadow.mkdir()
+        (shadow / "scenario.py").write_text("raise SystemExit('the wrong scenario')")
+        found = repo.ask("compare", GITHUB_ACTIONS="true", GONE="gone", HEAD="stale", PYTHONPATH=str(shadow))
+        tip = head[:7]
+        self.assertEqual(repo.calls(), [f"old yes base {tip}", f"new yes head {tip}", f"new yes head {tip}", f"old yes base {tip}"] * 6)
         metrics = found.pop("metrics")
         self.assertEqual(found, {"version": 1, "base": base, "head": head, "workload": f"sample {base[:4]}", "samples": 11, "measured_base": base})
         for median, late, memory in metrics:
@@ -163,7 +171,7 @@ def prepare(root):
         repo.git("switch", "--quiet", "main")
         found = repo.ask("compare", tip)
         self.assertEqual((found["base"], found["measured_base"], found["workload"]), (tip, base, f"Measured from {base[:12]}. sample {tip[:4]}"))
-        self.assertEqual(repo.calls()[:2], ["old base", "new head"])
+        self.assertEqual(repo.calls()[:2], [f"old base {head[:11]}", f"new head {head[:11]}"])
 
     def test_nothing_survives_a_sample(self):
         repo = Project(self)
@@ -188,7 +196,7 @@ def prepare(root):
 
     def test_a_failure_gives_no_comparison(self):
         repo = Project(self)
-        for before, after, message in (("exit 0", "exit 1", "A measurement failed"), ('"sh", "-c", "exit 0"', "1", "The scenario failed"), ('"sample"', "1", "The scenario is not valid")):
+        for before, after, message in (("exit 0", "exit 1", "A measurement failed"), ('["sh", "-c", "exit 0"]', "[]", "The scenario is not valid"), ('"sh", "-c", "exit 0"', "1", "The scenario failed"), ('"sample"', "1", "The scenario is not valid")):
             repo.commit({".repo/scenario.py": PLAIN.replace(before, after)})
             repo.refuse("compare", message)
         for name, message in (("tar", "tar failed"), ("python3", "The scenario gave no answer")):

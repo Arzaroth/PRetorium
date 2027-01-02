@@ -107,29 +107,32 @@ def visual(before, after):
 
 def describe(scenario):
     rust = getattr(scenario, "RUST", None)
-    return {"paths": list(scenario.PATHS), "node": bool(scenario.NODE), "rust": list(rust[0]) if rust else [], "pin": node_version()}
+    return {"paths": list(scenario.PATHS), "node": bool(scenario.NODE), "rust": list(rust[0]) if rust else []}
 
 
 def prepare(scenario, roots):
-    before = dict(os.environ)
     if os.getenv("GITHUB_ACTIONS") == "true":
         if scenario.SCENE:
             run(sys.executable, "-m", "pip", "install", "Pillow==12.2.0")
         scenario.install()
     commands = [[os.fspath(part) for part in scenario.prepare(root)] for root in roots]
     shots = visual(*[scenario.capture(root) for root in roots]) if scenario.SCENE else {}
-    settings = [[name, value] for name, value in os.environ.items() if before.get(name) != value]
-    return {"commands": commands, "workload": scenario.WORKLOAD, "scene": scenario.SCENE or "", "settings": settings, **shots}
+    settings = [f"{name}={value}" for name, value in os.environ.items()]
+    environment = [text for text in settings if text == text.encode(errors="replace").decode()]
+    return {"commands": commands, "workload": scenario.WORKLOAD, "scene": scenario.SCENE or "", "environment": environment, **shots}
 
 
 if __name__ == "__main__":
     os.dup2(2, 1)
-    sys.path.append(str(Path(".repo").resolve()))
-    import scenario
-
     answer, kind, *roots = sys.argv[1:]
-    if kind == "rust":
-        scenario = RustTest(*scenario.RUST)
-    result = prepare(scenario, [Path(root) for root in roots]) if roots else describe(scenario)
+    if kind == "node":
+        result = node_version()
+    else:
+        sys.path.insert(1, str(Path(".repo").resolve()))
+        import scenario
+
+        if kind == "rust":
+            scenario = RustTest(*scenario.RUST)
+        result = prepare(scenario, [Path(root) for root in roots]) if roots else describe(scenario)
     Path(answer).write_text(json.dumps(result))
 "##

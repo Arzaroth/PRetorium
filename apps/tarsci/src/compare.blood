@@ -9,10 +9,13 @@ priv const HARNESS: [str; 4] = [".repo/evidence.py", ".repo/scenario.py", ".repo
 priv struct Scope { version: u64 = 1, run: bool = false, base: str = "", head: str = "", @std.Json(omit_empty) node_version: str = "" }
 
 @derive(std.Json)
-priv struct Scenario { paths: Vec<str>, node: bool, rust: Vec<str>, pin: str }
+priv struct Scenario { paths: Vec<str>, node: bool, rust: Vec<str> }
+
+/// The `kind` of workload is `project`, `rust` or nothing. `base` is the other branch.
+priv struct Need { found: Scope, base: str, kind: str = "", node: bool = false }
 
 @derive(std.Json)
-priv struct Prepared { commands: Vec<Vec<str>>, workload: str, scene: str, settings: Vec<Vec<str>>, pixels: Option<u64> = .None, changed: Option<u64> = .None, images: Vec<str> = [] }
+priv struct Prepared { commands: Vec<Vec<str>>, workload: str, scene: str, environment: Vec<str>, pixels: Option<u64> = .None, changed: Option<u64> = .None, images: Vec<str> = [] }
 
 /// The median and the 95th percentile in milliseconds, then the highest memory use in MiB.
 @derive(std.Json)
@@ -55,13 +58,15 @@ priv fn clean(work: str) needs { std.sys.Fs, std.sys.Stdio } {
     std.sys.Fs.remove_tree(work) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("Cannot delete $work") }
 }
 
-/// The scenario's answer. Everything that it and its builds print goes to standard error.
-priv fn ask(work: str, args: Vec<str>, settings: Vec<Vec<str>>) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+/// The answer of the Python host. Everything that the scenario and its builds print goes to standard error.
+priv fn ask(work: str, args: Vec<str>, need: Need) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     save("$work/evidence.py", std.bytes.of_str(HOST))?
     let command = std.sys.command("python3")
     command.args = ["-B", "$work/evidence.py", "$work/answer"]
     for arg in args { command.args.push(arg.clone()) }
-    command.env = .Some(environment(settings))
+    let settings: Vec<str> = ["BASE=${need.base}", "HEAD=${need.found.head}"]
+    for known in std.sys.Env.vars() { if known.0 != "BASE" && known.0 != "HEAD" { settings.push("${known.0}=${known.1}") } }
+    command.env = .Some(settings)
     command.stdout = .Null
     command.stderr = .Inherit
     command.timeout_ns = 1800000000000
@@ -71,38 +76,32 @@ priv fn ask(work: str, args: Vec<str>, settings: Vec<Vec<str>>) -> str needs { s
     std.sys.Fs.read_text("$work/answer") catch { _ => fail problem("The scenario gave no answer") }
 }
 
-priv fn environment(settings: Vec<Vec<str>>) -> Vec<str> needs { std.sys.Env } {
-    let out: Vec<str> = []
-    for known in std.sys.Env.vars() {
-        if !settings.any({ pair => pair[0] == known.0 }) { out.push("${known.0}=${known.1}") }
-    }
-    for pair in settings { out.push("${pair[0]}=${pair[1]}") }
-    out
-}
-
 priv fn touches(changed: Vec<str>, prefixes: Vec<str>) -> bool { changed.any({ path => prefixes.any({ prefix => path.starts_with(prefix) }) }) }
 
 /// Whether the change needs a comparison and which kind the scenario offers for it.
-priv fn needed(first: str, second: str) -> (Scope, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem } {
+priv fn needed(work: str, first: str, second: str) -> Need needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     let (base, head) = (commit(first)?, commit(second)?)
-    let found = delta(base, head)?
-    if !found.refusal.is_empty() { fail problem("Cannot compare: ${found.refusal}") }
-    let out = Scope { base: found.start.clone(), head }
-    if !(std.sys.Fs.exists(".repo/scenario.py") catch { _ => fail problem("Cannot read .repo") }) { return (out, "") }
-    let work = workspace()?
-    let told = try ask(work, ["describe"], [])
-    clean(work)
-    let text = told?
-    let scenario = std.json.decode<Scenario>(text) catch { std.json.Bad { .. } => fail problem("The scenario is not valid") }
-    let rust = touches(found.changed, scenario.rust) && !touches(found.changed, scenario.paths)
+    let delta = delta(base, head)?
+    if !delta.refusal.is_empty() { fail problem("Cannot compare: ${delta.refusal}") }
+    let need = Need { base, found: Scope { base: delta.start.clone(), head } }
+    if !(std.sys.Fs.exists(".repo/scenario.py") catch { _ => fail problem("Cannot read .repo") }) { return need }
+    let scenario = std.json.decode<Scenario>(ask(work, ["describe"], need)?) catch { std.json.Bad { .. } => fail problem("The scenario is not valid"), _ => ? }
+    let rust = touches(delta.changed, scenario.rust) && !touches(delta.changed, scenario.paths)
     let paths = if rust { scenario.rust } else { scenario.paths }
     for path in HARNESS { paths.push(path.clone()) }
-    out.run = touches(found.changed, paths)
-    if out.run && (rust || scenario.node) {
-        if scenario.pin.is_empty() { fail problem("Expected a numeric Node version in the mise configuration") }
-        out.node_version = scenario.pin
+    need.found.run = touches(delta.changed, paths)
+    need.kind = if rust { "rust" } else { "project" }
+    need.node = rust || scenario.node
+    need
+}
+
+priv fn scoped(work: str, first: str, second: str) -> Scope needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let need = needed(work, first, second)?
+    if need.found.run && need.node {
+        need.found.node_version = std.json.decode<str>(ask(work, ["node"], need)?) catch { std.json.Bad { .. } => fail problem("The scenario is not valid"), _ => ? }
+        if need.found.node_version.is_empty() { fail problem("Expected a numeric Node version in the mise configuration") }
     }
-    (out, if rust { "rust" } else { "project" })
+    need.found
 }
 
 priv fn snapshot(commit: str, root: str) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
@@ -151,32 +150,34 @@ priv fn metrics(samples: Vec<Sample>) -> Vec<f64> {
     [rounded(times[times.len() / 2].to_f64() / 1000000.0), rounded(times[late].to_f64() / 1000000.0), rounded(peak.to_f64() / 1024.0)]
 }
 
-priv fn measure(work: str, kind: str, plan: Scope, base: str) -> Comparison needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+/// Builds the workload of both commits and measures them in turns, after one run each to warm up.
+priv fn compared(work: str, first: str, second: str) -> Comparison needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let need = needed(work, first, second)?
+    if need.kind.is_empty() { fail problem("The project has no .repo/scenario.py") }
+    let (base, plan) = (need.base.clone(), need.found.clone())
     let roots: Vec<str> = ["$work/base", "$work/head"]
     snapshot(plan.base, roots[0])?
     snapshot(plan.head, roots[1])?
-    let told = ask(work, [kind.clone(), roots[0].clone(), roots[1].clone()], [["BASE", base.clone()], ["HEAD", plan.head.clone()]])?
-    let ready = std.json.decode<Prepared>(told) catch { std.json.Bad { .. } => fail problem("The scenario is not valid") }
-    let settings = environment(ready.settings)
+    let ready = std.json.decode<Prepared>(ask(work, [need.kind.clone(), roots[0].clone(), roots[1].clone()], need)?) catch { std.json.Bad { .. } => fail problem("The scenario is not valid"), _ => ? }
+    if ready.commands.len() != 2 || ready.commands.any({ command => command.is_empty() }) { fail problem("The scenario is not valid") }
     let samples: Vec<Vec<Sample>> = [[], []]
     for i in 0..SAMPLES + 1 {
         for j in [i % 2, 1 - i % 2] {
-            let one = measured(roots[j], ready.commands[j], settings)?
+            let one = measured(roots[j], ready.commands[j], ready.environment)?
             if i > 0 { samples[j].push(one) }
         }
     }
+    let workload = if plan.base == base { ready.workload } else { "Measured from ${plan.base[..12]}. ${ready.workload}" }
     Comparison {
-        base: base.clone(), head: plan.head.clone(), measured_base: plan.base.clone(), scene: ready.scene, pixels: ready.pixels, changed: ready.changed, images: ready.images,
-        workload: if plan.base == base { ready.workload } else { "Measured from ${plan.base[..12]}. ${ready.workload}" }, metrics: [metrics(samples[0]), metrics(samples[1])],
+        base, head: plan.head, measured_base: plan.base, workload, scene: ready.scene, pixels: ready.pixels, changed: ready.changed, images: ready.images,
+        metrics: [metrics(samples[0]), metrics(samples[1])],
     }
 }
 
-/// Builds the workload of both commits and measures them in turns, after one run each to warm up.
-priv fn compared(first: str, second: str) -> Comparison needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem } {
-    let (plan, kind) = needed(first, second)?
-    if kind.is_empty() { fail problem("The project has no .repo/scenario.py") }
+/// Answers `scope` or `compare` and leaves no files behind.
+priv fn comparison(args: Vec<str>) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem } {
     let work = workspace()?
-    let out = try measure(work, kind, plan, commit(first)?)
+    let out = if args[0] == "scope" { (try scoped(work, args[1], args[2])).map({ move found => std.json.encode(found) }) } else { (try compared(work, args[1], args[2])).map({ move found => std.json.encode(found) }) }
     clean(work)
     out?
 }
