@@ -217,12 +217,20 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
     out
 }
 
-/// Whether a shell list such as `.repo/{lint,scan}` names the file.
+/// Whether a shell list such as `.repo/{lint,scan}` or `.repo/{brain,stack}.py` names the file.
 priv fn braced(text: str, old: str) -> bool {
     let inside = folder(old)
     let name = old[inside.len()..]
     let parts = text.split("$inside{")
-    for i in 1..parts.len() { if parts[i].contains("}") && parts[i].split("}")[0].split(",").any({ item => item.trim() == name }) { return true } }
+    for i in 1..parts.len() {
+        let end = parts[i].find("}") catch { NotFound => continue }
+        let items = parts[i][0..end].clone()
+        let rest = parts[i][end + 1..].clone()
+        let stop: u64 = 0
+        while stop < rest.len() && (rest.byte(stop) == '.' || (rest.byte(stop) >= 'a' && rest.byte(stop) <= 'z')) { stop += 1 }
+        let ending = rest[0..stop].clone()
+        for item in items.split(",") { if "${item.trim()}$ending" == name { return true } }
+    }
     false
 }
 

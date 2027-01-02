@@ -8,7 +8,7 @@
 
 **When** 2027-01-02
 
-**What** `tests/cutover/rollout.py` applies a kit to a copy of each project in an inventory, updates the pages and records that name a removed script, compares the old and new answers, rolls back and writes a patch for review. It changes no checkout and contacts no forge.
+**What** `tests/cutover/rollout.py` applies a kit to a copy of each project in an inventory, updates the pages and records that name a removed script, compares the old and new answers, rolls back and writes a patch for review. It refuses a checkout of another project and writes a patch only after the way back worked. It changes no checkout and contacts no forge.
 
 **Why** The sync alone leaves decision records that cite missing files, so each project would fail its own check. Patches made by one script can be made again with the approved kit on the day of the cutover.
 

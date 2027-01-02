@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -79,9 +78,15 @@ def rewrite(text):
 
 def relist(text):
     """Shell lists such as `.repo/{lint,scan}` lose the scripts, and the list of tasks gains the one that scans."""
+
+    def left(found):
+        names = [name for name in found[1].split(",") if not re.fullmatch(SCRIPT, f".repo/{name}{found[2]}")]
+        listed = f"{{{','.join(names)}}}" if len(names) > 1 else "".join(names)
+        return f".repo/{listed}{found[2]}{found[3]}" if names else ""
+
     lines = []
     for line in text.split("\n"):
-        kept = re.sub(r"\.repo/\{([^}]*)\}", lambda found: ".repo/{" + ",".join(name for name in found[1].split(",") if not re.fullmatch(SCRIPT, f".repo/{name}")) + "}", line)
+        kept = re.sub(r"\.repo/\{([^}]*)\}([\w.]*)( ?)", left, line)
         lines.append(re.sub(r"mise-tasks/\{([^}]*)\}", r"mise-tasks/{\1,scan}", kept) if kept != line else kept)
     return "\n".join(lines)
 
@@ -114,6 +119,9 @@ class Project:
 
     def copy(self):
         self.repo.parent.mkdir(parents=True, exist_ok=True)
+        origin = subprocess.run(["git", "remote", "get-url", "origin"], cwd=self.source, check=True, capture_output=True, text=True).stdout
+        if not re.search(rf"[:/]{re.escape(self.name)}(\.git)?/?\s*$", origin, re.I):
+            raise Refused(f"{self.source} is a checkout of another project")
         subprocess.run(["git", "clone", "-q", "--no-checkout", self.source, self.repo], check=True, capture_output=True)
         self.git("fetch", "-q", self.source, "refs/remotes/origin/HEAD")
         self.base = self.git("rev-parse", "FETCH_HEAD")
@@ -258,9 +266,10 @@ class Project:
             report["scan"] = self.verify()
             if lint:
                 report["lint"] = self.own_lint()
-            self.patch.parent.mkdir(parents=True, exist_ok=True)
-            self.patch.write_text(self.git("format-patch", "--stdout", "--binary", self.base) + "\n")
+            patch = self.git("format-patch", "--stdout", "--binary", self.base) + "\n"
             self.restore()
+            self.patch.parent.mkdir(parents=True, exist_ok=True)
+            self.patch.write_text(patch)
             report["result"] = "ready"
         except (Refused, StopIteration, OSError, subprocess.CalledProcessError) as error:
             report |= {"result": "refused", "why": str(error)}
@@ -277,11 +286,13 @@ def rollout(kit, target, checkouts, inventories, adaptations=None, lint=False):
         names += listing.get("private", listing)
     env = os.environ | {"MISE_TRUSTED_CONFIG_PATHS": str(target), "GITRUVIUS_IDENTITIES": os.devnull, "MISE_TASK_RUN_AUTO_INSTALL": "false"}
     projects = [Project(name, Path(checkouts).resolve() / name.split("/")[-1], target, kit, adaptations and Path(adaptations).resolve(), env) for name in names]
+    if not projects or len({project.patch for project in projects}) < len(projects):
+        raise SystemExit("The inventories are empty or name a project twice")
     target.mkdir(parents=True)
     with ThreadPoolExecutor(4) as pool:
         report = list(pool.map(lambda project: project.rehearse(lint), projects))
     (target / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    shutil.rmtree(target / "copies")
+    shutil.rmtree(target / "copies", ignore_errors=True)
     return report
 
 

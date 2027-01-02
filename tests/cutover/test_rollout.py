@@ -31,10 +31,15 @@ class Rewriting(unittest.TestCase):
                 self.assertEqual(rollout.rewrite(before), after or before)
 
     def test_shell_lists_lose_the_scripts(self):
-        self.assertEqual(
-            rollout.relist("shellcheck .repo/{lint,scan} mise-tasks/{audit,gate}\n.repo/{lint,test} mise-tasks/{audit}"),
-            "shellcheck .repo/{lint} mise-tasks/{audit,gate,scan}\n.repo/{lint,test} mise-tasks/{audit}",
-        )
+        for before, after in {
+            "shellcheck .repo/{lint,scan,test} mise-tasks/{audit,gate}": "shellcheck .repo/{lint,test} mise-tasks/{audit,gate,scan}",
+            "shellcheck .repo/{lint,scan} x": "shellcheck .repo/lint x",
+            "ruff .repo/{scenario,stack}.py": "ruff .repo/scenario.py",
+            "ruff .repo/{brain,stack}.py tests": "ruff tests",
+            ".repo/{lint,test} mise-tasks/{audit}": None,
+        }.items():
+            with self.subTest(before):
+                self.assertEqual(rollout.relist(before), after or before)
 
     def test_only_active_records_change(self):
         self.assertTrue(rollout.active("**Status** active") and rollout.active("no status"))
@@ -51,15 +56,19 @@ class Refusals(unittest.TestCase):
             checkout.mkdir(parents=True)
             git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
             subprocess.run([*git, "init", "-q", "-b", "main"], cwd=checkout, check=True)
+            subprocess.run([*git, "remote", "add", "origin", "git@example.invalid:Owner/plain.git"], cwd=checkout, check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "one"], cwd=checkout, check=True)
             subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=checkout, check=True)
             subprocess.run([*git, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], cwd=checkout, check=True)
-            (root / "list.json").write_text(json.dumps({"private": {"owner/plain": {}, "owner/gone": {}}}))
-            plain, gone = rollout.rollout(root / "kit", root / "out", root / "work", [root / "list.json"])
+            (root / "list.json").write_text(json.dumps({"private": {"owner/plain": {}, "owner/gone": {}, "other/plain": {}}}))
+            plain, gone, other = rollout.rollout(root / "kit", root / "out", root / "work", [root / "list.json"])
             self.assertEqual((plain["result"], plain["why"]), ("refused", "This project does not have the copied scripts"))
             self.assertEqual(gone["result"], "refused")
-            self.assertEqual(json.loads((root / "out/report.json").read_text()), [plain, gone])
+            self.assertIn("another project", other["why"])
+            self.assertEqual(json.loads((root / "out/report.json").read_text()), [plain, gone, other])
             self.assertEqual(os.listdir(root / "out"), ["report.json"])
+            with self.assertRaisesRegex(SystemExit, "empty or name a project twice"):
+                rollout.rollout(root / "kit", root / "twice", root / "work", [root / "list.json"] * 2)
 
 
 if __name__ == "__main__":

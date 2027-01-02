@@ -107,6 +107,7 @@ class Manifest(Managed):
         users = {
             ".repo/helper.py": ("import json, decisions as records\n", ".repo/decisions.py"),
             ".repo/lint": ("echo .repo/{}\nshellcheck .repo/{test,scan} mise-tasks/{audit,gate}\n", ".repo/scan"),
+            ".repo/pages": ("python3 -m py_compile .repo/{scenario,stack}.py\n", ".repo/stack.py"),
             ".repo/test": ("python3 .repo/stack.py\n", ".repo/stack.py"),
             "tests/a_workload.py": ("from stack import run\n", ".repo/stack.py"),
             "tests/test_it.py": ('sys.path.insert(0, ".repo")\nfrom evidence import run\n', ".repo/evidence.py"),
@@ -117,7 +118,7 @@ class Manifest(Managed):
         self.upgrade("--apply", code=1, error=f"Retired files are still in use: {', '.join(f'{name} uses {old}' for name, (_, old) in users.items())}\n")
         self.expect("upgrade-imported-copy", "refused")
         for name in users:
-            self.write(name, "import decisions_of_mine, brains\nfrom os import path\nx = '.repo/{scanner,test} scan .repo/{scan'\n")
+            self.write(name, "import decisions_of_mine, brains\nfrom os import path\nx = '.repo/{scanner,test} .repo/{scan,stack}.sh scan .repo/{scan'\n")
         self.upgrade("--apply")
 
     def test_an_interrupted_upgrade_runs_again(self):
