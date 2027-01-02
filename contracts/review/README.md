@@ -27,6 +27,16 @@ reproduce the report text in the fixtures exactly. The same run covers the
 [operator cases](../operations/README.md). Add `--write` to record a
 change in observed.json, then explain any new difference.
 
+## The shared reader
+
+[libs/review](../../libs/review/reader.blood) reads the whole report and answers with a
+full review, a delta or the reason for rejection. It compares the report with
+the commit status and performs no network access. A delta only names the
+commit it starts from. The caller has to fetch that commit's statuses and ask
+`published` whether they show a full review. Mergeval does both before a merge.
+[One test](../../tests/contracts/test_reader.py) gives every case to the reader and
+[another](../../apps/mergeval/tests/test_hosted.py) sends them through Mergeval's merge gate.
+
 ## Limits
 
 - The replay calls the publisher's reservation, planning and report code.
@@ -35,5 +45,9 @@ change in observed.json, then explain any new difference.
 - The marker holds a repository name without its owner or forge. No comment
   can show that a report belongs to this repository and not to another with the same name.
   The versioned record has to carry both.
+- The marker and the status do not hold the base. A PR reviewed against
+  another branch and then retargeted keeps its review for the same head,
+  although the commits below the old base may never have been reviewed.
+  Mergeval accepts it, as the live service does. The versioned record has to carry the base.
 - The publisher replaces its first report with the delta. Only a separate
   record of reviewed ranges can prove that the delta starts at a reviewed commit.

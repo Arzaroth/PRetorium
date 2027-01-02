@@ -40,6 +40,13 @@ class Comparison(unittest.TestCase):
                 found = self.affected(lambda apps: (apps / app / name).write_text("new\n"))
                 self.assertEqual(found, [f"apps/{app}"])
 
+    def test_a_shared_library_measures_the_programs_that_use_it(self):
+        def change(apps):
+            (apps.parent / "libs/review").mkdir(parents=True)
+            (apps.parent / "libs/review/reader.blood").write_text("new\n")
+
+        self.assertEqual(self.affected(change), ["apps/mergeval"])
+
     def test_a_file_moved_out_of_a_program_still_counts(self):
         def change(apps):
             (apps / "mergeval/engine/b.blood").rename(apps / "other/b.blood")

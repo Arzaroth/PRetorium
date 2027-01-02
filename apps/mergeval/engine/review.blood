@@ -31,6 +31,41 @@ priv fn verdict(body: str) -> bool {
     false
 }
 
+priv fn history(commit: str) -> Vec<review.Status> needs { std.sys.Stdio } fails { Fault } {
+    let result: Vec<review.Status> = []
+    for row in items(read("/commits/$commit/statuses?per_page=100")?)? {
+        if text(row, "context")? != "OCR / review" { continue }
+        let note = get(row, "description")?
+        let description = note.as_str() ?? ""
+        result.push(review.Status { creator: text(get(row, "creator")?, "login")?, state: text(row, "state")?, description })
+    }
+    result
+}
+
+priv fn hosted(p: Policy, n: u64, head: str, comments: std.json.Value) needs { std.sys.Stdio } fails { Fault } {
+    let publisher = p.statuses.lookup("OCR / review") ?? ""
+    let rows: Vec<review.Comment> = []
+    for row in items(comments)? {
+        let note = get(row, "body")?
+        rows.push(review.Comment { author: text(get(row, "user")?, "login")?, body: note.as_str() ?? "" })
+    }
+    let subject = review.Subject {
+        repository: p.repo.split("/")[1].clone(), number: n, head: head.clone(), publisher: publisher.clone(),
+    }
+    match review.read(subject, history(head)?, rows) {
+        .Full(_) => {}
+        .Delta(found) => {
+            let start = ""
+            for commit in items(read("/pulls/$n/commits?per_page=100")?)? {
+                let id = text(commit, "sha")?
+                if id != head && id.starts_with(found.start) { start = id }
+            }
+            require(!start.is_empty() && review.published(publisher, history(start)?), "Hosted review rejected: uncovered-range")?
+        }
+        .Rejected(reason) => fail stop("Hosted review rejected: $reason")
+    }
+}
+
 priv fn feedback(p: Policy, n: u64, head: str) -> str needs { std.sys.Stdio } fails { Fault } {
     let pr = pull(p, n, false)?
     require(text(pr, "headRefOid")? == head && text(pr, "baseRefName")? == p.branch, "PR moved during review")?
@@ -68,14 +103,7 @@ priv fn feedback(p: Policy, n: u64, head: str) -> str needs { std.sys.Stdio } fa
     }
     require(approvals.len() >= p.approvals, "Missing current human approvals")?
     if p.ocr == "hosted" {
-        let marker = "<!-- ocr-v1 ${p.repo.split("/")[1]} $n $head -->"
-        let found = false
-        for comment in items(comments)? {
-            if p.statuses.lookup("OCR / review") != .Some(text(get(comment, "user")?, "login")?) { continue }
-            let body = text(comment, "body")?
-            if body.starts_with(marker) && body.contains("### Open Code Review") && !body.contains("Review skipped") { found = true }
-        }
-        require(found, "Missing hosted OCR overview for head")?
+        hosted(p, n, head, comments)?
     }
     require(!p.coderabbit || rabbit, "Missing CodeRabbit verdict for head")?
     digest("[$pr,$comments,$reviews,$inline_notes]")?

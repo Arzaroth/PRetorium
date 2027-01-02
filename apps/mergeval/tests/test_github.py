@@ -91,7 +91,12 @@ def test_review():
     )
     for context in api.policy.statuses:
         api.paths[f"/commits/{HEAD}/statuses?per_page=100"].append(
-            dict(context=context, state="success", creator=dict(login="publisher"))
+            dict(
+                context=context,
+                state="success",
+                creator=dict(login="publisher"),
+                description="No findings reported · 1 reviewed · 0 excluded · 0 findings",
+            )
         )
     api.review["latestReviews"]["nodes"].append(
         dict(author=dict(login="person"), state="APPROVED", commit=dict(oid=HEAD))
@@ -100,12 +105,20 @@ def test_review():
     reviews.append(
         dict(user=dict(login="person", type="User"), commit_id=HEAD, state="APPROVED")
     )
-    with pytest.raises(Stop, match="overview"):
+    with pytest.raises(Stop, match="review rejected: missing"):
         snapshot(api, 1, HEAD)
     api.paths["/issues/1/comments?per_page=100"].append(
         dict(
             user=dict(login="publisher"),
-            body=f"<!-- ocr-v1 Example 1 {HEAD} -->\n### Open Code Review",
+            body="\n\n".join(
+                [
+                    f"<!-- ocr-v1 Example 1 {HEAD} -->",
+                    "Initial review · One follow-up available on new commits.",
+                    "### sOCRates · No findings reported",
+                    f"`{HEAD[:12]}` · 1 reviewed · 0 excluded",
+                    "0 new · 0 recurring · 0 no longer reported",
+                ]
+            ),
         )
     )
     with pytest.raises(Stop, match="CodeRabbit"):

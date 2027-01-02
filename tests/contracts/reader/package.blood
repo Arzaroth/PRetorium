@@ -1,0 +1,6 @@
+Package {
+    name: "reader"
+    entry: "reader.main"
+    deps: [Dep { name: "review", source: .Path { path: "../../../libs/review" }, caps: [] }]
+    caps: [.Stdio]
+}

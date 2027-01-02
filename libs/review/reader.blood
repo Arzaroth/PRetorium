@@ -1,0 +1,149 @@
+namespace review
+
+@derive(std.Json)
+pub struct Subject { pub repository: str, pub number: u64, pub head: str, pub publisher: str }
+
+/// A commit status in the review context. Pass the newest first.
+@derive(std.Json)
+pub struct Status { pub creator: str, pub state: str, pub description: str }
+
+@derive(std.Json)
+pub struct Comment { pub author: str, pub body: str }
+
+pub struct Review { pub start: str, pub files: u64, pub findings: u64 }
+
+/// A delta counts only if `published` confirms the commit it starts from.
+pub enum Verdict { Full(Review), Delta(Review), Rejected(str) }
+
+priv struct Claim { label: str, files: u64, excluded: u64, findings: u64 }
+
+priv enum Reading { Report(Review), Broken(str), Other(str), Unrelated }
+
+/// The marker carries no owner and no forge. The caller has to read the comments of the right PR.
+pub fn read(subject: Subject, statuses: Vec<Status>, comments: Vec<Comment>) -> Verdict {
+    let problem = "missing"
+    if !statuses.is_empty() {
+        if statuses[0].creator != subject.publisher { return .Rejected("untrusted-status") }
+        if statuses[0].state == "pending" { return .Rejected("incomplete") }
+        if statuses[0].state != "success" { return .Rejected(stopped(statuses[0].description)) }
+        if statuses[0].description == "Skipped by the PR description" { return .Rejected("skipped") }
+    }
+    let claim: Option<Claim> = .None
+    if !statuses.is_empty() { claim = claimed(statuses[0].description) }
+    if !statuses.is_empty() && claim.is_none() { return .Rejected("incomplete") }
+    let found: Vec<Review> = []
+    for comment in comments {
+        match inspect(subject, claim, comment) {
+            .Report(review) => {
+                if !found.is_empty() && !same(found[0], review) { return .Rejected("conflicting") }
+                found.push(move review)
+            }
+            .Broken(reason) => return .Rejected(reason)
+            .Other(reason) => if problem == "missing" { problem = reason }
+            .Unrelated => {}
+        }
+    }
+    if found.is_empty() { return .Rejected(problem) }
+    let review = found[0].clone()
+    if review.start.is_empty() { .Full(move review) } else { .Delta(move review) }
+}
+
+/// Whether these statuses show a full review of their commit.
+pub fn published(publisher: str, statuses: Vec<Status>) -> bool {
+    if statuses.is_empty() || statuses[0].creator != publisher || statuses[0].state != "success" { return false }
+    let .Some(claim) = claimed(statuses[0].description) else { return false }
+    claim.files > 0 && !claim.label.ends_with(" in follow-up")
+}
+
+priv fn inspect(subject: Subject, claim: Option<Claim>, comment: Comment) -> Reading {
+    let marker = "<!-- ocr-v1 ${subject.repository} ${subject.number} ${subject.head} -->"
+    let lines = filled(comment.body)
+    if lines.is_empty() { return .Unrelated }
+    if comment.author != subject.publisher {
+        return if lines[0] == marker { .Other("untrusted-author") } else { .Unrelated }
+    }
+    if lines[0] != marker || !comment.body.starts_with(marker) { return .Other(misplaced(subject, lines)) }
+    let .Some(stated) = claim else { return .Broken("missing") }
+    if stated.files == 0 { return .Broken("empty") }
+    report(subject.head, stated, lines)
+}
+
+priv fn report(head: str, claim: Claim, lines: Vec<str>) -> Reading {
+    if lines.len() < 3 { return .Broken("malformed-report") }
+    let short = head[0..12].clone()
+    let first = lines[1] == "Initial review · One follow-up available on new commits." ||
+        lines[1] == "Initial review · No follow-up remains for this PR."
+    let start = if first { "" } else { started(lines[1], short) }
+    let label = titled(lines[2])
+    if (!first && start.is_empty()) || label.is_empty() { return .Broken("malformed-report") }
+    if lines.len() < 5 { return .Broken("incomplete") }
+    if lines[3] != "\x60$short\x60 · ${claim.files} reviewed · ${claim.excluded} excluded" { return .Broken("conflicting") }
+    let counts = lines[4].split(" · ")
+    if counts.len() != 3 { return .Broken("incomplete") }
+    let .Some(fresh) = counted(counts[0], " new") else { return .Broken("incomplete") }
+    let .Some(recurring) = counted(counts[1], " recurring") else { return .Broken("incomplete") }
+    if counted(counts[2], " no longer reported").is_none() { return .Broken("incomplete") }
+    let clear = if first { "No findings reported" } else { "No new blockers in follow-up" }
+    if label != claim.label || fresh > claim.findings || claim.findings - fresh != recurring ||
+        (claim.findings == 0) != (label == clear) { return .Broken("conflicting") }
+    .Report(Review { start, files: claim.files, findings: claim.findings })
+}
+
+priv fn misplaced(subject: Subject, lines: Vec<str>) -> str {
+    let opening = "<!-- ocr-v1 "
+    if !lines[0].starts_with(opening) {
+        for line in lines { if line.starts_with(opening) { return "malformed-marker" } }
+        return "missing"
+    }
+    let parts = lines[0].split(" ")
+    if parts.len() != 6 || parts[5] != "-->" { return "malformed-marker" }
+    if parts[2] != subject.repository || parts[3] != "${subject.number}" { return "wrong-subject" }
+    "stale"
+}
+
+priv fn stopped(description: str) -> str {
+    if description == "Not reviewed · No attempts remain" { return "missing" }
+    let refused = description.contains(" reviewable files, limit ") || description.contains(" tokens to review, limit ") ||
+        description == "Not reviewed · The branch was rebased or merged since the last review"
+    if refused { "refused" } else { "failed" }
+}
+
+priv fn claimed(description: str) -> Option<Claim> {
+    let parts = description.split(" · ")
+    if parts.len() != 4 { return .None }
+    let .Some(files) = counted(parts[1], " reviewed") else { return .None }
+    let .Some(excluded) = counted(parts[2], " excluded") else { return .None }
+    let .Some(findings) = counted(parts[3], " findings") else { return .None }
+    .Some(Claim { label: parts[0].clone(), files, excluded, findings })
+}
+
+priv fn counted(text: str, suffix: str) -> Option<u64> {
+    if !text.ends_with(suffix) { return .None }
+    let digits = text[0..text.len() - suffix.len()].clone()
+    let n = std.num.parse_u64(digits) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    if "$n" == digits { .Some(n) } else { .None }
+}
+
+priv fn started(line: str, short: str) -> str {
+    let opening = "Final review (2/2) · "
+    let closing = "..$short only. Earlier findings were not rechecked."
+    if line.len() != opening.len() + 12 + closing.len() || !line.starts_with(opening) || !line.ends_with(closing) { return "" }
+    let start = line[opening.len()..opening.len() + 12].clone()
+    for c in start.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return "" } }
+    start
+}
+
+priv fn titled(line: str) -> str {
+    for name in ["### sOCRates · ", "### Open Code Review · "] {
+        if line.starts_with(name) { return line[name.len()..line.len()].clone() }
+    }
+    ""
+}
+
+priv fn filled(body: str) -> Vec<str> {
+    let result: Vec<str> = []
+    for line in body.split("\n") { if !line.is_empty() { result.push(line.clone()) } }
+    result
+}
+
+priv fn same(a: Review, b: Review) -> bool { a.start == b.start && a.files == b.files && a.findings == b.findings }

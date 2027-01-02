@@ -1,0 +1,23 @@
+namespace reader
+
+@derive(std.Json)
+priv struct Case { subject: review.Subject, statuses: Vec<review.Status>, comments: Vec<review.Comment>, ancestor: Vec<review.Status> }
+
+priv fn answer(case: Case) -> str {
+    match review.read(case.subject, case.statuses, case.comments) {
+        .Full(found) => "full ${found.findings}"
+        .Delta(found) => {
+            if !review.published(case.subject.publisher, case.ancestor) { return "uncovered-range" }
+            "delta ${found.findings} ${found.start}"
+        }
+        .Rejected(reason) => reason
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        for line in std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?.lines() {
+            std.sys.Stdio.write_out("${answer(std.json.decode<Case>(line)?)}\n")?
+        }
+    }
+}
