@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The checks on GitHub download 25 MB less before they start, and a slow runner no longer stops the run on `master` at the last minute.
 - The help text of Gitruvius lists `--drop-bot-sections` for `pr set-body`.
 - `mise run kit` builds Gitruvius and TarsCI and hands them out with the baseline templates that pin them. A project installs both with mise and can go back to the copied scripts.
 - `baseline sync` also finds scripts that a project names in a shell list, such as `.repo/{lint,scan}`. It used to remove them and break that project's lint.
