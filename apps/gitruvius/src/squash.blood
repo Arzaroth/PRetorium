@@ -95,6 +95,9 @@ priv fn squash(call: Call) -> Report needs { std.sys.Process, std.sys.Env, std.s
     let action = call.name.split(" ")[2].clone()
     if action == "pending" {
         let out = ""
+        if kind(state_folder("squash")?) is .None { return answered(out, true) }
+        let lock = locked("squash")?
+        defer std.sys.Fs.Lock.release(move lock)
         for row in originals()? { out.push("pending ${row.host}/${row.path} original=${row.value} set_to=${row.given}\n") }
         return answered(out, out.is_empty())
     }

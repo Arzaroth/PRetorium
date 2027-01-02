@@ -22,4 +22,4 @@
 
 **Alternatives** Stop an older watch on the same PR, as the helper does. Two watches that only read do no harm, and stopping another process by its number can hit the wrong one.
 
-**Consequences** A refusal that CodeRabbit edits into an older comment after a request does not end the watch, because it does the same when a push is refused. A caller that wants a review asks for it with `pr trigger`. State moves from `~/.claude` to `~/.local/state/gitruvius`.
+**Consequences** A finished review stays the verdict when a newer notice says that no review started. `stale_risk=1` marks it, as in the helper. A CodeRabbit account with another name does not count. A refusal that CodeRabbit edits into an older comment after a request does not end the watch, because it does the same when a push is refused. A caller that wants a review asks for it with `pr trigger`. State moves from `~/.claude` to `~/.local/state/gitruvius`.

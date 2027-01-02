@@ -53,11 +53,8 @@ priv fn first_time(watch: Watch, what: str) -> bool needs { std.sys.Fs, std.sys.
 priv fn base_change(watch: Watch, facts: Map<str, str>) -> Vec<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem } {
     let now = fact(facts, "base_sha")
     if now.is_empty() { return [] }
-    let lock = locked("watch")?
-    defer std.sys.Fs.Lock.release(move lock)
     let path = state_path("watch", "base ${watch.name}")?
-    if keep(path, now)? { return [] }
-    let old = read(path)?
+    let old = seen_base(path, now)?
     if old == now { return [] }
     let moved: Vec<str> = []
     if commit_id(old) {
@@ -65,9 +62,26 @@ priv fn base_change(watch: Watch, facts: Map<str, str>) -> Vec<str> needs { std.
     }
     let out: Vec<str> = []
     for name in changed_files(watch.forge, watch.number)? { if moved.contains(name) && !out.contains(name) { out.push(name.clone()) } }
-    store(path, now)?
+    if !replaced(path, old, now)? { return [] }
     out.sort()
     out
+}
+
+/// The base of the last look, which is this one the first time.
+priv fn seen_base(path: str, now: str) -> str needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let lock = locked("watch")?
+    defer std.sys.Fs.Lock.release(move lock)
+    if keep(path, now)? { return now.clone() }
+    read(path)?
+}
+
+/// False if another watch of this PR was faster. That one reports the change.
+priv fn replaced(path: str, old: str, now: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let lock = locked("watch")?
+    defer std.sys.Fs.Lock.release(move lock)
+    if read(path)? != old { return false }
+    store(path, now)?
+    true
 }
 
 priv fn paths(found: Vec<std.json.Value>, keys: Vec<str>) -> Vec<str> {

@@ -58,6 +58,8 @@ class Claim(State):
         (self.state / "claims").mkdir(parents=True)
         (self.state / "claims").chmod(0o500)
         self.assertIn("Cannot write ", self.refusal(*args, "--head", HEAD))
+        (self.state / "claims").chmod(0o600)
+        self.assertIn("Cannot read ", self.refusal(*args, "--head", HEAD))
         (self.state / ".claims.lock").chmod(0)
         self.assertIn("Cannot lock ", self.refusal(*args, "--head", HEAD))
 
@@ -148,6 +150,13 @@ class Squash(State):
             self.assertEqual(self.writes(), [])
         other.join()
         self.assertEqual(self.writes(), ["never"])
+        with (self.state / ".squash.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            other = threading.Thread(target=self.squash, args=("pending",), kwargs={"code": 1})
+            other.start()
+            other.join(2)
+            self.assertTrue(other.is_alive())
+        other.join()
 
     def test_a_refused_change_leaves_nothing_to_restore(self):
         self.answers[self.change + "never"] = {"fail": "HTTP 403"}
@@ -239,6 +248,13 @@ class Watch(State):
         self.answers["graphql"] = pull()
         self.assertIn("still_waiting", self.once(code=3))
 
+    def test_two_watches_report_a_change_once(self):
+        place = f"{BASE}/compare/{TIP}...{OTHER}"
+        self.assertIn("still_waiting", self.once(code=3))
+        self.answers["graphql"] = pull(baseRef={"target": {"oid": OTHER}})
+        self.answers |= {place: {"ok": {"files": [{"filename": "a"}]}, "meanwhile": OTHER}, f"{BASE}/pulls/7/files?per_page=100": [{"filename": "a"}]}
+        self.assertIn("still_waiting", self.once(code=3))
+
     def read(self, *cases):
         for found, said, code in cases:
             with self.subTest(found=found):
@@ -278,6 +294,7 @@ class Watch(State):
             (["<!-- only -->"], f"{WAITING}none unparsed_bot_comments=1", 3),
             ([LIMIT], f"{WAITING}none blocked=ratelimit retry_at=2027-01-01T11:05:00Z credits_offered=1", 3),
             (["This reply is rate limited"], f"verdict=rate_limited head={HEAD}", 4),
+            ([f"{SKIPPED}\nThis reply is rate limited."], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached"], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached. Wait 9999999999 days"], f"verdict=rate_limited head={HEAD}", 4),
             (["Review limit reached. Wait 9999999999999999999999 days"], f"verdict=rate_limited head={HEAD}", 4),
@@ -295,6 +312,7 @@ class Watch(State):
         limits = remark(1, LIMIT, at="2027-01-01T08:00:00Z"), remark(2, "Review limit reached", at="2027-01-01T10:00:00Z")
         self.assertEqual(self.once(*limits, code=4), f"verdict=rate_limited head={HEAD} credits_offered=1")
         self.assertIn("bot=none", self.once(remark(1, "This job hit a rate limit", "ci[bot]"), code=3))
+        self.assertIn("bot=none", self.once(remark(1, done, "not-coderabbit"), code=3))
         failed = remark(1, "Review failed.")
         self.assertIn("review_failed", self.once(failed, remark(2, "@coderabbitai review", "ada", "2027-01-01T09:00:00Z"), code=5))
         self.assertIn("still_waiting elapsed=0s bot=none", self.once(failed, remark(2, "@coderabbitai full review", "ada", noon), code=3))

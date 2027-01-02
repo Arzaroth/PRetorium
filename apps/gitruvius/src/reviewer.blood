@@ -2,9 +2,14 @@ namespace gitruvius
 
 priv struct Status { name: str, state: str, description: str, at: str }
 
+priv fn is_rabbit(login: str) -> bool {
+    let name = std.text.ascii_lower_str(login)
+    name == "coderabbitai" || name == "coderabbitai[bot]"
+}
+
 priv fn is_bot(login: str) -> bool {
     let name = std.text.ascii_lower_str(login)
-    name.ends_with("[bot]") || name.ends_with("-bot") || name.contains("coderabbit")
+    name.ends_with("[bot]") || name.ends_with("-bot") || is_rabbit(name)
 }
 
 /// Whether the whole comment is a short command to CodeRabbit.
@@ -71,7 +76,7 @@ priv fn outside(remarks: Vec<std.json.Value>, since: str) -> Vec<std.json.Value>
     if !since.is_empty() { require(moment(since) is .Some(_), "--after needs a time such as 2027-01-02T10:00:00Z")? }
     let out: Vec<std.json.Value> = []
     for remark in remarks {
-        if !std.text.ascii_lower_str(text_of(remark, "author")).contains("coderabbit") { continue }
+        if !is_rabbit(text_of(remark, "author")) { continue }
         let text = outside_text(text_of(remark, "body"))?
         let when = text_of(remark, "created_at")
         if text.is_empty() || (!since.is_empty() && !later(when, since)) { continue }
@@ -158,6 +163,7 @@ priv fn outside_text(body: str) -> str fails { Problem } {
             start = position(rest, "<!-- ai-agent-prompt:end -->", prompt) ?? rest.len()
         }
         text.push(rest[start..])
+        for tag in ["<br>", "<br/>", "<br />", "</dd>", "</div>", "</dt>", "</li>", "</p>", "</summary>"] { text = text.replace("$tag\n", tag).replace(tag, "$tag\n") }
         return tidy("Outside diff range comments ($count)\n\n${unescaped(without_tags(text.replace("<code>", "`").replace("</code>", "`")))}")
     }
     let .Some(start) = outside_start(body) else { return "" }

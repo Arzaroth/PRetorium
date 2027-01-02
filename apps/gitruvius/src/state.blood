@@ -27,7 +27,9 @@ priv fn store(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
 
 /// Writes a file that must not exist yet. False if it does. The caller holds the lock of the folder.
 priv fn keep(path: str, text: str) -> bool needs { std.sys.Fs } fails { Problem } {
-    if kind(path) is .Some(_) { return false }
+    let there = try std.sys.Fs.lstat(path)
+    if there is .Ok(_) { return false }
+    if there is .Err(why) && why.kind != .NotFound { fail problem("Cannot read $path") }
     store(path, text)?
     true
 }

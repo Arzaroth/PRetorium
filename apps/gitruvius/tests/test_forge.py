@@ -118,6 +118,9 @@ if "turns" in answer:
     turns, done = answer["turns"], len(turn.read_text()) if turn.exists() else 0
     turn.write_text("x" * (done + 1))
     answer = turns[min(done, len(turns) - 1)]
+if "meanwhile" in answer:
+    for file in (root / "state/watch").iterdir():
+        file.write_text(answer["meanwhile"])
 if "fail" in answer:
     sys.exit(answer["fail"])
 print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
@@ -129,7 +132,7 @@ print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
         (self.root / "calls").touch()
 
     def ask(self, *args, code=0, error=""):
-        known = {key: value if isinstance(value, dict) and value.keys() & {"fail", "text", "turns"} else {"ok": value} for key, value in self.answers.items()}
+        known = {key: value if isinstance(value, dict) and value.keys() & {"fail", "text", "turns", "meanwhile"} else {"ok": value} for key, value in self.answers.items()}
         (self.root / "answers").write_text(json.dumps(known))
         (self.root / "calls").write_text("")
         for turn in self.root.glob("turn *"):
@@ -305,7 +308,7 @@ class GitLab(Forge):
         self.request = {"iid": 7, "web_url": "https://git.example.org/x", "sha": HEAD, "source_branch": "topic", "target_branch": "release/1", "state": "opened",
                         "draft": False, "head_pipeline": {"status": "running"}, "detailed_merge_status": "mergeable", "changes_count": "3", "blocking_discussions_resolved": True}
         self.talk = [
-            {"id": "d1", "notes": [note("coderabbit", "Fix", position={"new_path": "b.py", "old_path": "a.py", "new_line": 4}), note("ada", "No", resolvable=False)]},
+            {"id": "d1", "notes": [note("coderabbitai", "Fix", position={"new_path": "b.py", "old_path": "a.py", "new_line": 4}), note("ada", "No", resolvable=False)]},
             {"id": "d2", "notes": [note("ada", "old", resolved=True, position={"old_path": "a.py", "old_line": 2}), note("x", "changed", system=True)]},
             {"id": "d3", "notes": [note("ada", "@coderabbitai full review")]}, {"id": "d4", "notes": [note("ada", "plain", resolvable=False)]},
             {"id": "d6", "notes": [note("ada", "@coderabbitai resolve"), note("bob", "Not yet")]},
@@ -327,7 +330,7 @@ class GitLab(Forge):
 
     def test_threads(self):
         rows = self.rows("threads")
-        self.assertEqual(rows[0], {"id": "d1", "author": "coderabbit", "source": "bot", "file": "b.py", "line": 4, "resolved": False, "outdated": False, "url": None,
+        self.assertEqual(rows[0], {"id": "d1", "author": "coderabbitai", "source": "bot", "file": "b.py", "line": 4, "resolved": False, "outdated": False, "url": None,
                                    "replies": 1, "body": "Fix", "thread": [{"author": "ada", "body": "No"}]})
         self.assertEqual([(row["id"], row["file"], row["line"], row["resolved"], row["outdated"]) for row in rows[1:]], [("d2", "a.py", 2, True, True), ("d6", None, None, False, True), ("d5", None, None, False, True)])
 
@@ -380,6 +383,8 @@ class Reviewer(Forge):
     def test_findings_outside_the_diff(self):
         self.assertEqual(self.outside(OUTSIDE), [{"id": "1", "created_at": "2027-01-02T10:00:00Z", "text": READABLE}])
         self.assertEqual([row["text"] for row in self.outside(LAYOUT)], [FOLDED])
+        short = f"<details>{BADGE.format('Outside diff', 1)}<dl><dt>a.py:10</dt><dd>Fix this<br>Then that</dd></dl></details>"
+        self.assertEqual(self.outside(short)[0]["text"], "Outside diff range comments (1)\n\na.py:10\nFix this\nThen that")
         for cut in ("\n</dd></dl>\n</details>\n\n<details>", "<!-- ai-agent-prompt:end"):
             self.assertTrue(self.outside(LAYOUT.split(cut)[0])[0]["text"].startswith(FOLDED[:60]))
         for author in ("ada", "helper[bot]"):

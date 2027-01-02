@@ -39,7 +39,7 @@ priv fn messages(body: str) -> Vec<str> fails { Problem } {
         ("done", COUNT), ("clean", r"No actionable comments were generated"),
         ("skip", r"Too many files|files exceed the limit"), ("already", r"Already reviewed the last commit"),
         ("inprogress", r"Currently processing new changes|review in progress|Currently reviewing|Review triggered"),
-        ("ratelimit", r"(?i)Review limit reached|rate limited by coderabbit"), ("failed", r"Action failed\W+Review failed|Review failed\."), ("needsreq", r"Auto reviews are disabled"),
+        ("ratelimit", r"(?i)Review limit reached|rate limited by coderabbit|reply is rate limited"), ("failed", r"Action failed\W+Review failed|Review failed\."), ("needsreq", r"Auto reviews are disabled"),
     ] { if matched(pattern, body)? { out.push(name.clone()) } }
     if body.contains("<!-- This is an auto-generated comment: skip review by coderabbit.ai -->") && !out.contains("skip") && !out.contains("needsreq") { out.push("skipped") }
     if out.is_empty() && (outside_start(body) is .Some(_) || body.contains("<!-- actionable-findings-layout:")) { out.push("outside") }
@@ -71,7 +71,7 @@ priv fn wait_in(body: str) -> Option<i64> fails { Problem } {
 priv fn opinion(remarks: Vec<std.json.Value>, head: str, since: str, ignored: Vec<str>) -> Opinion fails { Problem } {
     let out = Opinion {}
     let start = moment(since)
-    let bots = remarks.filter({ remark => std.text.ascii_lower_str(text_of(remark, "author")).contains("coderabbit") })
+    let bots = remarks.filter({ remark => is_rabbit(text_of(remark, "author")) })
     let recent: Vec<std.json.Value> = []
     for remark in bots {
         if start is .Some(from) { if said_at(remark) is .Some(when) && when > from { recent.push(remark.clone()) } } else { recent.push(remark.clone()) }
