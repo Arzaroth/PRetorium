@@ -30,7 +30,7 @@ fn announce(home: str, p: Pull, path: str, state: str) needs { std.sys.Host } fa
 fn recover(mut row: Revision, home: str, p: Pull, path: str, old: str, skip: bool) needs { std.sys.Host } fails { Problem } {
     let state = old.clone()
     if !skip && text(state,"skipped") == p.head {
-        status(home,p,"error","Not reviewed · No attempts remain","",false)?
+        let _ = status(home,p,"error","Not reviewed · No attempts remain","",false)?
         state = change(change(state,"skipped",""),"baseline_head",q(p.head))
         save(path,state)?
     }
@@ -110,7 +110,7 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         if text(result,"reason") == "range" { decline(home,p,result,false)? }
         if yes(result,"evidence_only") { let _ = publish(home,p,result,[],skip) catch { Problem { .. } => Report { summary: "",link: "" } } }
         if skip {
-            status(home,p,"success","Skipped by the PR description","",false)?
+            let _ = status(home,p,"success","Skipped by the PR description","",false)?
             upsert(home,p,comments,"\x60${clip(p.head,12)}\x60 · Model review skipped by the PR description.",true,false)?
             state = change(change(state,"too_large",""),"skipped",q(p.head))
         } else { state = change(state,"baseline_head",q(p.head)) }
@@ -135,19 +135,23 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         }
         let report = publish(home,p,result,history,skip)?
         let description = "${verdict(result)} · ${number(result,"files")} reviewed · ${number(result,"excluded")} excluded · ${n} findings"
-        let settled = obj([pair("ledger",state),kv("description",description),kv("link",report.link)])
+        let settled = obj([pair("ledger",state),kv("description",description),kv("link",report.link),kv("summary",report.summary)])
         save(file,obj([kv("head",p.head),kv("base",p.base),pair("result",input),pair("settled",settled)]))?
-        upsert(home,p,latest(home,p,skip)?,report.summary,false,true)?
-        settle(home,p,file,settled,comments)?
+        deliver(home,p,file,settled,skip)?
         return
     }
     save(path,state)?
     remove(file)?
 }
+fn deliver(home: str, p: Pull, file: str, settled: str, skip: bool) needs { std.sys.Host } fails { Problem } {
+    let comments = latest(home,p,skip)?
+    upsert(home,p,comments,text(settled,"summary"),false,true)?
+    settle(home,p,file,settled,comments)?
+}
 fn settle(home: str, p: Pull, file: str, settled: str, comments: Vec<str>) needs { std.sys.Host } fails { Problem } {
     save("${file}.history",get(settled,"ledger"))?
-    status(home,p,"success",text(settled,"description"),text(settled,"link"),false)?
-    remove(file)?
+    if status(home,p,"success",text(settled,"description"),text(settled,"link"),false)? { remove(file)? }
+    else { std.sys.Stdio.eprintln("${p.repo} #${p.id} review status refused, kept for the next scan") }
     upsert(home,p,comments,"Superseded by the review of \x60${clip(p.head,12)}\x60.",true,false) catch { Problem { .. } => std.sys.Stdio.eprintln("Notice unavailable") }
 }
 /// Finishes a review whose comment was posted before the publisher stopped.
@@ -169,6 +173,11 @@ fn process(mut board: Board, mut row: Revision, home: str, directory: str, p: Pu
     let .Some(access) = eligible(home,p,item)? else { return }
     let pending = state_file(file)?
     let state = state_file(path)?
+    let settled = get(pending,"settled")
+    if settled != "" && !access.skip && text(pending,"head") == p.head && text(pending,"base") == p.base {
+        deliver(home,p,file,settled,false)?
+        return
+    }
     let missing = state == "" && marked(access.comments,p.prefix)
     if get(state,"attempted") == "" {
         state = change(state,"attempted",array(attempts(state,pending)))
@@ -180,7 +189,7 @@ fn process(mut board: Board, mut row: Revision, home: str, directory: str, p: Pu
     if result == "" { return }
     finish(mut row,home,p,file,result,access.skip) catch {
         Problem { message } => {
-            if message != "stale" { status(home,p,"error","Review or publication incomplete","",false)? }
+            if message != "stale" { let _ = status(home,p,"error","Review or publication incomplete","",false)? }
             fail problem(message)
         }
     }

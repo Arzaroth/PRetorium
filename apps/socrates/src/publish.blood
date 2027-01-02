@@ -110,6 +110,6 @@ fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> Rep
 fn decline(home: str, p: Pull, report: str, retry: bool) needs { std.sys.Host } fails { Problem } {
     let comments = latest(home,p,false)?
     let reason = cause(report)
-    status(home,p,"error","Not reviewed · ${reason}","",false)?
+    let _ = status(home,p,"error","Not reviewed · ${reason}","",false)?
     upsert(home,p,comments,"### sOCRates · Not reviewed\n\n\x60${clip(p.head,12)}\x60 · ${reason}\n\n${advice(report,retry)}",true,true)?
 }

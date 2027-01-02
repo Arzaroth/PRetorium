@@ -231,11 +231,22 @@ priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem,
         if next != h.pr { socrates.save(LEDGER,socrates.change(socrates.load(LEDGER)?,"history",""))? }
         let more = scan("posted",next,true)?
         assert more.len() == (if next == h.pr { 0 } else { 1 })
+        if next == h.pr { assert events("/reviews")?.is_empty() && events("/comments")?.is_empty() }
+        else { assert socrates.text(more[0],"previous") == h.head }
         let settled = events("/statuses/${h.head}")?
         assert settled.len() == 1 && socrates.text(settled[0],"state") == "success"
         assert socrates.text(settled[0],"description").ends_with(" · 1 findings")
         assert !std.sys.Fs.exists(PENDING)? && socrates.text(socrates.list(socrates.load(LEDGER)?,"history")[0],"head") == h.head
     }
+    reset("")?
+    let _ = scan("forbidden",h.pr,true)?
+    assert std.sys.Fs.exists(PENDING)? && scan("posted",h.pr,true)?.is_empty()
+    assert events("/statuses/${h.head}")?.len() == 1 && !std.sys.Fs.exists(PENDING)?
+    reset("")?
+    let _ = scan("unposted",h.pr,false)?
+    let committed = socrates.load(LEDGER)?
+    assert scan("normal",h.pr,true)?.is_empty() && socrates.load(LEDGER)? == committed
+    assert events("/comments")?.len() == 1 && events("/reviews")?.is_empty() && !std.sys.Fs.exists(PENDING)?
     socrates.remove("reviews.json")?
     for scenario in ["fallback","forbidden","empty","silent","range"] {
         reset("")?
