@@ -79,15 +79,19 @@ class Links(Handbook):
             ("mailto:a@b.c", ""), ("#here", ""), ("?q", ""), ("../build/", ""), ("../build/.", ""), ("..", ""), ("a+b:c", ""),
             ("https://[bad", "invalid URL"), ("../../private", "invalid local target"), ("/../private", "invalid local target"),
             ("../outside/repo/AGENTS.md", "invalid local alias"), ("../outside/x", "invalid local target"),
-            ("../rooted/guide%20book.md", "invalid local alias rooted"), ("../loop", "invalid local target"), ("../slash", "invalid local target"),
+            ("../rooted/guide%20book.md", "invalid local alias rooted"), ("../loop", "invalid local target"),
             ("gone/../../AGENTS.md", "invalid local target"), ("../AGENTS.md/x", "invalid local target"),
-            ("../AGENTS.md/../AGENTS.md", "invalid local target"), ("///missing.md", "missing missing.md"), ("///AGENTS.md", ""),
+            ("///missing.md", "missing missing.md"), ("///AGENTS.md", ""),
             ("manifest.json/", "not a directory"), ("manifest.json/.", "not a directory"), ("gone.md", "missing brain/gone.md"),
             ("1a:b", "missing brain/1a:b"), ("a%ffb", "missing"),
         ):
             with self.subTest(target=target):
                 self.index(f"[topic](topic.md) [x]({target})")
                 self.brain(ok=not says, says=says)
+        for target in ("../slash", "../AGENTS.md/../AGENTS.md"):
+            with self.subTest("The helper accepts these before Python 3.13", target=target):
+                self.index(f"[topic](topic.md) [x]({target})")
+                self.assertEqual(self.ours("brain", "check").stderr, f"brain/BRAIN.md:2 invalid local target brain/{target}\n")
 
     def test_ignored_files_are_not_part_of_the_checkout(self):
         self.write(".gitignore", "build/\nbrain/local.md\n")
