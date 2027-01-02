@@ -25,23 +25,31 @@ priv fn produced(path: str) -> bool {
 
 priv fn kept(listing: str) -> Vec<str> { split(listing).filter { path => !produced(path) } }
 
+/// Whether the path is a regular file in the checkout, after following links.
+priv fn readable(path: str) -> bool needs { std.sys.Fs } {
+    let home = std.sys.Fs.resolve(".") catch { std.sys.IoError { .. } => return false }
+    let target = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }
+    target.starts_with("$home/") && kind(target) == .Some(.File)
+}
+
 /// What changed: an explicit range, else the last merged branch, else the last commit.
 priv fn span_of(since: str, full: bool) -> Scope needs { std.sys.Process } fails { Problem } {
     if full { return Scope { range: "", label: "full" } }
     if !since.is_empty() { return Scope { range: "$since..HEAD", label: "since $since" } }
     let merge = std.text.split_whitespace(attempt(["log", "--merges", "-1", "--format=%H %P"])?)
     if merge.len() >= 3 { return Scope { range: "${merge[1]}..${merge[0]}", label: "last merged branch (${merge[0][0..9]})" } }
-    let last = attempt(["log", "-1", "--format=%H"])?.trim().clone()
-    if last.is_empty() { Scope { range: "", label: "empty repo" } }
-    else { Scope { range: "$last~1..$last", label: "last commit (${last[0..9]})" } }
+    let last = std.text.split_whitespace(attempt(["log", "-1", "--format=%H %P"])?)
+    if last.is_empty() { return Scope { range: "", label: "empty repo" } }
+    require(last.len() > 1 || attempt(["rev-parse", "--is-shallow-repository"])?.trim() != "true", "The last commit has no parent here. Run git fetch --unshallow")?
+    Scope { range: if last.len() == 1 { "" } else { "${last[0]}~1..${last[0]}" }, label: "last commit (${last[0][0..9]})" }
 }
 
 priv fn touched(span: Scope) -> Vec<str> needs { std.sys.Process } fails { Problem } {
     kept(if span.range.is_empty() { attempt(["ls-files", "-z"])? } else { attempt(["diff", "--name-only", "-z", span.range.clone()])? })
 }
 
-priv fn documents() -> Vec<str> needs { std.sys.Process } fails { Problem } {
-    kept(attempt(["ls-files", "-z"])?).filter { path => documentary(path) }
+priv fn documents() -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    kept(attempt(["ls-files", "-z"])?).filter { path => documentary(path) && readable(path) }
 }
 
 priv fn docs_scope(since: str, full: bool) -> Report needs { std.sys.Process } fails { Problem } {
@@ -62,7 +70,6 @@ priv fn docs_markers() -> Report needs { std.sys.Fs, std.sys.Process } fails { P
     let out = ""
     let count: u64 = 0
     for path in documents()? {
-        if !regular(path) { continue }
         let text = lossy(path)?
         let head = text[0..text.floor_char_boundary(if text.len() < 4000 { text.len() } else { 4000 })].clone()
         let .Some(found) = marker.captures(head) else { continue }
@@ -81,7 +88,6 @@ priv fn docs_impacted(since: str, full: bool) -> Report needs { std.sys.Fs, std.
     let rows = ""
     let count: u64 = 0
     for path in documents()? {
-        if !regular(path) { continue }
         let text = lossy(path)?
         let hits = changed.filter { file => text.contains(file) }
         if hits.is_empty() { continue }
@@ -98,7 +104,7 @@ priv fn docs_impacted(since: str, full: bool) -> Report needs { std.sys.Fs, std.
     answered(out, count > 0)
 }
 
-priv struct Finding { page: str, line: u64, kind: str, target: str }
+priv struct Finding { page: str, line: u64, kind: str, target: str, places: Vec<str> }
 
 /// Histories name files that are gone and plans name files that do not exist yet.
 priv fn narrative(path: str) -> bool {
@@ -141,7 +147,7 @@ priv fn broken_links(path: str, tracked: Vec<str>) -> Vec<Finding> needs { std.s
         let .Local { path: found } = destination(link.target) else { continue }
         let target = after(found, "./") ?? found.clone()
         let place = if target.starts_with("/") { ".$target" } else { "$folder$target" }
-        if !present(place) { out.push(Finding { page: path.clone(), line: link.line, kind: "link", target }) }
+        if !present(place) { out.push(Finding { page: path.clone(), line: link.line, kind: "link", target, places: [place] }) }
     }
     if !narrative(path) {
         for code in page.codes {
@@ -149,25 +155,28 @@ priv fn broken_links(path: str, tracked: Vec<str>) -> Vec<Finding> needs { std.s
             if !names_source(text) { continue }
             let target = after(text, "./") ?? text
             if present(target) || present("$folder$target") || tracked.any({ name => name == target || name.ends_with("/$target") }) { continue }
-            out.push(Finding { page: path.clone(), line: code.line, kind: "source", target })
+            out.push(Finding { page: path.clone(), line: code.line, kind: "source", target, places: [target.clone(), "$folder$target"] })
         }
     }
     out.sort_by { a, b => a.line.cmp(b.line) }
     out
 }
 
+priv fn ignored(places: Vec<str>) -> bool needs { std.sys.Process } fails { Problem } {
+    for place in places { if run("git", ["check-ignore", "-q", "--", place.clone()])?.status == (.Code { code: 0 }) { return true } }
+    false
+}
+
 priv fn docs_links(only: str) -> Report needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     let tracked = split(attempt(["ls-files", "-z"])?)
     let found: Vec<Finding> = []
+    require(only.is_empty() || readable(only), "Cannot read $only in this checkout")?
     let pages: Vec<str> = if only.is_empty() { documents()? } else { [only.clone()] }
-    for path in pages { if regular(path) { found.append_move(move broken_links(path, tracked)?) } }
-    let args: Vec<str> = ["-c", "core.quotePath=false", "check-ignore", "--"]
-    for item in found { if !args.contains(item.target) { args.push(item.target.clone()) } }
-    let ignored: Vec<str> = if found.is_empty() { [] } else { run("git", args)?.stdout.split("\n") }
+    for path in pages { found.append_move(move broken_links(path, tracked)?) }
     let out = ""
     let count: u64 = 0
     for item in found {
-        if ignored.contains(item.target) { continue }
+        if ignored(item.places)? { continue }
         count += 1
         out.push(row([("kind", item.kind.clone()), ("doc", item.page.clone()), ("line", "${item.line}"), ("target", item.target.clone())]))
     }

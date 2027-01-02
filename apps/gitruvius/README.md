@@ -33,7 +33,8 @@ Gitruvius reads Markdown with a CommonMark parser, where the helpers approximate
 The handbook check therefore ignores links inside comments and HTML blocks, and the
 outer link of two nested ones. `docs links` also ignores links inside code blocks. It
 looks up a link that starts with `/` from the root of the repository. `docs` commands run in the
-current directory and have no `--dir` option.
+current directory and have no `--dir` option. They read only documents inside the
+checkout and count every file of a repository with a single commit as changed.
 
 ## Check
 

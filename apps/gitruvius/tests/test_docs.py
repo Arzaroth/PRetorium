@@ -22,6 +22,18 @@ class Docs(Parity):
         self.write("dist/out.js", "")
         self.base = self.commit("first")
 
+    def test_a_first_commit_changes_everything(self):
+        self.git("checkout", "-q", "--orphan", "first")
+        first = self.commit("first")
+        rows = self.docs("scope")
+        self.assertEqual(rows[0]["scope"], f"last commit ({first[:9]})")
+        self.assertEqual((rows[0]["changed"], rows[0]["code"]), ("4", "2"))
+        self.assertEqual(self.docs("impacted")[-1]["result"], "found")
+        self.commit("second")
+        self.git("clone", "-q", "--depth", "1", f"file://{self.repo}", str(self.root / "shallow"))
+        self.repo = self.root / "shallow"
+        self.assertIn("git fetch --unshallow", self.ours("docs", "scope").stderr)
+
     def test_scope(self):
         self.write("b c.py", "y")
         self.write("brain/dms.md", "new\n")
@@ -98,3 +110,29 @@ class Docs(Parity):
             {"result": "broken", "count": "4"},
         ])
         self.assertEqual(self.docs("links", "--docs", "brain/client.md"), [{"result": "clean", "count": "0"}])
+
+    def test_ignored_targets_are_judged_by_their_path(self):
+        self.write(".gitignore", "/gone.md\n/brain/made.md\n")
+        self.write("brain/dms.md", "[x](gone.md) [y](../gone.md) [z](made.md) [out](../../../gone.md) `brain/made.md/x.ts`")
+        self.commit("ignored")
+        rows = self.docs("links", ok=False)
+        self.assertEqual([row.get("target") for row in rows], ["gone.md", "../../../gone.md", None])
+
+    def test_documents_stay_inside_the_checkout(self):
+        (self.root / "private.md").write_text("as of 2026-02-01 apps/web/server/api/x.ts [x](secret.md)")
+        (self.repo / "link.md").symlink_to("../private.md")
+        self.commit("link")
+        self.docs("markers", ok=False)
+        self.assertEqual(len(self.docs("impacted", "--full")), 3)
+        self.docs("links")
+        for path in ("link.md", "../private.md", "gone.md"):
+            result = self.ours("docs", "links", "--docs", path)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", f"Cannot read {path} in this checkout\n"))
+
+    def test_options_cannot_reach_git(self):
+        for option in (["--since=--output=../report"], ["--since", "--output=../report"], ["--since"], ["--since", "HEAD", "--full"],
+                       ["--full", "--since=HEAD"]):
+            self.assertEqual(self.ours("docs", "scope", *option).returncode, 2, option)
+        for command in (["review", "limits"], ["decisions", "check"], ["brain", "check"]):
+            self.assertEqual(self.ours(*command, "--base=--output=../report").returncode, 2, command)
+        self.assertFalse((self.root / "report").exists())
