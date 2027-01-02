@@ -21,12 +21,15 @@ priv fn nodes(pr: std.json.Value, key: str) -> Vec<std.json.Value> fails { Fault
     items(get(group, "nodes")?)?
 }
 
+/// The count was plain text until the end of 2026. Now it is a link, and missing if no finding is inline.
 priv fn verdict(body: str) -> bool {
     if body.contains("No actionable comments were generated") { return true }
+    if body.contains("<!-- actionable-findings-layout:v1 -->") && body.contains("<!-- review-body-findings -->") { return true }
     let pieces = body.split("Actionable comments posted: ")
     for i in 1..pieces.len() {
         let s = pieces[i]
-        if !s.is_empty() && s.byte(0) >= 48 && s.byte(0) <= 57 { return true }
+        let at: u64 = if s.starts_with("[") { 1 } else { 0 }
+        if s.len() > at && s.byte(at) >= 48 && s.byte(at) <= 57 { return true }
     }
     false
 }
@@ -121,6 +124,11 @@ priv fn feedback(p: Policy, n: u64, base: str, head: str) -> str needs { std.sys
 
 test "CodeRabbit verdict requires an actual count or explicit zero" {
     assert verdict("Actionable comments posted: 2")
+    assert verdict("#### Actionable comments posted: [18](<https://example.com>)")
+    assert verdict("<!-- actionable-findings-layout:v1 -->\n\n<!-- review-body-findings -->")
     assert !verdict("Actionable comments posted: pending")
+    assert !verdict("Actionable comments posted: [pending](<https://example.com>)")
+    assert !verdict("Actionable comments posted: [")
+    assert !verdict("<!-- actionable-findings-layout:v1 -->")
     assert verdict("No actionable comments were generated")
 }
