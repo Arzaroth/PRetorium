@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from threading import Lock
 
-from .engine import Retry, Stop, converse, digest, executable, failure
+from .engine import Lost, Retry, Stop, converse, digest, executable, failure
 
 JAIL = ("/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/")
 EFFECTS = ("insert", "change", "prepare", "dispatch", "merge")
@@ -83,24 +83,51 @@ class Unrecorded(Exception):
     pass
 
 
+def answered(value):
+    if not isinstance(value, dict):
+        return False
+    if list(value) == ["ok"]:
+        return True
+    return sorted(value) == ["error", "kind"] and all(
+        isinstance(text, str) for text in value.values()
+    )
+
+
+def asked(value):
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and isinstance(value[0], str)
+        and isinstance(value[1], list)
+    )
+
+
 def load(path):
-    text = path.read_text()
     try:
-        first, *lines = [json.loads(line) for line in text.splitlines()]
+        lines = [json.loads(line) for line in path.read_text().splitlines()]
     except ValueError:
-        raise Unrecorded("Recording is empty or damaged") from None
-    if first.get("trace") != 1 or first.get("service") != "mergeval":
+        raise Unrecorded("Recording is damaged") from None
+    if not lines or not all(isinstance(line, dict) for line in lines):
+        raise Unrecorded("Recording is empty or damaged")
+    first, *lines = lines
+    if (
+        first.get("trace") != 1
+        or first.get("service") != "mergeval"
+        or not isinstance(first.get("request"), dict)
+    ):
         raise Unrecorded("Not a Mergeval recording")
-    if not lines or list(lines[-1]) != ["end"]:
+    if not lines or not answered(lines[-1].get("end")):
         raise Unrecorded("Recording has no outcome")
     *lines, end = lines
-    asks, replies = lines[::2], lines[1::2]
-    if [list(line) for line in lines] != [["ask"], ["reply"]] * len(asks):
+    asks = [line.get("ask") for line in lines[::2]]
+    replies = [line.get("reply") for line in lines[1::2]]
+    if (
+        len(asks) != len(replies)
+        or not all(map(asked, asks))
+        or not all(map(answered, replies))
+    ):
         raise Unrecorded("Recording has a gap")
-    calls = [
-        (line["ask"], reply["reply"]) for line, reply in zip(asks, replies, strict=True)
-    ]
-    return first["request"], calls, end["end"]
+    return first["request"], list(zip(asks, replies, strict=True)), end["end"]
 
 
 def same(left, right):
@@ -133,6 +160,8 @@ def compare(path, engine):
 
     try:
         actual = {"ok": converse([*JAIL, engine.resolve()], request, answer)}
+    except Lost:
+        raise Unrecorded("The engine did not finish") from None
     except (Stop, Retry) as error:
         actual = {"error": str(error), "kind": failure(error)}
     if effects:

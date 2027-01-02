@@ -21,6 +21,10 @@ class Refused(Stop):
     pass
 
 
+class Lost(Stop):
+    pass
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -63,14 +67,14 @@ def converse(command, request, answer):
             frame = child.stdout.readline(67108865)
             if not frame.endswith(b"\n"):
                 child.kill()
-                raise Stop("Blood engine stopped or exceeded the frame limit")
+                raise Lost("Blood engine stopped or exceeded the frame limit")
             action, args = json.loads(frame)
             if action == "error":
                 kind, reason = args
                 raise {"retry": Retry, "refused": Refused}.get(kind, Stop)(reason)
             if action == "done":
                 if child.wait():
-                    raise Stop("Blood engine exited unsuccessfully")
+                    raise Lost("Blood engine exited unsuccessfully")
                 return args
             reply = answer(action, args)
 
@@ -106,6 +110,8 @@ def invoke(op, api=None, handlers=None, **data):
 
         try:
             result = converse([executable()[0]], request, answer)
+        except Lost:
+            raise
         except (Stop, Retry) as exc:
             note(end={"error": str(exc), "kind": failure(exc)})
             raise

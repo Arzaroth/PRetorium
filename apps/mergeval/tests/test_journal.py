@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from mergeval import service
-from mergeval.engine import Stop
+from mergeval.engine import Stop, invoke
 from mergeval.journal import JAIL, Journal
 from mergeval.policy import Retry
 from mergeval.queue import Queue
@@ -149,12 +149,15 @@ def test_lost_reply_is_recorded(tmp_path, capsys):
 
 def test_damaged_recording_is_incomplete(merged, tmp_path, capsys):
     bad = []
-    for n, text in enumerate(["", '{"trace": 1', '{"trace": 2}\n']):
+    head = '{"trace": 1, "service": "mergeval"'
+    for n, text in enumerate(
+        ["", '{"trace": 1', '{"trace": 2}\n', "null\n", head + "}\n"]
+    ):
         bad.append(tmp_path / str(n))
         bad[-1].write_text(text)
     code, rows = outcome(capsys, *bad, merged[0])
     assert code == 1
-    assert [row["result"] for row in rows] == ["incomplete"] * 3 + ["same"]
+    assert [row["result"] for row in rows] == ["incomplete"] * 5 + ["same"]
 
 
 @pytest.mark.parametrize("action", ["digest", "read", "merge"])
@@ -168,6 +171,39 @@ def test_gap_is_incomplete_even_with_an_outcome(merged, capsys, action):
     rewrite(path, drop)
     code, (row,) = outcome(capsys, path)
     assert code == 1 and row["detail"] == "Recording has a gap"
+
+
+@pytest.mark.parametrize("line", [None, {"reply": None}, {"reply": {}}, {"ask": []}])
+def test_malformed_line_is_incomplete(merged, capsys, line):
+    path = merging(merged)
+    at = 1 if line and "ask" in line else 2
+    rewrite(path, lambda lines: lines[:at] + [line] + lines[at + 1 :])
+    code, (row,) = outcome(capsys, path)
+    assert code == 1 and row["result"] == "incomplete"
+
+
+@pytest.mark.parametrize("end", [None, {}, {"ok": None, "error": "x"}, {"error": 1}])
+def test_malformed_outcome_is_incomplete(merged, capsys, end):
+    rewrite(merged[0], lambda lines: lines[:-1] + [{"end": end}])
+    code, (row,) = outcome(capsys, merged[0])
+    assert code == 1 and row["detail"] == "Recording has no outcome"
+
+
+def test_lost_engine_never_counts_as_a_decision(merged, tmp_path, monkeypatch, capsys):
+    engine = tmp_path / "engine"
+    engine.write_text("#!/bin/sh\nread line\n")
+    engine.chmod(0o700)
+    with pytest.raises(SystemExit):
+        service.main(["replay", "--engine", str(engine), str(merged[0])])
+    (row,) = json.loads(capsys.readouterr().out)
+    assert row["result"] == "incomplete" and "did not finish" in row["detail"]
+    api = Fake()
+    api.journal = Journal(tmp_path / "lost", 1 << 20)
+    monkeypatch.setattr("mergeval.engine.executable", lambda: (engine, None))
+    with pytest.raises(Stop, match="stopped"):
+        invoke("snapshot", api, number=1, head=HEAD)
+    (path,) = (tmp_path / "lost").iterdir()
+    assert '"end"' not in path.read_text()
 
 
 def test_types_matter(merged, capsys):
