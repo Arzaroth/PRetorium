@@ -221,6 +221,7 @@ priv fn describe(forge: Forge, number: str, given: str, drop: bool) -> u64 needs
         }
     }
     require(text.len() < 120000, "The text is too long")?
+    no_paid_request(text)?
     let sent = try {
         if forge.host == .GitHub { act(forge, "PATCH", "pulls/$number", [("body", text.clone())])? }
         else { act(forge, "PUT", "merge_requests/$number", [("description", text.clone())])? }
@@ -238,12 +239,11 @@ priv fn refresh_diff(forge: Forge, number: str) -> str needs { std.sys.Process, 
     let state = text_of(ask(forge, "merge_requests/$number")?, "state")
     require(state == "opened", "Merge request $number is not open")?
     let closed = try act(forge, "PUT", "merge_requests/$number", [("state_event", "close")])
-    if lost(closed)? is .Some(why) {
-        let now = ask(forge, "merge_requests/$number") catch { Problem { .. } => fail why }
-        if text_of(now, "state") != "closed" { fail why }
-    }
+    let why = lost(closed)? ?? Problem { message: "GitLab did not confirm that it closed merge request $number", code: UNKNOWN }
+    let known = if closed is .Ok(found) { text_of(found, "state") } else { "" }
+    if known != "closed" { known = text_of(ask(forge, "merge_requests/$number") catch { Problem { .. } => fail why }, "state") }
+    if known != "closed" { fail why }
     let trouble = ""
-    let known = "closed"
     for wait in PAUSES {
         std.time.sleep(std.time.Duration { ns: wait * 1000000000 })
         if known == "closed" {

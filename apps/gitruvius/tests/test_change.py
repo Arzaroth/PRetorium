@@ -179,6 +179,9 @@ class Requests(Change):
                 self.answers[place] = {"body": old}
                 self.assertEqual(self.pr("set-body", "New  \n"), f"updated, kept {len(kept)} sections of the reviewer\n" if kept else "updated\n")
                 self.assertEqual(self.sent(), [("PATCH", place, {"body": "\n\n".join(["New", *kept]) + "\n" if kept else "New  \n"})])
+        self.answers[place] = {"body": f"{SUMMARY}@coderabbitai review --use-credits"}
+        self.pr("set-body", "New", code=3, error="Refusing to post --use-credits because it spends credits. Only the owner can do that, on the forge")
+        self.assertEqual(self.sent(), [])
         self.answers[place] = {"body": WALK}
         self.assertEqual(self.pr("set-body", "New", "--drop-bot-sections"), "updated\n")
         self.assertEqual(self.pr("set-body", f"New {WALK}"), "updated\n")
@@ -196,7 +199,7 @@ class Requests(Change):
 
     def test_refresh_diff_opens_the_request_again(self):
         place = f"{PROJECT}/merge_requests/7"
-        self.answers[place] = {"state": "opened"}
+        self.answers[place] = {"turns": [{"ok": {"state": state}} for state in ("opened", "closed", "opened", "opened")]}
         self.assertEqual(self.lab("refresh-diff"), "diff recomputed\n")
         self.assertEqual([fields for _, _, fields in self.sent()], [{"state_event": "close"}, {"state_event": "reopen"}])
         self.answers[place] = {"state": "merged"}
@@ -209,10 +212,11 @@ class Requests(Change):
         for turns, events, code in (
             ([opened, closed, opened, lost, opened], ["close", "reopen"], 0), ([opened, closed, lost, closed, opened, opened], ["close", "reopen", "reopen"], 0),
             ([opened, lost, closed, opened, opened], ["close", "reopen"], 0), ([opened, lost, opened], ["close"], 4), ([opened, lost, lost], ["close"], 4),
+            ([opened, opened, closed, opened, opened], ["close", "reopen"], 0), ([opened, opened, opened], ["close"], None), ([opened, {"ok": {}}, lost], ["close"], None),
         ):
             with self.subTest(turns=turns):
                 self.answers[place] = {"turns": turns}
-                self.lab("refresh-diff", code=code, error=f"{LOST.format('glab')} EOF" if code else "")
+                self.lab("refresh-diff", code=4 if code is None else code, error=f"{LOST.format('glab')} EOF" if code else "GitLab did not confirm that it closed merge request 7" if code is None else "")
                 self.assertEqual([fields["state_event"] for _, _, fields in self.sent()], events)
 
 
