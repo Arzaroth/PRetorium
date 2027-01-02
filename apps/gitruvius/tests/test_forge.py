@@ -80,6 +80,11 @@ with (root / "calls").open("a") as log:
     log.write(json.dumps([{name!r}, args, {{k: v for k, v in os.environ.items() if k in ("GH_TOKEN", "GITLAB_TOKEN")}}]) + "\\n")
 key = " ".join([args[3], *(a for a in args if a[:2] in ("t=", "c="))]) if args[3:4] == ["graphql"] else args[-1] if args[0] == "api" else " ".join([{name!r}, *args])
 answer = json.loads((root / "answers").read_text()).get(key, {{"fail": "HTTP 404"}})
+if "turns" in answer:
+    turn = root / ("turn " + key.replace("/", "-"))
+    turns, done = answer["turns"], len(turn.read_text()) if turn.exists() else 0
+    turn.write_text("x" * (done + 1))
+    answer = turns[min(done, len(turns) - 1)]
 if "fail" in answer:
     sys.exit(answer["fail"])
 print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
@@ -91,12 +96,15 @@ print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
         (self.root / "calls").touch()
 
     def ask(self, *args, code=0, error=""):
-        known = {key: value if isinstance(value, dict) and value.keys() & {"fail", "text"} else {"ok": value} for key, value in self.answers.items()}
+        known = {key: value if isinstance(value, dict) and value.keys() & {"fail", "text", "turns"} else {"ok": value} for key, value in self.answers.items()}
         (self.root / "answers").write_text(json.dumps(known))
         (self.root / "calls").write_text("")
+        for turn in self.root.glob("turn *"):
+            turn.unlink()
         result = self.ours(*args)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-        self.assertEqual(result.stderr, error and error + "\n")
+        if error is not None:
+            self.assertEqual(result.stderr, error and error + "\n")
         return result.stdout
 
     def calls(self):

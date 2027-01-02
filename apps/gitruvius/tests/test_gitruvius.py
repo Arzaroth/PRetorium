@@ -40,6 +40,8 @@ def record(number="0101", kind="Rule", status="active", extra=""):
 class Parity(unittest.TestCase):
     """Runs the frozen helper and Gitruvius on the same repository."""
 
+    typed = ""
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.repo = self.root / "repo"
@@ -72,10 +74,10 @@ class Parity(unittest.TestCase):
         for _ in range(8):
             process = subprocess.Popen(
                 [*tracer, PROGRAM, *args], cwd=self.repo, env=self.env, start_new_session=True,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
-                out, err = process.communicate(timeout=20)
+                out, err = process.communicate(self.typed, timeout=20)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.communicate()

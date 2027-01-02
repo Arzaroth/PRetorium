@@ -37,11 +37,21 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr approvals NUMBER --repo REPOSITORY` | Prints the approvals and requested changes as JSON lines. |
 | `gitruvius pr body NUMBER --repo REPOSITORY` | Prints the description. |
 | `gitruvius pr review-status NUMBER --repo REPOSITORY` | Tells whether CodeRabbit is reviewing the head now. |
+| `gitruvius pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]` | Opens a PR and prints its number. |
+| `gitruvius pr set-body NUMBER TEXT --repo REPOSITORY [--drop-bot-sections]` | Replaces the description and keeps what CodeRabbit wrote in it. |
+| `gitruvius pr comment NUMBER TEXT --repo REPOSITORY` | Posts a comment. |
+| `gitruvius pr reply NUMBER THREAD TEXT --repo REPOSITORY` | Answers a review thread of that PR. |
+| `gitruvius pr resolve NUMBER THREAD --repo REPOSITORY` | Resolves a review thread of that PR. |
+| `gitruvius pr review-comment NUMBER TEXT --file FILE --line LINE --repo REPOSITORY` | Comments on a line of the diff. |
+| `gitruvius pr trigger NUMBER [coderabbit \| coderabbit-full] --repo REPOSITORY [--force]` | Asks CodeRabbit for a review, unless it is already reviewing the head. |
+| `gitruvius pr merge NUMBER --head COMMIT --repo REPOSITORY [--squash] [--keep-branch]` | Merges exactly that commit and deletes its branch. |
+| `gitruvius pr rebase NUMBER --repo REPOSITORY` | Asks the forge to update the branch. |
+| `gitruvius pr refresh-diff NUMBER --repo REPOSITORY` | Closes and opens a GitLab merge request again so that it computes the diff. |
 
 Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
-commands, `release watch` and `audit --remote` contact a forge. They only read, through `gh`
-or `glab` and its login. The exit status is 0 for success, 1 for a refusal
-or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
+commands, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
+The ten commands from `pr create` to `pr refresh-diff` change a PR. The others only read. The exit status is 0 for
+success, 1 for a refusal or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
 address ends with 64. The release commands also use 2 when the tag starts nothing and 3 when time runs out.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
@@ -82,6 +92,14 @@ changes the account on its own, and refuses a file that other users can open.
 `pr threads` knows a bot by its account type, where the helper goes by the name. On GitLab, a
 thread that starts with a command to CodeRabbit counts as soon as somebody answers it. Text
 such as `x < limit` stays in the findings of `pr outside`.
+
+A command that changes a PR needs the whole address, with the host. It sends its request once.
+Exit status 1 means the forge refused. Status 4 means the reply was lost and reading the PR did
+not show whether the change happened, so look before you repeat it. `TEXT` can be `-` for the
+standard input, or `--body-file FILE` in its place. Gitruvius refuses a lone path as the text,
+and ends with 3 for text that asks a reviewer to spend credits.
+
+`pr merge` keeps the branch when it has newer commits or belongs to a fork.
 
 ## Check
 

@@ -1,0 +1,364 @@
+namespace gitruvius
+
+priv const PAID: u8 = 3
+priv const UNKNOWN: u8 = 4
+priv const PAUSES: [i64; 3] = [3, 6, 12]
+
+priv fn unknown(forge: Forge, out: std.sys.Output) -> Problem {
+    Problem { message: "${tool(forge)} lost the reply, so the change may have happened. Look before you send it again. ${complaint(out)}".trim().clone(), code: UNKNOWN }
+}
+
+/// Whether the forge answered with a refusal, or the request never left this computer.
+priv fn declined(out: std.sys.Output) -> bool {
+    if out.timed_out || out.status is .Signal { .. } { return false }
+    if position(out.stderr, "HTTP ", 0) is .Some(at) {
+        let code = out.stderr[at + 5..].clone()
+        return code.starts_with("4") && !code.starts_with("408")
+    }
+    if out.stderr.contains("dial tcp") || out.stderr.contains("error connecting to") { return true }
+    let answer = std.json.Value.parse(out.stdout) ?? std.json.Value.Null
+    !at(answer, "errors").is_null() || !at(answer, "message").is_null()
+}
+
+/// Sends one change, once. A lost reply ends with its own exit code.
+priv fn change(forge: Forge, args: Vec<str>) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out = request(forge, args)?
+    if !out.timed_out && out.status == (.Code { code: 0 }) {
+        if out.stdout.trim().is_empty() { return .Null }
+        return std.json.Value.parse(out.stdout) catch { _ => fail unknown(forge, out) }
+    }
+    if declined(out) { fail problem("${tool(forge)} failed: ${complaint(out)}") }
+    fail unknown(forge, out)
+}
+
+priv fn act(forge: Forge, method: str, rest: str, fields: Vec<(str, str)>) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let args: Vec<str> = ["--method", method.clone()]
+    for (key, value) in fields { args.append_move(["-f", "$key=$value"]) }
+    args.push(place_of(forge, rest))
+    change(forge, args)?
+}
+
+priv fn mutate(forge: Forge, query: str, fields: Vec<(str, str)>) -> std.json.Value needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let args: Vec<str> = ["graphql", "-f", "query=$query"]
+    for (key, value) in fields { args.append_move(["-f", "$key=$value"]) }
+    change(forge, args)?
+}
+
+/// Refuses text that asks a reviewer to spend money, whoever suggested it.
+priv fn free_of_charge(text: str) fails { Problem } {
+    let low = std.text.ascii_lower_str(text)
+    for flag in ["--use-credits", "--credits", "--paid"] {
+        let start: u64 = 0
+        while position(low, flag, start) is .Some(found) {
+            start = found + flag.len()
+            if !word(low, start) { fail Problem { message: "Refusing to post $flag because it spends credits. Only the owner can do that, on the forge", code: PAID } }
+        }
+    }
+}
+
+/// A description may mention a paid flag, but not in a line to the reviewer.
+priv fn no_paid_request(text: str) fails { Problem } {
+    for line in text.lines() { if std.text.ascii_lower_str(line).contains("@coderabbit") { free_of_charge(line)? } }
+}
+
+/// The text to post: the second word, the standard input for `-`, or a file.
+priv fn prose(call: Call, given: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let file = option(call, "--body-file")
+    require(file.is_empty() || given.is_empty(), "Give the text or --body-file, not both")?
+    let text = given.clone()
+    if !file.is_empty() { text = std.sys.Fs.read_text(file) catch { _ => fail problem("Cannot read $file") } }
+    else if given == "-" { text = standard_input()? }
+    else if is_path(given) { fail problem("Refusing to post a path as the text. Use --body-file to post what the file holds") }
+    require(!text.trim().is_empty(), "There is no text to post. Give it after the number, as - for the standard input, or with --body-file")?
+    require(text.len() < 120000, "The text is too long")?
+    text
+}
+
+priv fn standard_input() -> str needs { std.sys.Stdio } fails { Problem } {
+    let data = std.sys.Stdio.read_all_bytes(1000000) catch { _ => fail problem("Cannot read the text from the standard input") }
+    data.to_str() catch { _ => fail problem("Cannot read the text from the standard input") }
+}
+
+priv fn is_path(text: str) -> bool {
+    let bare = text.trim()
+    for c in bare.chars() { if std.text.is_whitespace(c) { return false } }
+    for start in ["/", "~/", "./", "../"] { if bare.starts_with(start) && bare.len() > start.len() { return true } }
+    false
+}
+
+priv fn comment(forge: Forge, number: str, text: str) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    free_of_charge(text)?
+    let place = if forge.host == .GitHub { "issues/$number/comments" } else { "merge_requests/$number/notes" }
+    let _ = act(forge, "POST", place, [("body", text.clone())])?
+}
+
+/// GitHub finds a thread by its ID alone, so make sure it belongs to the named PR.
+priv fn own_thread(forge: Forge, number: str, thread: str) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let known = if forge.host == .GitHub { pull(forge, number)?.threads } else { discussions(forge, number)? }
+    require(known.any({ found => text_of(found, "id") == thread }), "There is no thread $thread in $number")?
+}
+
+priv fn reply(forge: Forge, number: str, thread: str, text: str) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    free_of_charge(text)?
+    own_thread(forge, number, thread)?
+    let _ = if forge.host == .GitHub {
+        mutate(forge, r"mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{url}}}", [("t", thread.clone()), ("b", text.clone())])?
+    } else {
+        act(forge, "POST", "merge_requests/$number/discussions/$thread/notes", [("body", text.clone())])?
+    }
+}
+
+priv fn resolve(forge: Forge, number: str, thread: str) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    own_thread(forge, number, thread)?
+    let sent = try {
+        if forge.host == .GitHub {
+            mutate(forge, r"mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}", [("t", thread.clone())])?
+        } else {
+            act(forge, "PUT", "merge_requests/$number/discussions/$thread", [("resolved", "true")])?
+        }
+    }
+    let .Some(why) = lost(sent)? else { return }
+    let now = threads(forge, number) catch { Problem { .. } => fail why }
+    if !now.any({ found => text_of(found, "id") == thread && truth(found, "resolved") == "true" }) { fail why }
+}
+
+/// The reason when the reply to a change was lost. Only then does the caller read the PR again.
+priv fn lost(sent: Result<std.json.Value, Problem>) -> Option<Problem> fails { Problem } {
+    let .Err(why) = sent else { return .None }
+    if why.code != UNKNOWN { fail why.clone() }
+    .Some(why.clone())
+}
+
+priv fn create_pull(forge: Forge, call: Call, text: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let (head, base, title) = (option(call, "--head"), option(call, "--base"), option(call, "--title"))
+    require(!head.is_empty() && !base.is_empty() && !title.is_empty(), "A new PR needs --head, --base and --title")?
+    let draft = call.options.contains("--draft")
+    let github = forge.host == .GitHub
+    let sent = try {
+        if github {
+            let args: Vec<str> = ["--method", "POST", "-f", "title=$title", "-f", "head=$head", "-f", "base=$base", "-f", "body=$text", "-F", "draft=$draft", place_of(forge, "pulls")]
+            change(forge, args)?
+        } else {
+            act(forge, "POST", "merge_requests", [
+                ("source_branch", head.clone()), ("target_branch", base.clone()), ("title", if draft { "Draft: $title" } else { title }),
+                ("description", text.clone()), ("remove_source_branch", "true"),
+            ])?
+        }
+    }
+    match sent {
+        .Ok(found) => {
+            let number = display(at(found, if github { "number" } else { "iid" }))
+            require(digits(number), "${tool(forge)} gave an unreadable answer")?
+            number
+        }
+        .Err(why) => {
+            if why.code != UNKNOWN { fail why }
+            let number = proposed(forge, head, base) catch { Problem { .. } => fail why.clone() }
+            if number.is_empty() { fail why.clone() }
+            number
+        }
+    }
+}
+
+priv fn review_comment(forge: Forge, number: str, call: Call, text: str) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    free_of_charge(text)?
+    let (file, line) = (option(call, "--file"), option(call, "--line"))
+    require(!file.is_empty() && digits(line), "A review comment needs --file and --line")?
+    if forge.host == .GitHub {
+        let head = head_of(forge, number)?
+        let args: Vec<str> = ["--method", "POST", "-f", "commit_id=$head", "-f", "path=$file", "-F", "line=$line", "-f", "side=RIGHT", "-f", "body=$text", place_of(forge, "pulls/$number/comments")]
+        let _ = change(forge, args)?
+        return
+    }
+    let refs = at(ask(forge, "merge_requests/$number")?, "diff_refs")
+    require(!text_of(refs, "head_sha").is_empty(), "GitLab has no diff for $number. Try pr refresh-diff")?
+    let _ = act(forge, "POST", "merge_requests/$number/discussions", [
+        ("body", text.clone()), ("position[position_type]", "text"), ("position[base_sha]", text_of(refs, "base_sha")),
+        ("position[start_sha]", text_of(refs, "start_sha")), ("position[head_sha]", text_of(refs, "head_sha")),
+        ("position[new_path]", file.clone()), ("position[old_path]", file), ("position[new_line]", line),
+    ])?
+}
+
+/// The parts of a description that CodeRabbit wrote and only writes again with its next review.
+priv fn reviewer_sections(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let low = std.text.ascii_lower_str(body)
+    let start: u64 = 0
+    while position(low, "<!-- this is an auto-generated comment: summarize by coderabbit.ai -->", start) is .Some(found) {
+        let end = position(low, "<!-- end of auto-generated comment", found) ?? break
+        let last = position(low, "-->", end) ?? break
+        start = last + 3
+        out.push(body[found..start].clone())
+    }
+    let section = ""
+    let inside = false
+    for line in body.lines() {
+        let level = heading(line)
+        if inside && level { inside = false; out.push(section.trim().clone()); section = "" }
+        if level && std.text.ascii_lower_str(line.replace("#", "").trim()).starts_with("summary by coderabbit") { inside = true }
+        if inside { section.push("$line\n") }
+    }
+    if inside { out.push(section.trim().clone()) }
+    let whole: Vec<str> = []
+    for part in out { if !whole.any({ known => known.contains(part) }) { whole.push(part.clone()) } }
+    whole
+}
+
+priv fn heading(line: str) -> bool {
+    let count: u64 = 0
+    while count < line.len() && line.byte(count) == '#' { count += 1 }
+    count > 0 && count < 5 && count < line.len() && blank(line.byte(count))
+}
+
+priv fn describe(forge: Forge, number: str, given: str, drop: bool) -> u64 needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let text = given.clone()
+    let kept: u64 = 0
+    if !drop {
+        for part in reviewer_sections(description(forge, number)?) {
+            if given.contains(part) { continue }
+            text = "${text.trim_end()}\n\n$part\n"
+            kept += 1
+        }
+    }
+    require(text.len() < 120000, "The text is too long")?
+    no_paid_request(text)?
+    let sent = try {
+        if forge.host == .GitHub { act(forge, "PATCH", "pulls/$number", [("body", text.clone())])? }
+        else { act(forge, "PUT", "merge_requests/$number", [("description", text.clone())])? }
+    }
+    if lost(sent)? is .Some(why) {
+        let now = description(forge, number) catch { Problem { .. } => fail why }
+        if now.replace("\r\n", "\n").trim() != text.replace("\r\n", "\n").trim() { fail why }
+    }
+    kept
+}
+
+/// GitLab only computes a stale diff again when the merge request closes and opens.
+priv fn refresh_diff(forge: Forge, number: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
+    if forge.host == .GitHub { return "not needed on github" }
+    let state = text_of(ask(forge, "merge_requests/$number")?, "state")
+    require(state == "opened", "Merge request $number is not open")?
+    let closed = try act(forge, "PUT", "merge_requests/$number", [("state_event", "close")])
+    let why = lost(closed)? ?? Problem { message: "GitLab did not confirm that it closed merge request $number", code: UNKNOWN }
+    let known = if closed is .Ok(found) { text_of(found, "state") } else { "" }
+    if known != "closed" { known = text_of(ask(forge, "merge_requests/$number") catch { Problem { .. } => fail why }, "state") }
+    if known != "closed" { fail why }
+    let trouble = ""
+    for wait in PAUSES {
+        std.time.sleep(std.time.Duration { ns: wait * 1000000000 })
+        if known == "closed" {
+            let opened = try act(forge, "PUT", "merge_requests/$number", [("state_event", "reopen")])
+            if opened is .Err(why) { trouble = why.message.clone() }
+        }
+        let now = try ask(forge, "merge_requests/$number")
+        known = if now is .Ok(found) { text_of(found, "state") } else { "" }
+        if known == "opened" { return "diff recomputed" }
+    }
+    fail Problem { message: "Merge request $number did not open again. Open it on GitLab. $trouble".trim().clone(), code: UNKNOWN }
+}
+
+/// Merges exactly the named commit. The forge refuses when the PR has another head by then.
+priv fn merge(forge: Forge, number: str, call: Call) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let head = option(call, "--head")
+    if !commit_id(head) { fail misuse("Name the reviewed commit with --head and its full ID") }
+    let squash = call.options.contains("--squash")
+    let keep = call.options.contains("--keep-branch")
+    if forge.host == .GitLab {
+        let sent = try act(forge, "PUT", "merge_requests/$number/merge", [("sha", head.clone()), ("squash", "$squash"), ("should_remove_source_branch", "${!keep}")])
+        return merged(forge, number, head, sent)?
+    }
+    let before = ask(forge, "pulls/$number")?
+    let commit = merged(forge, number, head, try act(forge, "PUT", "pulls/$number/merge", [("sha", head.clone()), ("merge_method", if squash { "squash" } else { "merge" })]))?
+    if keep { return commit }
+    let branch = display(at(before, "head.ref"))
+    if at(before, "head.repo.id").is_null() || at(before, "head.repo.id") != at(before, "base.repo.id") { return "$commit, kept the branch of the fork" }
+    "$commit${remove_branch(forge, display(at(before, "base.repo.node_id")), branch, head)}"
+}
+
+/// Deletes the branch only while it still ends at the merged commit. Says what happened unless the branch is gone.
+priv fn remove_branch(forge: Forge, repository: str, branch: str, head: str) -> str needs { std.sys.Process, std.sys.Env } {
+    let query = r"mutation($r:ID!,$n:GitRefname!,$o:GitObjectID!,$z:GitObjectID!){updateRefs(input:{repositoryId:$r,refUpdates:[{name:$n,beforeOid:$o,afterOid:$z}]}){clientMutationId}}"
+    let removed = try mutate(forge, query, [("r", repository.clone()), ("n", "refs/heads/$branch"), ("o", head.clone()), ("z", "0000000000000000000000000000000000000000")])
+    let .Err(why) = removed else { return "" }
+    match try ask(forge, "git/ref/heads/${escaped(branch).replace("%2F", "/")}") {
+        .Ok(found) => if display(at(found, "object.sha")) == head { ", kept branch $branch: ${why.message}" } else { ", kept branch $branch: it has newer commits" }
+        .Err(other) => if other.message.contains("HTTP 404") { "" } else { ", branch $branch may still exist: ${why.message}" }
+    }
+}
+
+priv fn merged(forge: Forge, number: str, head: str, sent: Result<std.json.Value, Problem>) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let github = forge.host == .GitHub
+    match sent {
+        .Ok(found) => {
+            let done = if github { truth(found, "merged") == "true" } else { text_of(found, "state") == "merged" }
+            if done { return short_commit(found, if github { ["sha"] } else { ["merge_commit_sha", "squash_commit_sha", "sha"] }) }
+            fail problem("The forge did not merge $number: ${text_of(found, "message")}${text_of(found, "merge_error")}")
+        }
+        .Err(why) => {
+            if why.code != UNKNOWN { fail why.clone() }
+            let found = ask(forge, if github { "pulls/$number" } else { "merge_requests/$number" }) catch { Problem { .. } => fail why.clone() }
+            let done = if github { truth(found, "merged") == "true" && display(at(found, "head.sha")) == head } else { text_of(found, "state") == "merged" && text_of(found, "sha") == head }
+            if !done { fail why.clone() }
+            short_commit(found, ["merge_commit_sha", "squash_commit_sha"])
+        }
+    }
+}
+
+priv fn short_commit(found: std.json.Value, keys: Vec<str>) -> str {
+    for key in keys { if text_of(found, key).len() >= 9 { return text_of(found, key)[0..9].clone() } }
+    ""
+}
+
+/// Asks CodeRabbit for a review, unless it is already reviewing this head.
+priv fn request_review(forge: Forge, number: str, reviewer: str, force: bool) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let request = match reviewer {
+        "" | "coderabbit" => "@coderabbitai review"
+        "coderabbit-full" => "@coderabbitai full review"
+        _ => fail problem("There is no request for $reviewer. Use coderabbit or coderabbit-full")
+    }
+    if !force {
+        let head = head_of(forge, number)?
+        let now = activity(forge, head)?
+        if now.busy { return "skipped: CodeRabbit is already reviewing ${head[0..12]} since ${now.status.at}" }
+    }
+    comment(forge, number, request)?
+    "triggered ${if reviewer.is_empty() { "coderabbit" } else { reviewer }}"
+}
+
+/// Answers every `pr` command that changes a PR.
+priv fn pull_change(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let action = call.name.split(" ")[1].clone()
+    if action != "create" && !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    let place = whole_address(option(call, "--repo"))?
+    let number = call.word.clone()
+    let second = call.more.get_cloned(1) ?? ""
+    let text = match action {
+        "create" => if call.options.contains("--body-file") { prose(call, "")? } else { "" }
+        "set-body" | "comment" => prose(call, second)?
+        "reply" => prose(call, call.more.get_cloned(2) ?? "")?
+        "review-comment" => prose(call, second)?
+        _ => ""
+    }
+    if action == "merge" && !commit_id(option(call, "--head")) { fail misuse("Name the reviewed commit with --head and its full ID") }
+    if action == "create" || action == "set-body" { no_paid_request(text)? } else { free_of_charge(text)? }
+    let forge = forge_at(call, place)?
+    let out = match action {
+        "create" => create_pull(forge, call, text)?
+        "set-body" => {
+            let kept = describe(forge, number, text, call.options.contains("--drop-bot-sections"))?
+            if kept == 0 { "updated" } else { "updated, kept $kept sections of the reviewer" }
+        }
+        "comment" => { comment(forge, number, text)?; "posted" }
+        "reply" => { reply(forge, number, second, text)?; "replied" }
+        "resolve" => { resolve(forge, number, second)?; "resolved" }
+        "review-comment" => { review_comment(forge, number, call, text)?; "posted" }
+        "trigger" => request_review(forge, number, second, call.options.contains("--force"))?
+        "refresh-diff" => refresh_diff(forge, number)?
+        "rebase" => {
+            let _ = act(forge, "PUT", if forge.host == .GitHub { "pulls/$number/update-branch" } else { "merge_requests/$number/rebase" }, [])?
+            "requested"
+        }
+        _ => "MERGED ${merge(forge, number, call)?}"
+    }
+    plain("$out\n")
+}

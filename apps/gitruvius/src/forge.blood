@@ -76,8 +76,17 @@ priv fn logged_in(program: str, args: Vec<str>) -> bool needs { std.sys.Process 
     out.status == (.Code { code: 0 })
 }
 
-priv fn forge_of(call: Call) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
-    let (name, path) = address(option(call, "--repo"))?
+/// A command that changes something takes no part of the address from the checkout.
+priv fn whole_address(repo: str) -> (str, str) needs { std.sys.Process } fails { Problem } {
+    let parts = repo.split("/")
+    if !repo.contains("://") && !repo.contains("@") && parts.len() < 3 { fail misuse("Name the whole repository with --repo HOST/OWNER/NAME") }
+    address(repo)?
+}
+
+priv fn forge_of(call: Call) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } { forge_at(call, address(option(call, "--repo"))?)? }
+
+priv fn forge_at(call: Call, place: (str, str)) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let (name, path) = (place.0.clone(), place.1.clone())
     let parts = path.split("/")
     let sound = plain_part(name.replace(":", "-")) && parts.len() >= 2
     for part in parts { if !plain_part(part) { sound = false } }
@@ -112,6 +121,17 @@ priv fn tool(forge: Forge) -> str { if forge.host == .GitHub { "gh" } else { "gl
 
 priv fn send(forge: Forge, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
     let program = tool(forge)
+    let out = request(forge, args)?
+    if out.timed_out { fail problem("$program did not finish") }
+    if out.status is .Signal { number } { fail problem("$program was stopped by signal $number") }
+    if out.status != (.Code { code: 0 }) { fail problem("$program failed: ${complaint(out)}") }
+    out.stdout
+}
+
+priv fn complaint(out: std.sys.Output) -> str { short("${out.stderr.trim()} ${out.stdout.trim()}".trim()) }
+
+priv fn request(forge: Forge, args: Vec<str>) -> std.sys.Output needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let program = tool(forge)
     let command = std.sys.command(program)
     command.args = ["api", "--hostname", forge.name.clone()]
     command.args.append_cloned(args)
@@ -123,11 +143,7 @@ priv fn send(forge: Forge, args: Vec<str>) -> str needs { std.sys.Process, std.s
         for name in names { entries.push("$name=${forge.token}") }
         command.env = .Some(entries)
     }
-    let out = std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
-    if out.timed_out { fail problem("$program did not finish") }
-    if out.status is .Signal { number } { fail problem("$program was stopped by signal $number") }
-    if out.status != (.Code { code: 0 }) { fail problem("$program failed: ${short("${out.stderr.trim()} ${out.stdout.trim()}".trim())}") }
-    out.stdout
+    std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
 }
 
 priv fn short(text: str) -> str { if text.len() > 600 { text[0..text.floor_char_boundary(600)].clone() } else { text.clone() } }
