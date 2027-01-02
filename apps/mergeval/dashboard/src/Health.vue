@@ -6,7 +6,9 @@ function issues(l: Lane) {
   return [
     (!l.updated || now - l.updated >= 600 || l.updated > now) && 'Heartbeat missing',
     l.blocked > now && 'Rate limited for ' + age(l.blocked - now),
-    l.jobs.some(held) && 'Reconciliation required',
+    l.jobs.some(held)
+      ? 'Reconciliation required'
+      : l.jobs.some((j) => j.state === 'merging') && 'Merge not confirmed yet',
     l.jobs.some((j) => active(j) && now - j.created >= 3600) && 'Waiting over an hour',
     l.jobs.find((j) => !active(j) && j.state !== 'cancelled')?.state === 'failed' &&
       'Last integration failed',

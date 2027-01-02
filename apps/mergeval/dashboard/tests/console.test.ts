@@ -165,3 +165,18 @@ it('does not mask a failed integration with a newer cancellation', async () => {
   const { wrapper } = await load('/health', { ...data, lanes: [{ ...lane, jobs }] })
   expect(wrapper.get('.beat').text()).toContain('Last integration failed')
 })
+
+it('shows a merge that GitHub has not confirmed', async () => {
+  const at = async (reason: string) => {
+    const merging = { ...job, state: 'merging', reason }
+    const { wrapper } = await load('/health', {
+      ...data,
+      lanes: [{ ...lane, jobs: [merging] }],
+    })
+    return wrapper.get('.beat').text()
+  }
+  expect(await at('')).toContain('Merge not confirmed yet')
+  const held = await at('Outcome uncertain')
+  expect(held).toContain('Reconciliation required')
+  expect(held).not.toContain('Merge not confirmed yet')
+})
