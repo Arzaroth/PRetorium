@@ -8,3 +8,4 @@
 - **Shadow run** reads a fixed input or isolated copy of state and records intended effects. It has no production write credentials.
 - **OCR** is the Open Code Review executable that sOCRates runs.
 - **Ledger** is the durable history of review attempts and publication for each PR. **Delta** is the range from a published head to the current one.
+- **Lane** is a repository and target branch that Mergeval serves. **Candidate** is the temporary integration of one reviewed head with one target tip.

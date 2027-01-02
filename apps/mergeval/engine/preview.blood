@@ -1,0 +1,24 @@
+namespace engine
+
+priv fn preview(p: Policy, req: std.json.Value) -> str needs { std.sys.Stdio } fails { Fault } {
+    let first = get(req, "first")?
+    let second = get(req, "second")?
+    for row in [first.clone(), second.clone()] {
+        require(text(row, "policy")? == text(req, "fingerprint")? &&
+            number(row, "live")? == (if p.live { 1 } else { 0 }), "Preview policy changed")?
+    }
+    let previous = snapshot(p, number(first, "number")?, text(first, "head")?)?
+    require(previous.candidate == text(first, "candidate")? &&
+        previous.base == text(first, "base")? && previous.tree == text(first, "tree")? &&
+        previous.feedback == text(first, "feedback")?, "Predecessor changed")?
+    let head = sha(text(second, "head")?)?
+    let next = snapshot(p, number(second, "number")?, head)?
+    require(next.feedback == text(second, "feedback")? && next.base == previous.base, "Preview stale")?
+    let workflow = read("/contents/.github/workflows/mergeval-preview.yml?ref=${next.base}")?
+    require(text(workflow, "type")? == "file" && text(workflow, "sha")? == sha(text(req, "blob")?)?,
+        "Preview workflow changed")?
+    std.json.encode(Preview { base: next.base.clone(), predecessor: previous.candidate.clone(), head })
+}
+
+@derive(std.Json)
+priv struct Preview { base: str, predecessor: str, head: str }
