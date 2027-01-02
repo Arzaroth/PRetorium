@@ -1,0 +1,274 @@
+namespace gitruvius
+
+priv fn workspace() -> Set<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let present: Set<str> = Set.new()
+    for name in sorted(listed(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?) {
+        if kind(name) is .Some(_) { let _ = present.insert(name.clone()) }
+    }
+    present
+}
+
+priv fn find(records: Vec<Record>, key: str) -> Option<u64> {
+    for i in 0..records.len() { if records[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn cite(mut row: Record, files: Set<str>) needs { std.sys.Fs } fails { Problem } {
+    for part in ["Where", "Tests"] {
+        let cited = references(field(row, part))?
+        require(!cited.is_empty(), "${row.key}: $part needs a repository path in backticks")?
+        if !active(row) { continue }
+        for item in cited {
+            let name = item.name.clone()
+            if wildcard(name) {
+                require(item.symbol.is_empty(), "${row.key}: name a single file before #${item.symbol}")?
+                check_pattern(name)?
+                let count: u64 = 0
+                for path in files.items_view() { if covers(name, path) { count += 1; let _ = row.covers.insert(path.clone()) } }
+                require(count > 0, "Pattern `$name` matches no tracked file")?
+                continue
+            }
+            require(files.contains(name) && direct(name), "${row.key}: missing or unsafe $part file $name")?
+            if !item.symbol.is_empty() {
+                let text = content(name) ?? ""
+                for word in names(item.symbol) { require(mentions(text, word), "${row.key}: $name no longer contains ${item.symbol}")? }
+            }
+            let _ = row.covers.insert(name)
+        }
+    }
+}
+
+priv fn registry(files: Set<str>) -> Vec<Record> needs { std.sys.Fs } fails { Problem } {
+    let records: Vec<Record> = []
+    require(unlinked(ROOT), "Unsafe $ROOT")?
+    for name in sorted(files) {
+        let .Some(rest) = after(name, "$ROOT/") else { continue }
+        if !name.ends_with(".md") { continue }
+        require(!rest.contains("/"), "Keep decision files directly in $ROOT")?
+        require(direct(name), "Unsafe $name")?
+        if name == GUIDE { continue }
+        require(name != RETIRED, "Move the guide in $RETIRED to $GUIDE")?
+        let row = parse_record(name)?
+        require(find(records, row.key) is .None, "Duplicate decision ${row.key}")?
+        records.push(row)
+    }
+    require(!records.is_empty(), "Add a decision to $ROOT")?
+    let replaced: Map<str, str> = Map.new()
+    for i in 0..records.len() {
+        let key = records[i].key.clone()
+        for other in field(records[i], "Supersedes").split(" ") {
+            if other.trim().is_empty() { continue }
+            require(find(records, other) is .Some(_) && other != key && !replaced.contains(other), "$key: invalid predecessor $other")?
+            replaced.insert(other.clone(), key.clone())
+        }
+        cite(mut records[i], files)?
+    }
+    for row in records {
+        require(active(row) != replaced.contains(row.key), "${row.key}: inconsistent supersession")?
+        let key = row.key.clone()
+        let visited: Set<str> = Set.new()
+        while replaced.contains(key) {
+            require(visited.insert(key.clone()), "$key: circular supersession")?
+            key = replaced.get_cloned(key) ?? ""
+        }
+    }
+    records
+}
+
+priv fn render(records: Vec<Record>) -> str needs { std.sys.Fs } {
+    let rows: Vec<str> = []
+    let order: Vec<str> = []
+    for row in records { order.push("${field(row, "When")} ${row.key}") }
+    order.sort()
+    for entry in order {
+        for row in records {
+            if "${field(row, "When")} ${row.key}" != entry { continue }
+            let file = row.path[ROOT.len() + 1..].clone()
+            rows.push("- ${field(row, "When")} [${row.key} ${row.title}]($file) (${field(row, "Kind")}, ${field(row, "Status")})\n")
+        }
+    }
+    let earlier = if kind(LEGACY) == .Some(.File) { "[Earlier decisions and original identifiers](../decisions.md)\n\n" } else { "" }
+    "# Decisions\n\nUse `mise run why -- <path-or-term>` to find the reason for a rule.\n\n$earlier${std.text.join(rows, "")}"
+}
+
+priv fn explain(records: Vec<Record>, query: str) -> str needs { std.sys.Fs } fails { Problem } {
+    if find(records, std.text.ascii_upper_str(query)) is .Some(i) { return "${records[i].text.trim()}\n" }
+    let needle = std.text.lower(query)
+    let path = after(query.trim(), "./") ?? query.trim().clone()
+    let out = ""
+    for row in records {
+        let stem = row.path[ROOT.len() + 1..row.path.len() - 3].clone()
+        if row.covers.contains(path) || std.text.lower(row.text).contains(needle) || std.text.lower(stem).contains(needle) {
+            out.push("${row.text.trim()}\n\n")
+        }
+    }
+    if direct(LEGACY) {
+        let section = ""
+        for line in "${read(LEGACY)?}\n## ".split("\n") {
+            if line.starts_with("## ") || line.starts_with("### ") {
+                if std.text.lower(section).contains(needle) { out.push("${section.trim()}\n\n") }
+                section = ""
+            }
+            section.push("$line\n")
+        }
+    }
+    require(!out.is_empty(), "No recorded decision for '$query'. Check git history and record any gap.")?
+    out
+}
+
+priv fn governed(path: str) -> bool {
+    (!path.ends_with(".md") || path.starts_with("openspec/")) && path != "brain/impact.json"
+}
+
+priv fn uncovered(records: Vec<Record>, files: Set<str>) -> Vec<str> {
+    let gaps: Vec<str> = []
+    for path in sorted(files) {
+        let cited = false
+        for row in records { if row.covers.contains(path) { cited = true } }
+        if !cited && governed(path) { gaps.push(path.clone()) }
+    }
+    gaps
+}
+
+priv fn normal(path: str) -> str {
+    let out: Vec<str> = []
+    for part in path.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." && !out.is_empty() && out[out.len() - 1] != ".." { let _ = out.pop() ?? "" }
+        else { out.push(part.clone()) }
+    }
+    std.text.join(out, "/")
+}
+
+priv fn targets(name: str, line: str) -> Vec<str> {
+    let parts = name.split("/")
+    let folder = std.text.join(parts.slice(0, parts.len() - 1), "/")
+    let found: Vec<str> = []
+    let pieces = line.split("](")
+    for i in 1..pieces.len() {
+        let end: u64 = 0
+        while end < pieces[i].len() {
+            let c = pieces[i].byte(end)
+            if c == ')' || c == '#' || blank(c) { break }
+            end += 1
+        }
+        if end == 0 { continue }
+        let target = pieces[i][0..end].clone()
+        found.push(if target.starts_with("/") { target } else { normal("$folder/$target") })
+    }
+    found
+}
+
+priv fn content(path: str) -> Option<str> needs { std.sys.Fs } {
+    let info = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
+    if info.kind != .File || info.len > 2000000 { return .None }
+    let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let count = if data.len() < 8192 { data.len() } else { 8192 }
+    for i in 0..count { if data[i] == 0 { return .None } }
+    .Some(std.text.from_utf8_lossy(data))
+}
+
+@derive(std.Json)
+priv struct Managed { files: Map<str, str> }
+
+priv fn managed() -> Set<str> needs { std.sys.Fs } fails { Problem } {
+    let names: Set<str> = Set.new()
+    if kind(".repo/baseline.json") == .Some(.File) {
+        let manifest = std.json.decode<Managed>(read(".repo/baseline.json")?) catch { _ => fail problem("Unreadable baseline manifest") }
+        for name in manifest.files.keys_view() { let _ = names.insert(name.clone()) }
+    }
+    names
+}
+
+priv fn numbered(line: str) -> bool {
+    let count: u64 = 0
+    for i in 0..line.len() + 1 {
+        if i < line.len() && word(line.byte(i)) {
+            count = if digit(line.byte(i)) && count < 5 { count + 1 } else { 5 }
+        } else { if count == 4 { return true }; count = 0 }
+    }
+    false
+}
+
+priv fn stale_guidance(files: Set<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let problems: Vec<str> = []
+    let skipped = managed()?
+    let placeholder = std.text.join(["DEC", "NNNN"], "-")
+    for name in sorted(files) {
+        let parts = name.split("/")
+        if skipped.contains(name) || name == LEGACY || name == ".repo/baseline.json" || name.starts_with("$ROOT/") { continue }
+        if std.text.ascii_upper_str(parts[parts.len() - 1]).starts_with("CHANGELOG") { continue }
+        let .Some(text) = content(name) else { continue }
+        let number: u64 = 0
+        for line in text.lines() {
+            number += 1
+            let linked = targets(name, line)
+            if line.contains(placeholder) { problems.push("$name:$number uses a $placeholder placeholder") }
+            if line.contains(RETIRED) || linked.contains(RETIRED) { problems.push("$name:$number cites the retired $RETIRED") }
+            if (line.contains(LEGACY) || linked.contains(LEGACY)) && !(kind(LEGACY) == .Some(.File) && numbered(line)) {
+                problems.push("$name:$number sends readers to $LEGACY")
+            }
+        }
+    }
+    problems
+}
+
+priv fn create(name: str, adr: bool) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { Problem } {
+    require(slug(name), "Supply a lowercase kebab-case slug")?
+    require(unlinked(ROOT), "Unsafe $ROOT")?
+    std.sys.Fs.make_dir_all(ROOT) catch { _ => fail problem("Cannot create $ROOT") }
+    let today = std.time.format_rfc3339(std.sys.Clock.wall())[0..10].clone()
+    let body = ""
+    let wanted = fields()
+    if adr { wanted.push("Alternatives"); wanted.push("Consequences") }
+    for part in wanted {
+        let value = match part {
+            "Kind" => if adr { "ADR" } else { "Rule" }
+            "Status" => "active"
+            "When" => "$today"
+            _ => "TODO"
+        }
+        body.push("\n**$part** $value\n")
+    }
+    let title = name.replace("-", " ")
+    for _ in 0..10 {
+        let noise = std.sys.Random.bytes(3) catch { _ => fail problem("No random numbers") }
+        let key = "DEC-${today.replace("-", "")}-${std.text.to_hex(noise)}"
+        let taken = false
+        for entry in std.sys.Fs.list(ROOT) catch { _ => fail problem("Cannot list $ROOT") } { if entry.name.starts_with("$key-") { taken = true } }
+        if taken { continue }
+        let path = "$ROOT/$key-$name.md"
+        let file = std.sys.Fs.open(path, .CreateNew) catch { _ => fail problem("Cannot create $path") }
+        defer std.sys.Fs.close_quiet(move file)
+        let heading = "# $key ${std.text.ascii_upper_str(title[0..1].clone())}${title[1..].clone()}"
+        std.sys.Fs.write_all(file, "$heading\n$body") catch { _ => fail problem("Cannot write $path") }
+        return path
+    }
+    fail problem("Could not allocate a unique decision ID")
+}
+
+priv struct Report { text: str, failure: str }
+
+priv fn audit(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) -> Report needs { std.sys.Fs } {
+    let out = ""
+    for row in records {
+        if !active(row) { continue }
+        for part in ["Who", "When", "Why"] {
+            if std.text.lower(field(row, part)).contains("unknown") {
+                out.push("${row.key}: historical attribution or rationale incomplete\n")
+                break
+            }
+        }
+    }
+    if kind(LEGACY) == .Some(.File) { out.push("$LEGACY: migrate its entries into $ROOT, keeping their numbers\n") }
+    for line in problems { out.push("$line\n") }
+    out.push("${gaps.len()} tracked files without a decision\n")
+    for line in gaps { out.push("$line\n") }
+    Report { text: out, failure: if gaps.is_empty() && problems.is_empty() { "" } else { "Decision audit failed" } }
+}
+
+priv fn check_decisions(records: Vec<Record>, problems: Vec<str>, gaps: Vec<str>) fails { Problem } {
+    require(problems.is_empty(), "Update guidance to cite decision records:\n${std.text.join(problems, "\n")}")?
+    let shown = if gaps.len() > 40 { gaps.slice(0, 40) } else { gaps.clone() }
+    require(gaps.is_empty(), "${gaps.len()} tracked files are not cited by an active decision. Cite each in Where or Tests, or a pattern such as `tests/**`:\n${std.text.join(shown, "\n")}")?
+}

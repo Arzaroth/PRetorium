@@ -1,0 +1,126 @@
+namespace gitruvius
+
+priv fn quoted(names: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for name in names { out.push("'$name'") }
+    "[${std.text.join(out, ", ")}]"
+}
+
+priv fn earlier_numbers(text: str) -> Set<str> {
+    let found: Set<str> = Set.new()
+    for line in text.split("\n") {
+        let level: u64 = 0
+        while level < line.len() && line.byte(level) == '#' { level += 1 }
+        if level < 2 || level > 6 { continue }
+        let start = level
+        while start < line.len() && blank(line.byte(start)) { start += 1 }
+        if start == level { continue }
+        let rest = line[start..].clone()
+        if after(rest, "ADR") is .Some(tail) { if !tail.is_empty() && blank(tail.byte(0)) { rest = tail.trim().clone() } }
+        else if after(rest, "DEC-") is .Some(tail) { rest = tail }
+        let end: u64 = 0
+        while end < rest.len() && digit(rest.byte(end)) { end += 1 }
+        if end >= 4 && (end == rest.len() || !word(rest.byte(end))) { let _ = found.insert(rest[0..end].clone()) }
+    }
+    found
+}
+
+priv fn retired_paths(cited: Map<str, str>, deleted: Set<str>) -> Vec<str> fails { Problem } {
+    let out: Vec<str> = []
+    for part in ["Where", "Tests"] {
+        for item in references(cited.get_cloned(part) ?? "")? {
+            if wildcard(item.name) {
+                check_pattern(item.name)?
+                for path in deleted.items_view() { if covers(item.name, path) { out.push(path.clone()) } }
+            } else if deleted.contains(item.name) { out.push(item.name.clone()) }
+        }
+    }
+    out
+}
+
+/// The path a `Decision-unchanged: path | reason` trailer explains.
+priv fn explained(line: str) -> Option<str> {
+    let .Some(rest) = after(line, "Decision-unchanged: ") else { return .None }
+    let at: u64 = 1
+    loop {
+        let .Some(bar) = position(rest, " | ", at) else { return .None }
+        at = bar + 1
+        let reason = rest[bar + 3..].clone()
+        if reason.is_empty() || blank(reason.byte(0)) { continue }
+        for gap in ["todo", "n/a", "unknown", "-"] { if std.text.lower(reason.trim()) == gap { return .None } }
+        return .Some(rest[0..bar].clone())
+    }
+}
+
+priv fn drop_all(mut from: Set<str>, names: Vec<str>) { for name in names { let _ = from.remove(name) } }
+
+priv fn check_range(records: Vec<Record>, reference: str) needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    require(git(["status", "--porcelain", "--untracked-files=normal"])?.is_empty(), "Commit changes before checking decisions")?
+    require(git(["rev-parse", "--is-shallow-repository"])?.trim() == "false", "Fetch full history")?
+    let base = git(["merge-base", "--", reference.clone(), "HEAD"])?.trim().clone()
+    let changed = listed(["diff", "--name-only", "-z", "--no-renames", base.clone(), "HEAD"])?
+    let previous = listed(["ls-tree", "-r", "--name-only", "-z", base.clone(), "--", ROOT.clone()])?
+    let lost: Vec<str> = []
+    for name in sorted(previous) {
+        let kept = name == GUIDE || name == RETIRED
+        for row in records { if row.path == name { kept = true } }
+        if !kept { lost.push(name.clone()) }
+    }
+    require(lost.is_empty(), "Keep historical decisions and supersede them: ${quoted(lost)}")?
+    let legacy = ""
+    if !git(["ls-tree", "--name-only", base.clone(), "--", LEGACY.clone()])?.trim().is_empty() { legacy = git(["show", "$base:$LEGACY"])? }
+    let numbers = earlier_numbers(legacy)
+    if !legacy.is_empty() && kind(LEGACY) != .Some(.File) {
+        let missing: Vec<str> = []
+        for number in sorted(numbers) { if find(records, "DEC-$number") is .None { missing.push(number.clone()) } }
+        require(missing.is_empty(), "Migrate $LEGACY entries before removing it: ${quoted(missing)}")?
+    }
+    let target = listed(["ls-tree", "-r", "--name-only", "-z", reference.clone(), "--", ROOT.clone()])?
+    let deleted = listed(["diff", "--diff-filter=D", "--no-renames", "--name-only", "-z", base.clone(), "HEAD"])?
+    let pending: Set<str> = Set.new()
+    for name in changed.items_view() { if governed(name) { let _ = pending.insert(name.clone()) } }
+    let coverage: Vec<Vec<str>> = []
+    for row in records {
+        let covered = row.covers.items()
+        if active(row) { covered.append_cloned(retired_paths(row.fields, deleted)?) }
+        let updated = false
+        if changed.contains(row.path) {
+            if previous.contains(row.path) {
+                let old = git(["show", "$base:${row.path}"])?
+                require(old.starts_with("# ${row.key} "), "Keep the original ID of ${row.path}")?
+                if active(row) && old != git(["show", "HEAD:${row.path}"])? {
+                    updated = true
+                    let before = read_fields(row.path, old)?
+                    if before.get_cloned("Status") == .Some("active") { covered.append_cloned(retired_paths(before, deleted)?) }
+                }
+            } else {
+                updated = active(row)
+                require(dated(row.key) || numbers.contains(row.key[4..]), "${row.path}: use mise run decision new <slug>")?
+                for name in target.items_view() {
+                    require(name == row.path || !name.starts_with("$ROOT/${row.key}-"), "Duplicate decision ${row.key} on target branch")?
+                }
+            }
+        }
+        if updated { drop_all(mut pending, covered) }
+        coverage.push(covered)
+    }
+    let entries = git(["log", "-z", "--format=%H%x00%b", "$base..HEAD"])?.split("\0")
+    let at: u64 = 0
+    while at + 1 < entries.len() && !pending.is_empty() {
+        let covered: Vec<str> = []
+        for line in entries[at + 1].lines() {
+            if after(line, "Decision: ") is .Some(key) {
+                if !identifier(key) { continue }
+                let .Some(i) = find(records, key) else { fail problem("Unknown decision $key") }
+                covered.append_cloned(coverage[i])
+            }
+            if explained(line) is .Some(path) { covered.push(path) }
+        }
+        if !covered.is_empty() {
+            let later = listed(["diff", "--name-only", "-z", "--no-renames", entries[at].clone(), "HEAD"])?
+            drop_all(mut pending, covered.filter { path => !later.contains(path) })
+        }
+        at += 2
+    }
+    require(pending.is_empty(), "Record a decision or explain the unchanged rule per path:\n${std.text.join(sorted(pending), "\n")}")?
+}

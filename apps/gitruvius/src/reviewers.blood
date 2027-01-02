@@ -1,0 +1,46 @@
+namespace gitruvius
+
+priv const LIMITS: str = ".repo/reviewers.json"
+
+priv fn limits() -> Map<str, u64> needs { std.sys.Fs } fails { Problem } {
+    if kind(LIMITS) is .None { fail problem("Add $LIMITS with a file limit per reviewer, for example {\"ocr\": 30}") }
+    let value = std.json.Value.parse(read(LIMITS)?) catch { _ => fail problem("Invalid JSON in $LIMITS") }
+    let refusal = "$LIMITS maps reviewers (coderabbit, ocr) to positive file limits"
+    let found = std.json.decode<Map<str, u64>>(std.json.encode(value)) catch { _ => fail problem(refusal) }
+    require(found.len() > 0, refusal)?
+    for name in found.keys_view() {
+        require((name == "coderabbit" || name == "ocr") && (found.get_cloned(name) ?? 0) > 0, refusal)?
+    }
+    found
+}
+
+@derive(std.Json, Copy)
+priv struct Preview { reviewable_count: u64 }
+
+priv fn reviewable(base: str) -> Option<u64> needs { std.sys.Process } fails { Problem } {
+    let command = std.sys.command("ocr")
+    command.args = ["review", "--from", base.clone(), "--to", "HEAD", "--preview", "--format", "json"]
+    command.timeout_ns = 300000000000
+    let out = std.sys.Process.run_status(command) catch { std.sys.IoError { .. } => return .None }
+    let preview = std.json.decode<Preview>(out.stdout) catch { _ => fail problem("OCR could not preview the branch. Run ocr review --preview") }
+    .Some(preview.reviewable_count)
+}
+
+priv fn review_limits(base: str) -> Report needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let configured = limits()?
+    if base.is_empty() { return plain("") }
+    let total = split(git(["diff", "--name-only", "--find-renames", "-z", base.clone(), "HEAD"])?).len()
+    let failures: Vec<str> = []
+    let note = ""
+    let limit = configured.get_cloned("coderabbit") ?? total
+    if total > limit { failures.push("CodeRabbit reviews at most $limit changed files. This branch has $total.") }
+    limit = configured.get_cloned("ocr") ?? total
+    if total > limit {
+        match reviewable(base)? {
+            .None => { note = "Install ocr to check its limit of $limit files. This branch changes $total.\n" }
+            .Some(count) => { if count > limit { failures.push("OCR reviews at most $limit reviewable files. This branch has $count.") } }
+        }
+    }
+    if !failures.is_empty() { failures.push("Split the branch along a subsystem or layer.") }
+    Report { text: note, failure: std.text.join(failures, "\n") }
+}

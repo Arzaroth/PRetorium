@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+blood check --frozen apps/gitruvius
+blood lint --frozen apps/gitruvius
+apps/gitruvius/tests/run

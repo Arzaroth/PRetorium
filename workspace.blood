@@ -1,1 +1,1 @@
-Workspace { members: ["apps/mergeval/engine", "apps/tarsci", "libs/review", "tests/contracts/reader"] }
+Workspace { members: ["apps/gitruvius", "apps/mergeval/engine", "apps/tarsci", "libs/review", "tests/contracts/reader"] }
