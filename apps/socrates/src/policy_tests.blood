@@ -1,0 +1,119 @@
+namespace socrates
+
+test "baseline approvals are scoped and change the workflows and manifest together" {
+    let scope: Vec<str> = ["demo","sample","legacy"]
+    let spec = "demo=grouped,sample=standard"
+    assert repository_pins("legacy",scope,spec)? == pins()
+    assert repository_pins("demo",scope,"")? == pins()
+    let grouped = repository_pins("demo",scope,spec)?
+    let standard = repository_pins("sample",scope,spec)?
+    assert keys(grouped).len() == keys(pins()).len() && keys(standard).len() == keys(pins()).len()
+    for path in keys(pins()) {
+        let changed = has([".github/workflows/baseline.yml",".github/workflows/evidence.yml",".repo/baseline.json"],path)
+        assert (text(grouped,path) != text(standard,path)) == changed
+        assert (text(pins(),path) != text(standard,path)) == changed
+    }
+    assert text(grouped,".repo/baseline.json") == "100644 blob 1b317c1cf35b7779a90dc6f69f999d3ce317bfb0"
+    assert text(standard,".repo/baseline.json") == "100644 blob 0b536057896de26e12b3c0d5bba72a2cda2c3db0"
+    for bad in ["demo","demo=other","outside=grouped","demo=grouped,demo=standard","demo=standard,other=grouped"] {
+        assert (repository_pins("demo",scope,bad) ?? "") == ""
+    }
+}
+
+test "attempt ledger and delta" {
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    assert sha(a) && !sha("foo") && !sha(a.replace("a","g"))
+    assert plan("","","a","b",false) == Plan.Initial
+    let first = reserve("{}","",a)
+    assert plan(first,"",a,b,false) == Plan.Done
+    assert plan(first,"",b,a,false) == Plan.Baseline
+    let retry = change(first,"worker_502",q(a))
+    assert plan(retry,"",a,b,false) == Plan.Initial
+    let stopped = change(first,"budget_stop",q(a))
+    assert plan(stopped,"",a,b,false) == Plan.Done
+    assert plan(stopped,"",b,a,false) == Plan.Initial
+    assert plan(change(stopped,"blocked","true"),"",b,a,false) == Plan.Baseline
+    assert plan(reserve(stopped,"",b),"",a.replace("a","c"),a,false) == Plan.Baseline
+    assert text(reserve(stopped,"",b),"budget_stop") == ""
+    let last = reserve(retry,"",a)
+    assert plan(last,"",b,a,false) == Plan.Baseline
+    assert plan(last,"",a,b,false) == Plan.Done
+    let published = change(first,"history",array([obj([kv("head",a)])]))
+    assert plan(published,"",b,a,false) == (Plan.Followup { previous: a.clone() })
+    assert plan(change(published,"blocked","true"),"",b,a,false) == Plan.Baseline
+    let pending = obj([kv("head",a),kv("base",b),pair("result","{}"),num("attempts",2)])
+    assert plan("",pending,a,b,false) == Plan.Cached
+    assert attempts("",pending) == [q(a),q(a)]
+    assert plan("",pending,a,b,true) == Plan.Baseline
+    assert plan(change(first,"skipped",q(a)),"",a,b,true) == Plan.Done
+    assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,a,false) == Plan.Done
+    assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,b,false) == Plan.Initial
+}
+test "only standalone commands and eligible humans" {
+    let names: Vec<str> = ["/socrates","@example-reviewer","@socrates","@sOCRates","@example-legacy"]
+    for name in names {
+        assert skipped(obj([kv("body","line\n${name} skip  ")]),names)
+        assert !skipped(obj([kv("body","    ${name} skip")]),names)
+        let comment = obj([kv("body","${name} review abc"),pair("user",obj([kv("login","a-b")]))])
+        assert approved_login(comment,"abc",names) == "a-b"
+        assert approved_login(comment,"123",names) == ""
+        assert approved_login(comment.replace("a-b","a/b"),"abc",names) == ""
+    }
+    assert !automatic("{}")
+    assert !publisher("{\"login\":\"example-reviewer[bot]\"}","example-owner",10003)
+    assert publisher("{\"id\":10003}","example-owner",10003)
+    assert publisher("{\"login\":\"example-owner\"}","example-owner",10003)
+}
+test "added lines and scope" {
+    let diff = "@@ -1,2 +2,2 @@\n ctx\n-old\n+new\n@@ -5 +6 @@\n+more\n@@ -9 +11,0 @@\n-delete"
+    assert added(diff,2) && added(diff,3) && added(diff,6)
+    assert !added(diff,0) && !added(diff,4) && !added(diff,11)
+    assert !added_line(diff,2) && added_line(diff,3) && added_line(diff,6)
+    assert !added_line(diff,11)
+    assert matches("src/a/file.blood","src/*.blood")
+    assert !matches("src/a/file.c","src/*.blood")
+    assert !artifact_url("https://x.actions.githubusercontent.com@host.invalid/object")
+    assert !artifact_url("https://x.actions.githubusercontent.com\\@evil.test/object")
+    assert artifact_url("https://x.actions.githubusercontent.com/object")
+}
+test "reject incomplete runs and sanitize untrusted prose" {
+    let manifest = "{\"coverage\":{\"selected\":[1,2],\"completed\":[1],\"reused\":[2]},\"terminal_state\":\"complete\"}"
+    let result = obj([pair("manifest",manifest),kv("status","complete"),pair("summary","{\"total_tokens\":270000}")])
+    assert complete(result,true,270000) == ""
+    assert text(complete(result,false,270000),"reason") == "budget"
+    assert text(complete(result,false,540000),"reason") == "incomplete"
+    assert text(complete(result.replace("270000","0"),false,540000),"reason") == "unavailable"
+    let stopped = result.replace("270000}","270000,\"budget_exceeded\":true}")
+    assert text(complete(stopped,false,540000),"reason") == "budget"
+    assert complete(stopped,true,540000) == ""
+    assert !valid("{}[]")
+    assert clean("ok rmd-scoped-0123456789abcdefghijk.") == "ok [redacted]."
+    assert html("<script>") == "&lt;script&gt;"
+    assert !block("@owner").contains("@")
+}
+
+test "size estimate counts reviewed files and suggests a smaller PR" {
+    let file = obj([kv("path","a"),"\"will_review\":true",num("insertions",1000),num("deletions",200)])
+    let skipped = change(file,"will_review","false")
+    assert estimate([]) == 0 && estimate([skipped.clone()]) == 0
+    assert estimate([file.clone(),skipped,file.clone()]) == 366600
+    let large = obj(["\"too_large\":true",num("estimate",847550)])
+    assert cause(large) == "About 847k tokens to review, limit 750k"
+    assert cause("{\"too_large\":true,\"reviewable\":31}") == "31 reviewable files, limit 30"
+    assert advice(large,false).contains("split this PR into smaller ones")
+    assert advice("{\"reason\":\"budget\",\"remaining\":1}",false).contains("can use the remaining attempt")
+    assert advice("{\"reason\":\"budget\"}",false).starts_with("No model review attempts remain")
+    assert advice(obj([kv("reason","range"),kv("previous","0123456789abcdef")]),false).contains("still contains \x600123456789ab\x60")
+    assert advice(change(large,"previous",q("a")),false).contains("move some of the new changes")
+}
+
+test "configuration cannot broaden trust or escape a directory" {
+    for name in ["","..",".","a/b","x y","a?b","x#frag","%2f","demo,other","a\nb"] {
+        assert !component(name)
+    }
+    assert component("a-b.c_9")
+    assert !publisher("{}","",0)
+    assert !publisher("{\"login\":\"someone\"}","other",10003)
+    assert !skipped("{\"body\":\"@unconfigured skip\"}",["/socrates"])
+}
