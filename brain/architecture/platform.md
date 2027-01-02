@@ -25,7 +25,7 @@ the programs separate where they act on the world.
 
 [The Blood workspace](../../workspace.blood) lists the packages that share a
 library. sOCRates and Gitruvius stay outside it until they use one. Gitruvius has its
-own lock file for the Markdown and pattern packages it downloads.
+own lock file for the Markdown, YAML and pattern packages it downloads.
 
 Run tasks from the root, with optional component selection for development.
 A component can need its own build manifest, browser tests or data migrations.

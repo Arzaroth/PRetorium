@@ -20,9 +20,16 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius docs impacted [--since REF \| --full]` | Lists the documents that name a changed file. |
 | `gitruvius docs markers` | Lists the documents that state when they were last updated. |
 | `gitruvius docs links [--docs FILE]` | Lists the links and source paths that no longer exist. |
+| `gitruvius version discover` | Lists the release skill, tasks, scripts and tools the repository already has. |
+| `gitruvius version locations VERSION` | Lists the files that hold a version and how each one changes. |
+| `gitruvius version verify VERSION` | Fails while a file to edit still holds the old version. |
+| `gitruvius release preflight TAG` | Tells whether pushing the tag starts a workflow that creates a release. |
+| `gitruvius release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]` | Waits until the release exists, a workflow fails or nothing started. |
 
-Only `decisions new` writes to the checkout. No command contacts a forge. The exit status is 0
-for success, 1 for a refusal or an empty result and 2 for a command Gitruvius does not know.
+Only `decisions new` writes to the checkout. Only `release watch` contacts a forge. It reads
+through the GitHub CLI, `gh`, and its login. The exit status is 0 for success, 1 for a refusal
+or an empty result and 2 for a command Gitruvius does not know. The release commands also use 2
+when the tag starts nothing and 3 when time runs out.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
 JSON file or a Git call is invalid, or when a file cannot be read.
@@ -36,6 +43,14 @@ looks up a link that starts with `/` from the root of the repository. `docs` com
 current directory and have no `--dir` option. They read only documents inside the
 checkout and count every file of a repository with a single commit as changed.
 
+`release preflight` follows GitHub's rules for tag patterns, where `+` repeats the character
+before it and `!` excludes a tag. It also lists workflows that every push starts. Only
+an action or a command of a job counts as a release step, not a comment.
+`release watch` looks at the latest run of each workflow. It reports a failure once no
+other run is in progress, and a skipped workflow is no failure. It gives up after three
+failed requests in a row. `version` commands skip binary files, and `stage` is no longer
+taken for `tag`.
+
 ## Check
 
 ```console
@@ -44,6 +59,7 @@ mise x -- apps/gitruvius/check
 
 [The tests](tests/test_gitruvius.py) run the frozen helper and the built program on the
 same repositories and compare their answers. [The handbook cases](tests/test_handbook.py) add 256
-recorded Markdown documents. The `docs` helper is not part of this repository, so
-[its cases](tests/test_docs.py) state the expected answers. The check downloads two pinned
+recorded Markdown documents. The `docs`, `version` and
+`release` helpers are not part of this repository, so [their](tests/test_docs.py)
+[cases](tests/test_releases.py) state the expected answers. The check downloads three pinned
 Blood packages the first time and requires 98% line coverage.
