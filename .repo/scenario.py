@@ -3,12 +3,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import urllib.request
 
-PATHS = ("src/", "testkit/measure.blood", "package.blood", "package.lock")
+APP = "apps/socrates"
+PATHS = tuple(f"{APP}/{name}" for name in ("src/", "testkit/measure.blood", "package.blood", "package.lock"))
 NODE = False
 WORKLOAD = "Process startup and 1,000 added-line checks on a fixed patch"
 SCENE = None
@@ -32,13 +32,17 @@ def install():
 
 
 def prepare(root):
-    if (root / "publish.py").exists():
-        return [sys.executable, "-B", "-c",
-                "import publish, sys\nfor _ in range(1000):\n assert 10 in publish.added_lines(sys.argv[1])", PATCH]
-    workload = Path(__file__).resolve().parents[1] / "testkit" / "measure.blood"
-    (root / "testkit").mkdir(exist_ok=True)
-    shutil.copyfile(workload, root / "testkit" / workload.name)
+    global WORKLOAD
+    app = root / APP
+    if not app.is_dir():
+        WORKLOAD += ". The base has no service, so its row measures an empty process"
+        return ["true"]
+    workload = Path(__file__).resolve().parents[1] / APP / "testkit" / "measure.blood"
+    (app / "testkit").mkdir(exist_ok=True)
+    shutil.copyfile(workload, app / "testkit" / workload.name)
     exe = root / "measure"
-    subprocess.run(["blood","build","socrates.measure.main","-o",str(exe)],
-                   cwd=root,check=True,env={**os.environ,"BLOOD_CPU":"x86-64"})
-    return [str(exe),PATCH]
+    subprocess.run(
+        ["blood", "build", "socrates.measure.main", "-o", str(exe)],
+        cwd=app, check=True, env={**os.environ, "BLOOD_CPU": "x86-64"},
+    )
+    return [str(exe), PATCH]

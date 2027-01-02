@@ -12,9 +12,9 @@
 
 **Why** The integration suite should exercise the shipped service boundaries without a second test language. Running a real Git executable against a temporary repository preserves binary output and commit ancestry. The separate harness stays outside the application coverage denominator.
 
-**Where** `testkit/*.blood`, `tests/run`, `.repo/test`, `.github/workflows/test.yml`, `.repo/scenario.py`
+**Where** `apps/socrates/testkit/*.blood`, `apps/socrates/tests/run`, `apps/socrates/check`, `.github/workflows/test.yml`, `.repo/scenario.py`
 
-**Tests** `src/policy_tests.blood` checks the decision rules. `testkit/integration.blood` checks coverage boundaries and replays the service with `testkit/fixture.blood`. The PR evidence adapter runs `testkit/measure.blood` on Blood revisions.
+**Tests** `apps/socrates/src/policy_tests.blood` checks the decision rules. `apps/socrates/testkit/integration.blood` checks coverage boundaries and replays the service with `apps/socrates/testkit/fixture.blood`. The PR evidence adapter runs `apps/socrates/testkit/measure.blood` on Blood revisions.
 
 **Evidence** The original integration assertions passed against the compiled fixtures before their replacement. The parent revision of PR 11 predates Blood and still requires its historical Python implementation for the paired measurement.
 

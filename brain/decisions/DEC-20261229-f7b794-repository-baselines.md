@@ -12,9 +12,9 @@
 
 **Why** Projects upgrade shared workflows independently. Accepting any known layout would let a proposed change silently switch layouts.
 
-**Where** `src/pins.blood`, `src/config.blood`, `src/github.blood`, `compose.yaml`, `deployment.env.example`
+**Where** `apps/socrates/src/pins.blood`, `apps/socrates/src/config.blood`, `apps/socrates/src/github.blood`, `apps/socrates/compose.yaml`, `apps/socrates/deployment.env.example`
 
-**Tests** `src/policy_tests.blood` checks profile isolation and rejects invalid settings. `tests/run` sets synthetic profiles for `testkit/integration.blood` to exercise matching and changed objects through the publisher.
+**Tests** `apps/socrates/src/policy_tests.blood` checks profile isolation and rejects invalid settings. `apps/socrates/tests/run` sets synthetic profiles for `apps/socrates/testkit/integration.blood` to exercise matching and changed objects through the publisher.
 
 **Evidence** Regenerated standard and grouped files from Arzaroth/skills commit `e81d8744efffed95d2347619ccab25a4abc94963`. Only the two workflows and the manifest differ from the original pins.
 

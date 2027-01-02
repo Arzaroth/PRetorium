@@ -1,3 +1,9 @@
 [tools]
 uv = "0.13.4"
+node = "24.22.2"
+pnpm = "11.28.11"
 "github:anomalyco/blood" = "0.0.28"
+"conda:lld" = "22.1.8"
+
+[env]
+BLOOD_CPU = "x86-64"

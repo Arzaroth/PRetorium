@@ -12,9 +12,9 @@
 
 **Why** OCR excludes Blood by default. Preview and review must agree on which files count toward the limit and which findings can be published.
 
-**Where** `src/worker.blood`, `testkit/fixture.blood`, `testkit/integration.blood`
+**Where** `apps/socrates/src/worker.blood`, `apps/socrates/testkit/fixture.blood`, `apps/socrates/testkit/integration.blood`
 
-**Tests** `testkit/fixture.blood` checks the rule on both invocations. The smoke test in `testkit/integration.blood` accepts a finding on an added line in a synthetic Blood file.
+**Tests** `apps/socrates/testkit/fixture.blood` checks the rule on both invocations. The smoke test in `apps/socrates/testkit/integration.blood` accepts a finding on an added line in a synthetic Blood file.
 
 **Evidence** OCR 1.14.14 and 1.15.5 selected root and nested Blood files with the rule. The default preview reported `unsupported_ext`.
 

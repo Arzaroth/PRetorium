@@ -12,9 +12,9 @@
 
 **Why** The maintainer needs review coverage across repositories while the GitHub App key and private ledger stay isolated.
 
-**Where** `src/dashboard.blood`, `src/controller.blood`, `src/github.blood`, `deploy/service`, `deploy/Caddyfile`, `compose.dashboard.yaml`, `web/**`, `.mise.toml`, `.gitignore`.
+**Where** `apps/socrates/src/dashboard.blood`, `apps/socrates/src/controller.blood`, `apps/socrates/src/github.blood`, `apps/socrates/deploy/service`, `apps/socrates/deploy/Caddyfile`, `apps/socrates/compose.dashboard.yaml`, `apps/socrates/web/**`, `.mise.toml`, `apps/socrates/.gitignore`.
 
-**Tests** `testkit/integration.blood`, `tests/run`, `.repo/test`, `.github/workflows/test.yml`.
+**Tests** `apps/socrates/testkit/integration.blood`, `apps/socrates/tests/run`, `apps/socrates/check`, `.github/workflows/test.yml`.
 
 **Evidence** The isolated suite exercises review history, oversized ranges, retry states, redaction and snapshot write failures. The static server serves exact revision routes and returns 404 for absent data.
 

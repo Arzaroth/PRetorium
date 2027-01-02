@@ -12,9 +12,9 @@
 
 **Why** The per-PR cap bounds cost across pushes. Preserving the old ledger makes it effective across the migration.
 
-**Where** `src/policy.blood#plan`, `src/controller.blood#obtain`, `src/worker.blood#review`, `src/github.blood#eligible`
+**Where** `apps/socrates/src/policy.blood#plan`, `apps/socrates/src/controller.blood#obtain`, `apps/socrates/src/worker.blood#review`, `apps/socrates/src/github.blood#eligible`
 
-**Tests** `src/policy_tests.blood` checks the cap. `testkit/integration.blood` replays retries, over-limit previews and publication failures.
+**Tests** `apps/socrates/src/policy_tests.blood` checks the cap. `apps/socrates/testkit/integration.blood` replays retries, over-limit previews and publication failures.
 
 **Evidence** The pre-migration controller and worker at 442c059 enforce the limits. The original implementation dates from December 2026. Individual historical decision owners are unknown.
 

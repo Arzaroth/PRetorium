@@ -14,9 +14,9 @@
 
 **Why** The cap bounds cost across pushes. A file count alone let through changes that could not finish within the budget, and a retry of the same commit stopped at the same file. A smaller change can finish.
 
-**Where** `src/policy.blood#plan`, `src/policy.blood#estimate`, `src/controller.blood#obtain`, `src/worker.blood#review`, `src/report.blood#advice`, `src/publish.blood#decline`, `src/github.blood#eligible`, `web/src/Inspector.vue`
+**Where** `apps/socrates/src/policy.blood#plan`, `apps/socrates/src/policy.blood#estimate`, `apps/socrates/src/controller.blood#obtain`, `apps/socrates/src/worker.blood#review`, `apps/socrates/src/report.blood#advice`, `apps/socrates/src/publish.blood#decline`, `apps/socrates/src/github.blood#eligible`, `apps/socrates/web/src/Inspector.vue`
 
-**Tests** `src/policy_tests.blood` checks the cap, estimate and notice text. `testkit/integration.blood` replays retries, budget stops, declined ranges and publication failures with `testkit/fixture.blood`.
+**Tests** `apps/socrates/src/policy_tests.blood` checks the cap, estimate and notice text. `apps/socrates/testkit/integration.blood` replays retries, budget stops, declined ranges and publication failures with `apps/socrates/testkit/fixture.blood`.
 
 **Evidence** The estimate follows OCR 1.14.14, which charges eight passes over each file's diff and prompt. Diffs averaged 61 bytes per changed line, about 135 tokens over those passes. Of 141 model runs since 2026-12-18, all 114 that completed were estimated at 565,350 tokens or less. Three first reviews ran out of budget, at estimates of 626,000 and above. Each repeated its file count on retry. OCR 1.14.17 keeps the formula but makes planning optional. On the same three changes it completed the first two, using 435,000 and 575,000 tokens against estimates of 626,000 and 847,000, and again stopped on the third at 1,001,000. Use near 70% of the estimate puts the 540,000 budget at about 780,000 estimated. The estimate did not separate follow-ups that passed from the one that failed, so they have no lower limit.
 

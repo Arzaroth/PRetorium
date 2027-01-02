@@ -12,9 +12,9 @@
 
 **Why** Changing deployments should require neither rebuilding the executable nor committing private settings. A public workflow must never have access to the publisher.
 
-**Where** `deployment.env.example`, `compose.yaml`, `src/config.blood`, `src/main.blood`, `src/github.blood`, `src/controller.blood`, `src/policy.blood`, `src/publish.blood`, `src/comparison.blood`, `src/worker.blood`, `src/routing.blood`, `tests/run`, `deploy/dispatch.yml`, `.github/workflows/*.yml`, `systemd/ocr-fallback-off@.timer`, `AGENTS.md`, `brain/impact.json`
+**Where** `apps/socrates/deployment.env.example`, `apps/socrates/compose.yaml`, `apps/socrates/src/config.blood`, `apps/socrates/src/main.blood`, `apps/socrates/src/github.blood`, `apps/socrates/src/controller.blood`, `apps/socrates/src/policy.blood`, `apps/socrates/src/publish.blood`, `apps/socrates/src/comparison.blood`, `apps/socrates/src/worker.blood`, `apps/socrates/src/routing.blood`, `apps/socrates/tests/run`, `apps/socrates/systemd/ocr-fallback-off@.timer`
 
-**Tests** `src/policy_tests.blood` rejects unsafe path components and missing identities. `testkit/integration.blood` checks startup, account routing and commands with synthetic settings. `testkit/fixture.blood` checks token scope and installation selection.
+**Tests** `apps/socrates/src/policy_tests.blood` rejects unsafe path components and missing identities. `apps/socrates/testkit/integration.blood` checks startup, account routing and commands with synthetic settings. `apps/socrates/testkit/fixture.blood` checks token scope and installation selection.
 
 **Evidence** Repository variables can select a runner, but contributor-controlled workflow changes can also request one. The public repository requires no self-hosted registrations.
 

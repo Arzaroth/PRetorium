@@ -1,4 +1,4 @@
-# Review dashboard
+# sOCRates dashboard
 
 The publisher atomically replaces `reviews.json` at scan start, before model work and at scan completion. Active reviews show elapsed time. The worker reports file counts after completion. Published history can predate the dashboard, so some counts and comparisons stay unknown. A baseline label reflects a local Git comparison. GitHub remains authoritative for status acceptance.
 
@@ -12,4 +12,4 @@ The launcher writes `heartbeat.json` every 30 seconds, independent of long revie
 
 ## Sources
 
-[Publisher projection](../../src/dashboard.blood), [controller](../../src/controller.blood), [launcher](../../deploy/service), [views](../../web/src/App.vue), [selection](../../web/src/reviews.ts), [feed](../../web/src/feed.ts), [web server](../../deploy/Caddyfile), [overlay](../../compose.dashboard.yaml).
+[Publisher projection](../../apps/socrates/src/dashboard.blood), [controller](../../apps/socrates/src/controller.blood), [launcher](../../apps/socrates/deploy/service), [views](../../apps/socrates/web/src/App.vue), [selection](../../apps/socrates/web/src/reviews.ts), [feed](../../apps/socrates/web/src/feed.ts), [web server](../../apps/socrates/deploy/Caddyfile), [overlay](../../apps/socrates/compose.dashboard.yaml).

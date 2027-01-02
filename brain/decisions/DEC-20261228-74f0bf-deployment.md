@@ -12,9 +12,9 @@
 
 **Why** The worker reads untrusted data. Separating credentials and network access limits the impact of a failed review.
 
-**Where** `compose.yaml`, `Dockerfile`, `.dockerignore`, `deploy/service`, `systemd/*`, `src/routing.blood`, `src/io.blood`
+**Where** `apps/socrates/compose.yaml`, `apps/socrates/Dockerfile`, `apps/socrates/.dockerignore`, `apps/socrates/deploy/service`, `apps/socrates/systemd/*`, `apps/socrates/src/routing.blood`, `apps/socrates/src/io.blood`
 
-**Tests** `testkit/integration.blood` exercises synthetic repositories, signature generation, stale metadata and reversible fallback. `tests/run` denies external networking.
+**Tests** `apps/socrates/testkit/integration.blood` exercises synthetic repositories, signature generation, stale metadata and reversible fallback. `apps/socrates/tests/run` denies external networking.
 
 **Evidence** The dispatch template targets a separate private repository. The new launcher uses socat with the same socket paths.
 

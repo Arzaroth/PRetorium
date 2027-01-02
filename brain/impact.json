@@ -1,6 +1,10 @@
 {
   "AGENTS.md": [".repo/lint", ".repo/test", ".repo/reviewers.json", ".github/actions/pr-test/action.yml", ".mise.toml"],
   "contracts/review/README.md": ["contracts/review/*.json", "tests/contracts/replay.py", "tests/contracts/review.py", "tests/contracts/probe.blood", "tests/contracts/test_review.py", "mise-tasks/replay"],
+  "brain/socrates/services.md": ["apps/socrates/Dockerfile", "apps/socrates/compose.yaml", "apps/socrates/compose.dashboard.yaml", "apps/socrates/deploy/*", "apps/socrates/systemd/*", "apps/socrates/src/routing.blood", "apps/socrates/src/main.blood", "apps/socrates/src/io.blood", "apps/socrates/tests/run", "apps/socrates/deployment.env.example"],
+  "brain/socrates/dashboard.md": ["apps/socrates/web/**", "apps/socrates/src/dashboard.blood", "apps/socrates/src/controller.blood", "apps/socrates/compose.dashboard.yaml", "apps/socrates/deploy/Caddyfile"],
+  "brain/socrates/reviews.md": ["apps/socrates/src/*.blood", "apps/socrates/testkit/*.blood", ".repo/scenario.py"],
+  "apps/socrates/README.md": ["apps/socrates/check"],
   "contracts/evaluation/README.md": ["contracts/evaluation/*.json", "tests/contracts/test_evaluation.py"],
   "contracts/operations/README.md": ["contracts/operations/*.json", "tests/contracts/operations.py", "tests/contracts/surface.py", "tests/contracts/test_operations.py"],
   "contracts/verification/README.md": ["contracts/verification/*.json", "tests/contracts/test_verification.py"],
