@@ -16,7 +16,7 @@ An [optional Compose overlay](../../apps/socrates/compose.dashboard.yaml) adds a
 
 The [shared test action](../../.github/actions/pr-test/action.yml) probes Bubblewrap as the runner user. If Ubuntu restricts user namespaces and the probe fails, the job grants namespace creation to `/usr/bin/bwrap` through an AppArmor profile on the disposable runner. The probe must then pass. The tests still use a separate network namespace and run as the runner user.
 
-Only the publisher reads `SOCRATES_BASELINES`. It validates the repository names and profiles before requesting an installation token.
+Only the publisher reads `SOCRATES_BASELINES`. Both processes read `SOCRATES_PINS`, and the worker uses it only for the paths to report. The publisher validates the repository names and profiles before requesting an installation token.
 
 The integration tests and the [replay](../../apps/socrates/README.md#compare-two-versions) share one [sandbox](../../apps/socrates/tests/sandbox) without network access.
 

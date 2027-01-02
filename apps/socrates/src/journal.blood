@@ -72,7 +72,7 @@ fn start_journal(home: str, directory: str) needs { std.sys.Host } fails { Probl
     append(path,obj([num("trace",1),kv("service","socrates"),pair("request",obj([pair("settings",obj(settings)),pair("ledgers",obj(ledgers))]))]),half)?
     save("${home}/journal",obj([kv("path",path),num("limit",half)]))?
 }
-fn journaled() -> Vec<str> { ["OWNER","REPOSITORIES","BASELINES","APP_ID","INSTALLATION_ID","BOT_ID","MENTIONS"] }
+fn journaled() -> Vec<str> { ["OWNER","REPOSITORIES","BASELINES","PINS","APP_ID","INSTALLATION_ID","BOT_ID","MENTIONS"] }
 fn finish_journal(home: str, failed: bool) needs { std.sys.Fs, std.sys.Stdio } {
     if recording(home) { note(home,obj([pair("end",obj([if failed { kv("error","scan failed") } else { pair("ok","true") }]))])) }
 }

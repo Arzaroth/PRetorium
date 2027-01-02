@@ -8,13 +8,13 @@
 
 **When** 2027-01-02
 
-**What** `mise run kit` builds Gitruvius and TarsCI from one commit and puts them in a folder with their digests, the templates that pin them and the previous templates. A managed project installs both programs with mise, from a URL and a checksum in `.config/mise/conf.d/baseline.toml`.
+**What** `mise run kit` builds Gitruvius and TarsCI from one commit and puts them in a folder with their digests, the templates that pin them the previous templates and the [files that sOCRates has to approve](DEC-20270102-33e08e-operator-approved-pins.md). A managed project installs both programs with mise, from a URL and a checksum in `.config/mise/conf.d/baseline.toml`.
 
 **Why** An upgrade needs templates, programs and digests that belong together, and a rollback needs the old templates. mise already installs the other pinned tools of every project, checks the digest and works offline afterwards. A file of its own leaves each project's `.mise.toml` alone.
 
 **Where** `mise-tasks/kit` and `assets/pinned/**`. The files that did not change come from `assets/baseline/**`.
 
-**Tests** `tests/packages/test_kit.py` installs a kit from a local server into an empty home, runs the checks without a network, refuses a changed download, upgrades and rolls back one program at a time, and compares the project with the one before the move.
+**Tests** `tests/packages/test_kit.py` installs a kit from a local server into an empty home, runs the checks without a network, refuses a changed download, upgrades and rolls back one program at a time, checks the approved files against an installed project, and compares the project with the one before the move.
 
 **Evidence** Building a kit takes 7 seconds. The new templates work on copies of all 14 managed projects, as DEC-20270102-bb306a describes.
 

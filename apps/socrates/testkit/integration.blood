@@ -3,6 +3,9 @@ namespace socrates.integration
 priv const LEDGER: str = ".ocr-pending/demo-7.history"
 priv const PENDING: str = ".ocr-pending/demo-7"
 
+/// Git quotes this name unless it is asked not to.
+priv const ODD: str = "docs/r\u{e9}sum\u{e9} \"1\""
+
 priv struct History {
     base: str
     middle: str
@@ -28,7 +31,7 @@ priv fn png() -> Vec<u8> {
 }
 
 priv fn repository() -> History needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
-    for subdir in [".repo","brain",".github/ocr",".github/workflows"] {
+    for subdir in [".repo","brain","docs",".github/ocr",".github/workflows"] {
         socrates.dir("repo/${subdir}")?
     }
     let _ = git(["init","--quiet"])?
@@ -36,6 +39,7 @@ priv fn repository() -> History needs { std.sys.Host } fails { socrates.Problem,
     let _ = git(["config","user.email","test@example.invalid"])?
     socrates.save("repo/.repo/scan","echo fixture")?
     socrates.save("repo/brain/impact.json",r#"{"brain/example.md":["*.py","docs/*"]}"#)?
+    socrates.save("repo/${ODD}","1")?
     let heads: Vec<str> = []
     let ops = ["+","-","*"]
     for i in 0..3 {
@@ -74,6 +78,13 @@ priv fn launch(scenario: str, args: Vec<str>, input: str, success: bool) -> str
         let vars: Vec<str> = ["PATH=/usr/local/bin:/usr/bin:/bin","HOME=/work","SOCRATES_OWNER=example-owner"]
         if scenario == "unsafe" { vars.push("SOCRATES_REPOSITORIES=../sample") }
         if scenario == "invalid-id" { vars.push("SOCRATES_REPOSITORIES=demo"); vars.push("SOCRATES_APP_ID=0") }
+        cmd.env = .Some(vars)
+    }
+    if std.sys.Fs.exists("pins")? {
+        let vars: Vec<str> = ["PATH=/usr/local/bin:/usr/bin:/bin","HOME=/work","SOCRATES_BASELINES=demo=pinned,sample=grouped","SOCRATES_PINS=${socrates.load("pins")?}"]
+        for key in ["DASHBOARD_DIR","SOCRATES_OWNER","SOCRATES_REPOSITORIES","SOCRATES_APP_ID","SOCRATES_INSTALLATION_ID","SOCRATES_BOT_ID","SOCRATES_MENTIONS","SOCRATES_JOURNAL_MIB"] {
+            vars.push("${key}=${std.sys.Env.var(key).unwrap_or("")}")
+        }
         cmd.env = .Some(vars)
     }
     let options = std.sys.SpawnOptions {
@@ -201,6 +212,30 @@ priv fn dashboard(h: History) needs { std.sys.Host } fails { socrates.Problem, s
     assert initial(scan("normal",pr,true)?,h)
     std.sys.Fs.remove_tree("reviews.json")?
     reset("")?
+}
+
+priv fn approval(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let manifest = "100644 blob ${h.head}"
+    let own = socrates.obj([socrates.kv(".repo/baseline.json",manifest),socrates.kv("lib.py",""),socrates.kv("other.py",""),socrates.kv(ODD,"")])
+    socrates.save("pins",socrates.obj([socrates.pair("pinned",own)]))?
+    let seen = socrates.get(job("only",socrates.change(h.request,"baseline_only","true"),200)?,"baseline")
+    let object = socrates.text(seen,"lib.py")
+    assert object.starts_with("100644 blob ") && socrates.keys(seen) == [".repo/scan",ODD,"lib.py",".repo/baseline.json","other.py"] && socrates.text(seen,"other.py").is_empty()
+    let approved = socrates.change(own,"lib.py",socrates.q(object))
+    let both = approved.replace("${socrates.q(ODD)}:\"\"","${socrates.q(ODD)}:${socrates.q(socrates.text(seen,ODD))}")
+    for (profile,answer) in [(own.clone(),"changed"),(approved.clone(),"changed"),(both.clone(),"match")] {
+        socrates.save("pins",socrates.obj([socrates.pair("pinned",profile)]))?
+        socrates.save("result",socrates.change(h.result,"baseline",socrates.change(seen,".repo/baseline.json",socrates.q(manifest))))?
+        assert initial(scan("normal",h.pr,true)?,h)
+        assert socrates.text(socrates.list(socrates.load("reviews.json")?,"revisions")[0],"baseline") == answer
+        reset("")?
+        socrates.remove("reviews.json")?
+    }
+    socrates.save("pins","{\"pinned\":{}}")?
+    let _ = launch("normal",["scan"],"",false)?
+    assert events("")?.is_empty()
+    socrates.remove("pins")?
+    socrates.save("result",h.result)?
 }
 
 priv fn publication(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
@@ -460,6 +495,48 @@ test "coverage floor uses exact counts" {
     assert !passed(Coverage { covered_lines: 2, total_lines: 1 })
 }
 
+/// How one scan by one build ended, and the model reviews, comments and review threads it asked for.
+priv fn turn(program: str, step: str, h: History) -> Vec<u64> needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let scenario = step.replace("next ","")
+    socrates.save("pr",if step == scenario { h.pr.clone() } else { h.pr.replace(h.head,h.middle) })?
+    socrates.save("case",scenario)?
+    socrates.save("log","")?
+    let done = std.sys.run_bytes(socrates.run_cmd(program,["scan"],60,""),65536)?
+    let .Code { code } = done.status else { fail socrates.problem("${program} was stopped") }
+    let model: u64 = 0
+    for request in events("/review")? { if !socrates.yes(request,"baseline_only") { model += 1 } }
+    [code.to_u64(),model,events("/issues/7/comments")?.len(),events("/reviews")?.len()]
+}
+
+/// This build and another one take turns on one saved state, in every order. None may repeat what the other did.
+priv fn takeover(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let plans: Vec<Vec<str>> = [
+        ["normal","normal","next normal","next normal"],
+        ["retry","normal","normal","next normal"],
+        ["uncached","normal","normal","next normal"],
+        ["unposted","posted","posted","next posted"],
+        ["forbidden","posted","posted","next posted"],
+        ["retry","failed","normal","next normal"],
+    ]
+    for plan in plans {
+        let expected: Vec<Vec<u64>> = []
+        for order in 0..16 {
+            reset("")?
+            let rest: u64 = order
+            let seen: Vec<Vec<u64>> = []
+            for step in plan {
+                seen.push(turn(if rest % 2 == 1 { "/former" } else { "/socrates" },step,h)?)
+                rest /= 2
+            }
+            if order == 0 { expected = seen.clone() }
+            if seen != expected {
+                fail socrates.problem("${std.text.join(plan,", ")} in order ${std.text.show(order)}: ${std.json.encode(seen)} instead of ${std.json.encode(expected)}")
+            }
+        }
+        std.sys.Stdio.write_out("${std.text.join(plan,", ")}: ${std.json.encode(expected)} in every order\n")?
+    }
+}
+
 pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
     std.sys.Stdio.write_out("Worker scope, budgets and evidence\n")?
     for scenario in ["missing","unsafe","invalid-id"] {
@@ -468,7 +545,8 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     }
     let h = repository()?
     h.result = review(h)?
-    let approved = socrates.repository_pins("demo",["demo"],"demo=grouped")?
+    if std.os.args() == ["takeover"] { socrates.save("result",h.result)?; takeover(h)?; return }
+    let approved = socrates.repository_pins("demo",["demo"],"demo=grouped","")?
     socrates.save("result",socrates.change(h.result,"baseline",approved))?
     assert initial(scan("normal",h.pr,true)?,h)
     let board = socrates.load("reviews.json")?
@@ -478,6 +556,7 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     socrates.save("result",h.result)?
     std.sys.Stdio.write_out("Publication, attempts and command permissions\n")?
     dashboard(h)?
+    approval(h)?
     publication(h)?
     attempts(h)?
     permissions(h)?

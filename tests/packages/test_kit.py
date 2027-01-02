@@ -80,6 +80,21 @@ class Kit(unittest.TestCase):
         self.sync("previous/baseline", "--rollback", "--apply")
         self.assertEqual(self.tree(), self.before)
 
+    def test_the_approved_files_are_the_installed_ones(self):
+        pins = json.loads((self.kit / "pins.json").read_text())
+        self.sync("baseline", "--apply")
+        action = self.repo / ".github/actions/pr-test/action.yml"
+        action.parent.mkdir(parents=True)
+        action.write_text("mine")
+        for profile, grouping in (("pinned", "--no-group-pr-checks"), ("pinned-grouped", "--group-pr-checks")):
+            self.sync("baseline", "--apply", grouping)
+            self.run_in("git", "add", "-A", ":!.github/actions")
+            rows = (row.split("\t") for row in self.run_in("git", "ls-files", "-s").splitlines())
+            found = {name: entry[:-2].replace(" ", " blob ") for entry, name in rows}
+            self.assertEqual(found, {name: entry for name, entry in pins[profile].items() if entry})
+            self.assertEqual({name for name, entry in pins[profile].items() if not entry}, {name for name in self.before if RETIRED.match(name)})
+        self.assertNotEqual(*pins.values())
+
     def test_one_program_changes_at_a_time(self):
         source, folders = self.home / "source", [self.kit / "baseline"]
         subprocess.run(["git", "clone", "-q", ROOT, source], check=True)

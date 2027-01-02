@@ -48,6 +48,7 @@ it only for a project whose own workload script is written in Python.
 `mise run kit DIRECTORY` builds the Gitruvius and TarsCI of a commit and adds the templates that pin them, and the
 previous templates for the way back. A managed project then installs both with mise, by URL and checksum, and needs no
 network afterwards. [The kit](../decisions/DEC-20270102-6b2d8e-baseline-kit.md) is what an approved baseline consists of.
+It also lists the exact files that [sOCRates has to approve](../decisions/DEC-20270102-33e08e-operator-approved-pins.md) in such a project.
 
 Give each program a version namespace, artifact digest, release history and
 rollback build. Test the supported combinations of released producers and

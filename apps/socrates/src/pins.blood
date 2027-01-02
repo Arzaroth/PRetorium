@@ -1,16 +1,52 @@
 namespace socrates
 
-fn repository_pins(repo: str, scope: Vec<str>, settings: str) -> str fails { Problem } {
+fn built_in(profile: str) -> bool { has(["standard","grouped"],profile) }
+
+/// The operator's own profiles. Each one names every managed file, and a file that must be absent has an empty value.
+fn approved_pins(doc: str) -> str fails { Problem } {
+    if doc.is_empty() { return "{}" }
+    let names: Vec<str> = []
+    if !valid(doc) || !doc.trim().starts_with("{") { fail problem("Invalid SOCRATES_PINS") }
+    for name in keys(doc) {
+        let profile = get(doc,name)
+        let paths = keys(profile)
+        if !component(name) || built_in(name) || has(names,name) || !profile.starts_with("{") || text(profile,".repo/baseline.json").is_empty() { fail problem("Invalid SOCRATES_PINS") }
+        let seen: Vec<str> = []
+        for path in paths {
+            let pin = text(profile,path)
+            let object = after_mode(pin)
+            if path.is_empty() || has(seen,path) || (get(profile,path) != "\"\"" && !sha(object)) { fail problem("Invalid SOCRATES_PINS") }
+            seen.push(path.clone())
+        }
+        names.push(name.clone())
+    }
+    doc.clone()
+}
+fn after_mode(pin: str) -> str {
+    if pin.starts_with("100644 blob ") || pin.starts_with("100755 blob ") { pin[12..pin.len()].clone() } else { "" }
+}
+/// The paths of the operator's own profiles.
+fn managed(approved: str) -> Vec<str> {
+    let paths: Vec<str> = []
+    for name in keys(approved) { for path in keys(get(approved,name)) { if !has(paths,path) { paths.push(path.clone()) } } }
+    paths
+}
+/// The paths that differ. A file that must be absent counts only if the worker looked for it.
+fn unapproved(expected: str, entries: str) -> Vec<str> {
+    keys(expected).filter({ path => get(expected,path) != get(entries,path) })
+}
+fn repository_pins(repo: str, scope: Vec<str>, settings: str, approved: str) -> str fails { Problem } {
     let expected = pins()
     if settings.is_empty() { return expected }
     let seen: Vec<str> = []
     for entry in settings.split(",") {
         let fields = entry.split("=")
-        if fields.len() != 2 || !has(scope,fields[0]) || has(seen,fields[0]) || !has(["standard","grouped"],fields[1]) {
+        if fields.len() != 2 || !has(scope,fields[0]) || has(seen,fields[0]) || (!built_in(fields[1]) && !has(keys(approved),fields[1])) {
             fail problem("Invalid SOCRATES_BASELINES")
         }
         seen.push(fields[0].clone())
         if fields[0] != repo { continue }
+        if !built_in(fields[1]) { expected = get(approved,fields[1]); continue }
         let grouped = fields[1] == "grouped"
         let checks = if grouped { "945e3db5441d423e4ed637fd2af1d481961907c5" } else { "014bfe19a7d30b5b41dd9b794f630b3b2e0182af" }
         let evidence = if grouped { "23adfbde7723c4f1adae27a39b65d2e587fb4fbf" } else { "fa8b19eea5e7c330e7edaaee2a466e386a19f860" }
