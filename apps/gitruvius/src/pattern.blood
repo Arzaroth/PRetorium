@@ -11,6 +11,7 @@ priv fn check_pattern(name: str) fails { Problem } {
 }
 
 priv fn fits(pattern: str, name: str) -> bool {
+    if !wildcard(pattern) { return pattern == name }
     let rule = points(pattern)
     let text = points(name)
     let reached = Vec.filled<bool>(text.len() + 1, false)

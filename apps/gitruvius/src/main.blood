@@ -2,10 +2,10 @@ namespace gitruvius
 
 priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check"
 
-priv struct Call { words: Vec<str>, base: str, adr: bool }
+priv struct Call { words: Vec<str>, base: str, adr: bool, help: bool }
 
 priv fn call(args: Vec<str>) -> Option<Call> {
-    let out = Call { words: [], base: "", adr: false }
+    let out = Call { words: [], base: "", adr: false, help: false }
     let literal = false
     let i: u64 = 0
     while i < args.len() {
@@ -13,6 +13,7 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         i += 1
         if literal || !arg.starts_with("-") || arg == "-" { out.words.push(arg); continue }
         if arg == "--" { literal = true }
+        else if arg == "-h" || arg == "--help" { out.help = true; return .Some(out) }
         else if arg == "--adr" { out.adr = true }
         else if arg == "--base" && i < args.len() && !args[i].starts_with("-") { out.base = args[i].clone(); i += 1 }
         else if after(arg, "--base=") is .Some(value) { out.base = value }
@@ -41,6 +42,7 @@ priv fn decisions(action: str, query: str, base: str) -> Report needs { std.sys.
 }
 
 priv fn answer(call: Call) -> Option<Report> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } fails { Problem } {
+    if call.help { return .Some(plain("$USAGE\n")) }
     let words = call.words.clone()
     if words.len() < 2 || words.len() > 3 { return .None }
     let name = "${words[0]} ${words[1]}"
@@ -57,21 +59,11 @@ priv fn answer(call: Call) -> Option<Report> needs { std.sys.Fs, std.sys.Process
     }
 }
 
-priv fn helping(args: Vec<str>) -> bool {
-    for arg in args {
-        if arg == "--" { return false }
-        if arg == "-h" || arg == "--help" { return true }
-    }
-    false
-}
-
 /// Exits with 0 for success, 1 for a refusal and 2 for a command it does not know.
 pub fn main() -> u8 {
     provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live } {
-        let args = std.os.args()
-        let found: Option<Report> = if helping(args) { .Some(plain("$USAGE\n")) }
-        else if call(args) is .Some(wanted) { answer(wanted) catch { Problem { message } => .Some(Report { text: "", failure: message }) } }
-        else { .None }
+        let .Some(wanted) = call(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
+        let found = answer(wanted) catch { Problem { message } => .Some(Report { text: "", failure: message }) }
         let .Some(report) = found else { std.sys.Stdio.eprintln(USAGE); return 2 }
         std.sys.Stdio.write_out(report.text) catch { _ => { std.sys.Stdio.eprintln("Cannot write the answer"); return 1 } }
         if report.failure.is_empty() { return 0 }

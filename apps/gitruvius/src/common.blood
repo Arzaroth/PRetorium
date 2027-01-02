@@ -93,8 +93,13 @@ priv fn fold(text: str) -> str {
 /// The text between quotes, as the frozen helpers print it.
 priv fn quoted(text: str) -> str {
     let mark = if text.contains("'") && !text.contains("\"") { "\"" } else { "'" }
-    let body = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
-    if mark == "'" { body = body.replace("'", "\\'") }
+    let body = ""
+    for c in text.chars() {
+        if c == '\\' || (c == '\'' && mark == "'") { body.push("\\") }
+        if c == '\n' { body.push("\\n") } else if c == '\r' { body.push("\\r") } else if c == '\t' { body.push("\\t") }
+        else if c < 32 || c == 127 { body.push("\\x${std.text.to_hex([c.to_u8()])}") }
+        else { std.text.push_char(mut body, c) }
+    }
     "$mark$body$mark"
 }
 

@@ -266,7 +266,7 @@ class Answers(Parity):
         self.same("decisions", "why", "--", "sample", ok=True)
         self.doc.write_text(record().replace("Local fixture", "Straße"))
         self.same("decisions", "why", "STRASSE", ok=True)
-        for query in ("nothing here", "gone.py", "doesn't", 'say "no"', "it's \"both\"", "a\\b\n\tc"):
+        for query in ("nothing here", "gone.py", "doesn't", 'say "no"', "it's \"both\"", "a\\b\n\tc", "\r\x1b[31m\x7f"):
             self.same("decisions", "why", query, says="No recorded decision")
         self.same("decisions", "why", " ", says="Supply a path")
         self.same("decisions", "why", says="Supply a path")
@@ -325,7 +325,7 @@ class Answers(Parity):
 
     def test_usage(self):
         for args in ((), ("decisions",), ("decisions", "drop"), ("decisions", "check", "extra"), ("release", "cut"),
-                     ("decisions", "check", "--base"), ("decisions", "index", "--force"), ("decisions", "check", "--base", "--stat"), ("decisions", "index", "--adr"),
+                     ("decisions", "check", "--base"), ("decisions", "index", "--force"), ("decisions", "check", "--base", "--stat"), ("decisions", "check", "--base", "--help"), ("decisions", "index", "--adr"),
                      ("decisions", "index", "--base", "HEAD"), ("baseline", "check", "a", "b")):
             with self.subTest(args=args):
                 result = self.ours(*args)
