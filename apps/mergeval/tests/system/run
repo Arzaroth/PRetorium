@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Usage: tests/system/run COMMAND...
+# Runs a Mergeval command as a service in a sandbox whose only network peer is a fake GitHub.
+# TESTS limits the run to some unittest names. RECORD=1 stores the outcomes as the expected ones.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+MERGEVAL=$(printf '%q ' "$@")
+export here MERGEVAL
+
+jail() {
+    local work
+    work=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'" EXIT
+    openssl genrsa -out "$work/github.pem" 2048 2>/dev/null
+    openssl rsa -in "$work/github.pem" -pubout -out "$work/public.pem" 2>/dev/null
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.github.com \
+        -addext subjectAltName=DNS:api.github.com -keyout "$work/tls.key" -out "$work/tls.pem" 2>/dev/null
+    printf '127.0.0.1 localhost api.github.com\n' >"$work/hosts"
+    printf '%s: files\n' hosts passwd >"$work/nsswitch"
+    local code=0
+    bwrap --unshare-user --unshare-net --unshare-pid --die-with-parent --uid 0 --gid 0 --cap-add ALL \
+        --ro-bind / / --dev /dev --proc /proc --tmpfs /run --tmpfs /var/lib --bind "$work" "$work" \
+        --ro-bind "$work/hosts" /etc/hosts --ro-bind "$work/nsswitch" /etc/nsswitch.conf \
+        --setenv SSL_CERT_FILE "$work/tls.pem" --setenv WORK "$work" --setenv TMPDIR "$work" \
+        --unsetenv https_proxy --unsetenv HTTPS_PROXY --unsetenv all_proxy --unsetenv ALL_PROXY \
+        --chdir "$here" python3 -B -m unittest "$1" >"$work/log" 2>&1 || code=$?
+    if [[ -n ${RECORD:-} && -f $work/failures.json ]]; then
+        cp "$work/failures.json" "$here/failures.json"
+    fi
+    if ((code)); then
+        cat "$work/log"
+        return 1
+    fi
+    printf '%s: %s\n' "$1" "$(grep '^Ran' "$work/log")"
+}
+export -f jail
+
+cd "$here"
+if [[ -z ${TESTS:-} ]]; then
+    TESTS=$(python3 -B - <<'LIST'
+import ast
+from pathlib import Path
+
+for path in sorted(Path().glob("test_*.py")):
+    for group in ast.parse(path.read_text()).body:
+        if isinstance(group, ast.ClassDef):
+            split = path.stem == "test_failures"
+            names = [x.name for x in group.body if getattr(x, "name", "").startswith("test_")]
+            print("\n".join(f"{path.stem}.{group.name}" + (f".{x}" if split else "") for x in (names if split else [""])))
+LIST
+    )
+fi
+# shellcheck disable=SC2016
+tr ' ' '\n' <<<"$TESTS" | xargs -P 4 -I{} bash -c 'jail "$1"' _ {}
