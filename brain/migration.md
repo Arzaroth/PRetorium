@@ -127,6 +127,13 @@ are on slightly older ones. Two projects also get a file with reviewer limits, w
 PRetorium moves the same way, as the last project. It keeps the old scripts under `assets/baseline`, because its tests compare the
 new programs with them. So it also needs a list of files that only name a script, `Arzaroth-PRetorium.mentions` beside its patch.
 
+The weekly audit becomes a systemd timer on the operator's machine. The prepared units stay with the private recovery copies until
+the owner chooses [their home](inventory.md). They run `gitruvius audit` twice, once through GitHub for the public inventory and once on local
+checkouts for the private one. On 2027-01-02 a temporary unit gave the same 14 lines and the same failure status as the old script.
+It reported a missing project and refused to send the private list to GitHub. The audit fails today, because most projects are on
+older templates. Expect that until every project has moved. With every second public project moved, it reported the moved
+ones as `OK` and named the files of the others.
+
 The skills cleanup is a branch in a separate clone. It removes the 18 scripts, the templates, the project list and the weekly
 workflow, and its skills run `gitruvius`. [A check](../tests/cutover/skills.py) compares every command in those pages
 with the help text of a build:
