@@ -24,7 +24,8 @@ the programs separate where they act on the world.
 | `tests/` | Cross-program integration, parity, migration and evaluation cases |
 
 [The Blood workspace](../../workspace.blood) lists the packages that share a
-library. sOCRates stays outside it until it uses one.
+library. sOCRates and Gitruvius stay outside it until they use one. Gitruvius has its
+own lock file for the Markdown and pattern packages it downloads.
 
 Run tasks from the root, with optional component selection for development.
 A component can need its own build manifest, browser tests or data migrations.

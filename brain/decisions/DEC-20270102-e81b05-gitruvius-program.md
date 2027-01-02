@@ -12,7 +12,7 @@
 
 **Why** Every managed repository runs these three helpers, they need no forge and the frozen versions can judge each answer directly.
 
-**Where** `apps/gitruvius/package.blood`, `apps/gitruvius/src/*.blood`, `apps/gitruvius/check` and `workspace.blood`.
+**Where** `apps/gitruvius/package.blood`, `apps/gitruvius/src/*.blood` and `apps/gitruvius/check`.
 
 **Tests** `apps/gitruvius/tests/test_gitruvius.py` gives the same repository to the frozen helper and to the program, then compares output, errors and exit codes. `apps/gitruvius/tests/run` runs the cases in parallel and requires 98% line coverage.
 
