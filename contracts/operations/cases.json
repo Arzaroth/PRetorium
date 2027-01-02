@@ -348,7 +348,7 @@
           "changes": true
         },
         {
-          "helper": "new-repo/assets/baseline/.repo/stack.py",
+          "helper": ".repo/stack.py",
           "args": [],
           "exit": 0,
           "writes": [],
@@ -371,7 +371,7 @@
           "changes": true
         },
         {
-          "helper": "new-repo/assets/baseline/.repo/stack.py",
+          "helper": ".repo/stack.py",
           "args": [],
           "exit": 1,
           "writes": [],

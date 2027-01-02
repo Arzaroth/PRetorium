@@ -22,7 +22,7 @@ def options(parser):
         if action.choices:
             row["choices"] = list(action.choices)
         default = action.default
-        if default not in (None, False, argparse.SUPPRESS):
+        if default is not None and default is not False and default != argparse.SUPPRESS:
             row["default"] = default
         if action.nargs == 0 or isinstance(action, argparse.BooleanOptionalAction):
             row["flag"] = True

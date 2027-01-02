@@ -38,7 +38,8 @@ repeat the write.
 ## Cases
 
 Each step lists the exit code, the forge writes and whether the checkout
-changed. Where the frozen behaviour is wrong, `expect` holds the required result
+changed. The replay records every request and rejects an unplanned or missing
+one. A helper under `.repo/` runs from the synced checkout. Where the frozen behaviour is wrong, `expect` holds the required result
 and `difference` explains it. Gitruvius must refuse a merge that does not name
 the expected head, and read the PR back after a lost reply.
 

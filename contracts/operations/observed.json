@@ -534,6 +534,7 @@
     "write-without-repository": [
       {
         "exit": 64,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -541,6 +542,11 @@
     "merge-without-expected-head": [
       {
         "exit": 0,
+        "calls": [
+          "QUERY graphql n=1 o=example-owner r=example",
+          "PUT repos/example-owner/example/pulls/1/merge",
+          "DELETE repos/example-owner/example/git/refs/heads/topic"
+        ],
         "writes": [
           "PUT repos/example-owner/example/pulls/1/merge",
           "DELETE repos/example-owner/example/git/refs/heads/topic"
@@ -552,6 +558,10 @@
     "merge-reply-lost": [
       {
         "exit": 1,
+        "calls": [
+          "QUERY graphql n=1 o=example-owner r=example",
+          "PUT repos/example-owner/example/pulls/1/merge"
+        ],
         "writes": [
           "PUT repos/example-owner/example/pulls/1/merge"
         ],
@@ -562,6 +572,9 @@
     "write-refused-by-forge": [
       {
         "exit": 1,
+        "calls": [
+          "POST repos/example-owner/example/issues/1/comments"
+        ],
         "writes": [
           "POST repos/example-owner/example/issues/1/comments"
         ],
@@ -572,6 +585,7 @@
     "paid-request": [
       {
         "exit": 3,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -579,6 +593,7 @@
     "path-as-comment": [
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -586,16 +601,19 @@
     "second-claim": [
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": false
       },
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       },
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -603,6 +621,10 @@
     "interrupted-setting-change": [
       {
         "exit": 1,
+        "calls": [
+          "GET projects/example-group%2Fexample",
+          "PUT projects/example-group%2Fexample?squash_option=never"
+        ],
         "writes": [
           "PUT projects/example-group%2Fexample?squash_option=never"
         ],
@@ -611,11 +633,16 @@
       },
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       },
       {
         "exit": 0,
+        "calls": [
+          "PUT projects/example-group%2Fexample?squash_option=default_off",
+          "GET projects/example-group%2Fexample"
+        ],
         "writes": [
           "PUT projects/example-group%2Fexample?squash_option=default_off"
         ],
@@ -624,6 +651,7 @@
       },
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -631,6 +659,7 @@
     "baseline-reports-first": [
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -638,11 +667,13 @@
     "offline-consumer": [
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": true
       },
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -650,16 +681,19 @@
     "local-edit-survives": [
       {
         "exit": 0,
+        "calls": [],
         "writes": [],
         "changes": true
       },
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       },
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       }
@@ -667,6 +701,7 @@
     "old-version-remains": [
       {
         "exit": 1,
+        "calls": [],
         "writes": [],
         "changes": false
       }

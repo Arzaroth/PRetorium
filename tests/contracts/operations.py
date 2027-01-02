@@ -13,7 +13,8 @@ here = Path(os.environ["FORGE_STATE"])
 args = sys.argv[1:]
 if "graphql" in args:
     method = "MUTATION" if any("query=mutation" in a for a in args) else "QUERY"
-    target = "graphql"
+    values = [a for a in args if "=" in a and not a.startswith("query=")]
+    target = " ".join(["graphql", *sorted(values)])
 else:
     method = args[args.index("--method") + 1] if "--method" in args else "GET"
     target = next(a for a in args[1:] if "/" in a)
@@ -84,8 +85,11 @@ def observe(skills, work, case):
         (state / "replies").write_text(json.dumps(step.get("replies", [])))
         (state / "calls").write_text("")
         before = files(root)
+        script = (root if step["helper"].startswith(".repo/") else skills) / step["helper"]
+        if not script.is_file():
+            raise SystemExit(f"{case['id']}: {step['helper']} is missing")
         result = subprocess.run(
-            [sys.executable, "-B", skills / step["helper"], *step["args"]],
+            [sys.executable, "-B", script, *step["args"]],
             cwd=root,
             env=env,
             capture_output=True,
@@ -94,8 +98,10 @@ def observe(skills, work, case):
         if "Traceback" in result.stderr or "unexpected request" in result.stderr:
             raise SystemExit(f"{case['id']}: {result.stderr}")
         calls = (state / "calls").read_text().splitlines()
+        if len(calls) != len(step.get("replies", [])):
+            raise SystemExit(f"{case['id']}: the calls do not match the replies: {calls}")
         writes = [i for i, call in enumerate(calls) if call.split()[0] not in ("GET", "QUERY")]
-        row = {"exit": result.returncode, "writes": [calls[i] for i in writes]}
+        row = {"exit": result.returncode, "calls": calls, "writes": [calls[i] for i in writes]}
         if writes:
             row["reads_back"] = writes[-1] < len(calls) - 1
         row["changes"] = files(root) != before
