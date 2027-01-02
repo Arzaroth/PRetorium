@@ -51,6 +51,7 @@ test "attempt ledger and delta" {
     let empty = change("{}","empty",array([q(b),q(a)]))
     assert plan(empty,"",b,a,false) == Plan.Done
     assert plan(empty,"",a,b,false) == Plan.Initial
+    assert plan(empty,"",b,a.replace("a","c"),false) == Plan.Initial
     let after = change(published,"empty",array([q(b),q(a)]))
     assert plan(after,"",b,a,false) == Plan.Done
     assert plan(after,"",a.replace("a","c"),a,false) == (Plan.Followup { previous: a.clone() })

@@ -116,13 +116,14 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         let history: Vec<str> = []
         let old = list(state,"history")
         for i in 0..old.len() { if old.len()-i <= 29 { history.push(old[i].clone()) } }
-        let n = list(result,"comments").len()
+        let n: u64 = 0
         row.files = number(result,"files")
         if yes(result,"skipped") {
             row.review = "empty"
             state = change(state,"empty",array([q(p.head),q(p.base)]))
         } else {
             let issues = classify(home,mut result,get(state,"issues"))?
+            n = list(result,"comments").len()
             history.push(obj([kv("head",p.head),num("count",n),kv("verdict",verdict(result))]))
             state = change(change(state,"history",array(history)),"issues",issues)
         }

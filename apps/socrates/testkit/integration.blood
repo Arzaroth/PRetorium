@@ -275,6 +275,8 @@ priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, st
     reset(followup)?
     assert socrates.text(scan("patch",h.pr,true)?[0],"previous") == h.middle
     assert !events("/comments/126")?.is_empty() && events("/reviews")?.is_empty()
+    let posted = events("/statuses/${h.head}")?
+    assert socrates.text(posted[posted.len()-1],"description").ends_with(" · 0 findings")
     nothing(h,followup)?
     reset("")?
     socrates.save(PENDING,"{\"head\":\"${h.head}\",\"base\":\"${h.base}\",\"attempts\":2,\"result\":${h.result}}")?
