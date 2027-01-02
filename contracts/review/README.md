@@ -56,6 +56,17 @@ caller also has to check that the PR contains nothing older. Mergeval does all t
 [A third](../../tests/contracts/test_producer.py) checks that the sOCRates in this repository
 writes the reports they expect.
 
+## Old and new versions
+
+| Report | Reader | Result |
+| --- | --- | --- |
+| Live publisher | Shared reader | Accepted. The replay proves that the fixtures match the live report text. |
+| This repository | Live skills reader | Accepted for reviews with files. It ignores the record. |
+| This repository | Live Mergeval | Blocked, like every report under the current name. |
+
+The [recorded differences](differences.json) list every case where an old reader is wrong.
+The new Mergeval reads the reports of both publishers, so switch it first.
+
 ## Limits
 
 - The replay calls the publisher's reservation, planning and report code.

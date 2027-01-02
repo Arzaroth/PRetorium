@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 for task in .repo/lint .repo/scan mise-tasks/*; do
-    bash -n "$task"
+    first=$(head -n 1 "$task")
+    if [[ $first == *bash ]]; then bash -n "$task"; fi
 done
 python3 .repo/decisions.py audit
 python3 .repo/reviewers.py
