@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
@@ -8,12 +8,12 @@ priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
 priv fn shape(name: str) -> Option<Shape> {
     match name {
         "decisions new" => .Some(Shape { words: 1, values: [], flags: ["--adr"] })
-        "decisions why" => .Some(Shape { words: 1, values: [], flags: [] })
+        "decisions why" | "version locations" | "version verify" => .Some(Shape { words: 1, values: [], flags: [] })
         "decisions check" | "review limits" => .Some(Shape { words: 0, values: ["--base"], flags: [] })
         "brain check" => .Some(Shape { words: 0, values: ["--base"], flags: ["--audit"] })
         "docs scope" | "docs impacted" => .Some(Shape { words: 0, values: ["--since"], flags: ["--full"] })
         "docs links" => .Some(Shape { words: 0, values: ["--docs"], flags: [] })
-        "decisions index" | "decisions audit" | "baseline check" | "docs markers" => .Some(Shape { words: 0, values: [], flags: [] })
+        "decisions index" | "decisions audit" | "baseline check" | "docs markers" | "version discover" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
     }
 }
@@ -37,7 +37,6 @@ priv fn call(args: Vec<str>) -> Option<Call> {
             words.push(arg)
             if words.len() == 2 { out.name = std.text.join(words, " "); allowed = shape(out.name) ?? return .None }
             if words.len() == 3 { out.word = words[2].clone() }
-            if words.len() > 2 + allowed.words { return .None }
             continue
         }
         if allowed.flags.contains(arg) { out.options.insert(arg, "yes"); continue }
@@ -49,17 +48,19 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         if value.starts_with("-") { return .None }
         out.options.insert(name, value)
     }
-    if words.len() < 2 || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
+    if out.name.is_empty() || words.len() != 2 + allowed.words || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
 }
 
-/// What a command prints, why it refuses and whether it succeeds.
-priv struct Report { text: str, failure: str, good: bool }
+/// What a command prints, why it refuses and its exit code.
+priv struct Report { text: str, failure: str, code: u8 }
 
 priv fn plain(text: str) -> Report { answered(text, true) }
 
-priv fn answered(text: str, good: bool) -> Report { Report { text: text.clone(), failure: "", good } }
+priv fn verdict(text: str, code: u8) -> Report { Report { text: text.clone(), failure: "", code } }
 
-priv fn refused(text: str, failure: str) -> Report { Report { text: text.clone(), failure: failure.clone(), good: failure.is_empty() } }
+priv fn answered(text: str, good: bool) -> Report { verdict(text, if good { 0 } else { 1 }) }
+
+priv fn refused(text: str, failure: str) -> Report { Report { text: text.clone(), failure: failure.clone(), code: if failure.is_empty() { 0 } else { 1 } } }
 
 priv fn decisions(action: str, query: str, base: str) -> Report needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     let files = workspace()?
@@ -91,6 +92,9 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Process, std.sy
         "docs impacted" => docs_impacted(since, full)?
         "docs markers" => docs_markers()?
         "docs links" => docs_links(option(call, "--docs"))?
+        "version discover" => version_discover()?
+        "version locations" => version_locations(call.word)?
+        "version verify" => version_verify(call.word)?
         "baseline check" => { baseline_check()?; plain("") }
         _ => decisions(call.name.split(" ")[1], call.word, base)?
     }
@@ -103,6 +107,6 @@ pub fn main() -> u8 {
         let report = answer(wanted) catch { Problem { message } => refused("", message) }
         std.sys.Stdio.write_out(report.text) catch { _ => { std.sys.Stdio.eprintln("Cannot write the answer"); return 1 } }
         if !report.failure.is_empty() { std.sys.Stdio.eprintln(report.failure) }
-        if report.good { 0 } else { 1 }
+        report.code
     }
 }

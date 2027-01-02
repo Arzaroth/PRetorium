@@ -1,0 +1,171 @@
+namespace gitruvius
+
+priv fn releasing(name: str) -> bool {
+    let lowered = std.text.lower(name)
+    for word in ["release", "bump", "version", "publish", "tag"] { if lowered.contains(word) { return true } }
+    false
+}
+
+priv struct Tool { kind: str, name: str, path: str, hint: str }
+
+priv fn entries(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let found = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return [] }
+    let out: Vec<str> = []
+    for item in found { out.push(item.name.clone()) }
+    out.sort()
+    out
+}
+
+/// The name a line starts with, made of word characters and the extra ones.
+priv fn leading(line: str, extra: str) -> str {
+    let at: u64 = 0
+    for c in line.chars() {
+        let part = ""
+        std.text.push_char(mut part, c)
+        if !lettered(c) && !extra.contains(part) { break }
+        at += part.len()
+    }
+    line[0..at].clone()
+}
+
+priv fn mise_task(line: str) -> str {
+    let rest = after(line, "[tasks.") ?? return ""
+    let quote = if rest.starts_with("\"") { "\"" } else { "" }
+    let name = leading(rest[quote.len()..].clone(), ":-")
+    if rest.starts_with("$quote$name$quote]") { name } else { "" }
+}
+
+priv fn make_target(line: str) -> str {
+    let name = leading(line, ".-")
+    let rest = line[name.len()..].clone()
+    if rest.starts_with(":") && !rest.starts_with(":=") { name } else { "" }
+}
+
+priv fn just_recipe(line: str) -> str {
+    let name = leading(line, "-")
+    let rest = line[name.len()..].clone()
+    let colon = position(rest, ":", 0) ?? return ""
+    if (colon > 0 && !blank(rest.byte(0))) || rest[0..colon].contains("=") || rest[colon..].starts_with(":=") { "" } else { name }
+}
+
+priv fn scripts(text: str) -> Vec<str> {
+    let manifest = std.json.Value.parse(text) catch { std.json.Bad { .. } => return [] }
+    let out: Vec<str> = []
+    let found = manifest.get("scripts") ?? std.json.Value.Null
+    if found is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+/// What the repository already provides to make a release, its own procedure first.
+priv fn version_discover() -> Report needs { std.sys.Fs } fails { Problem } {
+    let found: Vec<Tool> = []
+    for name in entries(".claude/skills") {
+        let path = ".claude/skills/$name/SKILL.md"
+        if releasing(name) && regular(path) { found.push(Tool { kind: "project-skill", name: name.clone(), path: path.clone(), hint: "follow this instead of the generic procedure" }) }
+    }
+    for name in entries("mise-tasks") {
+        if releasing(name) && regular("mise-tasks/$name") { found.push(Tool { kind: "mise-task", name: name.clone(), path: "mise-tasks/$name", hint: "mise run $name" }) }
+    }
+    for path in ["mise.toml", ".mise.toml", ".config/mise.toml"] {
+        if !regular(path) { continue }
+        for line in lossy(path)?.lines() {
+            let name = mise_task(line)
+            if releasing(name) { found.push(Tool { kind: "mise-task", name: name.clone(), path: path.clone(), hint: "mise run $name" }) }
+        }
+    }
+    if regular("package.json") {
+        for name in scripts(lossy("package.json")?) { if releasing(name) { found.push(Tool { kind: "npm-script", name: name.clone(), path: "package.json", hint: "npm run $name" }) } }
+    }
+    if regular("Makefile") {
+        for line in lossy("Makefile")?.lines() {
+            let name = make_target(line)
+            if releasing(name) { found.push(Tool { kind: "make-target", name: name.clone(), path: "Makefile", hint: "make $name" }) }
+        }
+    }
+    for path in ["justfile", "Justfile", ".justfile"] {
+        if !regular(path) { continue }
+        for line in lossy(path)?.lines() {
+            let name = just_recipe(line)
+            if releasing(name) { found.push(Tool { kind: "just-recipe", name: name.clone(), path: path.clone(), hint: "just $name" }) }
+        }
+    }
+    for folder in ["scripts", "bin", "tools"] {
+        for name in entries(folder) { if releasing(name) && regular("$folder/$name") { found.push(Tool { kind: "script", name: name.clone(), path: "$folder/$name", hint: "./$folder/$name" }) } }
+    }
+    for (path, tool) in [
+        ("release.toml", "cargo-release"), (".bumpversion.cfg", "bumpversion"), (".bumpversion.toml", "bump-my-version"),
+        (".versionrc", "standard-version"), (".release-it.json", "release-it"), ("release-please-config.json", "release-please"),
+        ("cliff.toml", "git-cliff (changelog)"),
+    ] { if regular(path) { found.push(Tool { kind: "tool-config", name: tool.clone(), path: path.clone(), hint: "repo is configured for $tool" }) } }
+    if found.is_empty() { return answered(row([("result", "none"), ("hint", "no repo release machinery found; fall back to 'locations'")]), false) }
+    let out = ""
+    for tool in found { out.push(row([("kind", tool.kind.clone()), ("name", tool.name.clone()), ("path", tool.path.clone()), ("hint", tool.hint.clone())])) }
+    plain("$out${row([("result", "found"), ("count", "${found.len()}")])}")
+}
+
+priv struct Hit { path: str, text: str }
+
+/// A literal search, because the key is not always spelled "version".
+priv fn hits(version: str) -> Vec<Hit> needs { std.sys.Process } fails { Problem } {
+    let found = run("git", ["grep", "-n", "-z", "--fixed-strings", "-e", version.clone()])?
+    if found.status != (.Code { code: 0 }) && found.status != (.Code { code: 1 }) { fail problem("git grep failed: ${found.stderr.trim()}") }
+    let out: Vec<Hit> = []
+    for line in found.stdout.split("\n") {
+        if line.is_empty() { continue }
+        let end = position(line, "\0", 0) ?? line.len()
+        out.push(Hit { path: line[0..end].clone(), text: line[end..].clone().replace("\0", ":") })
+    }
+    out
+}
+
+/// How the version in a file changes: by hand, with a tool or as part of the changelog.
+priv fn handled(path: str) -> (str, str) {
+    let parts = path.split("/")
+    match parts[parts.len() - 1] {
+        "Cargo.lock" => ("regenerate", "cargo update -w")
+        "package-lock.json" => ("regenerate", "npm install --package-lock-only")
+        "pnpm-lock.yaml" => ("regenerate", "pnpm install --lockfile-only")
+        "yarn.lock" => ("regenerate", "yarn install --mode update-lockfile")
+        "poetry.lock" => ("regenerate", "poetry lock --no-update")
+        "uv.lock" => ("regenerate", "uv lock")
+        "Gemfile.lock" => ("regenerate", "bundle install")
+        "composer.lock" => ("regenerate", "composer update --lock")
+        "CHANGELOG.md" | "CHANGELOG.rst" | "CHANGES.md" | "NEWS.md" | "HISTORY.md" => ("changelog", "handled as the changelog, not a bump")
+        _ => ("edit", "")
+    }
+}
+
+priv fn version_locations(version: str) -> Report needs { std.sys.Process } fails { Problem } {
+    let counts: Map<str, u64> = Map.new()
+    for hit in hits(version)? { counts.insert(hit.path.clone(), (counts.get_cloned(hit.path) ?? 0) + 1) }
+    if counts.len() == 0 { return answered(row([("result", "none"), ("version", version.clone())]), false) }
+    let paths = counts.keys_view().to_vec()
+    paths.sort()
+    let out = ""
+    for path in paths {
+        let (kind, hint) = handled(path)
+        let pairs = [("kind", kind), ("path", path.clone()), ("hits", "${counts.get_cloned(path) ?? 0}")].to_vec()
+        if !hint.is_empty() { pairs.push(("hint", hint)) }
+        out.push(row(pairs))
+    }
+    out.push(row([("result", "found"), ("files", "${paths.len()}")]))
+    plain(out)
+}
+
+/// Fails while a file to edit still holds the old version.
+priv fn version_verify(version: str) -> Report needs { std.sys.Process } fails { Problem } {
+    let out = ""
+    let files: Set<str> = Set.new()
+    for hit in hits(version)? {
+        let (kind, _) = handled(hit.path)
+        if kind != "edit" { continue }
+        let _ = files.insert(hit.path.clone())
+        let text = (after(hit.text, ":") ?? hit.text).trim().clone()
+        let end: u64 = 0
+        for _ in 0..80 { if end < text.len() { end = text.floor_char_boundary(end) + std.text.decode_char(text, end).len } }
+        out.push(row([("stale", hit.path.clone()), ("line", text[0..end].clone())]))
+    }
+    if files.is_empty() { return plain(row([("result", "clean"), ("version", version.clone())])) }
+    out.push(row([("result", "STALE"), ("files", "${files.len()}")]))
+    answered(out, false)
+}
