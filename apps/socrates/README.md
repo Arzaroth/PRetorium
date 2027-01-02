@@ -184,6 +184,13 @@ Public changes run on GitHub-hosted runners. Keep the repository's `PRIVATE_RUNN
 
 A source change does not deploy the service. Back up the current state and deployment configuration, stop the publisher when idle and install the verified binary at `bin/socrates` with the matching Compose file and launcher. Preserve the App key, routing credentials and latest review history. Validate the environment, start the services and verify the first scan. For rollback, restore the previous binaries and deployment files against the latest ledger. Running two publishers or restoring an older ledger can spend review attempts twice.
 
+Before an update, let the program in use and the new one take turns on one saved state. The test fails if any order
+repeats a model review, a comment or a review thread. Run `./check` first, which builds the test programs.
+
+```sh
+FORMER=/private/current-socrates tests/run target/measured target/fixture target/integration target/replay
+```
+
 ## Compare two versions
 
 With `SOCRATES_JOURNAL_MIB` set, the publisher records each scan in `~/.ocr-pending/journal`. A recording holds the settings, the ledgers, every request and every reply. It never holds the App key or an access token. It does contain review text and comments, so only the service account can read it. Keep recordings out of Git. The oldest go first. One scan can use half of the limit. Recording stops there, and the scan continues.

@@ -140,6 +140,10 @@ behind and brought all of them back. Three things outside that repository change
 - The owner's private agent instructions name `claim_fix.py`.
 - Reservations and squash settings to restore live in new folders. Finish both before the switch.
 
+Both services keep their state directory. [Old and new builds took turns](decisions/DEC-20270102-44086d-services-take-turns.md) on the same state without repeating a
+review or a merge, so a switch and a rollback need no conversion. Copy Mergeval's state with `mergeval
+backup`, because its database has a write-ahead log beside it.
+
 [The export](../tests/cutover/history.py) saves what the old repositories hold and restores it. Keep the result with the private
 recovery copies:
 

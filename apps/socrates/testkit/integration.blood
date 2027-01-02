@@ -489,6 +489,47 @@ test "coverage floor uses exact counts" {
     assert !passed(Coverage { covered_lines: 2, total_lines: 1 })
 }
 
+/// The model reviews, comments and review threads that one scan by one build asked for.
+priv fn turn(program: str, step: str, h: History) -> Vec<u64> needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let scenario = step.replace("next ","")
+    socrates.save("pr",if step == scenario { h.pr.clone() } else { h.pr.replace(h.head,h.middle) })?
+    socrates.save("case",scenario)?
+    socrates.save("log","")?
+    let _ = std.sys.run_bytes(socrates.run_cmd(program,["scan"],60,""),65536)?
+    let model: u64 = 0
+    for request in events("/review")? { if !socrates.yes(request,"baseline_only") { model += 1 } }
+    [model,events("/issues/7/comments")?.len(),events("/reviews")?.len()]
+}
+
+/// This build and another one take turns on one saved state, in every order. None may repeat what the other did.
+priv fn takeover(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    let plans: Vec<Vec<str>> = [
+        ["normal","normal","next normal","next normal"],
+        ["retry","normal","normal","next normal"],
+        ["uncached","normal","normal","next normal"],
+        ["unposted","posted","posted","next posted"],
+        ["forbidden","posted","posted","next posted"],
+        ["retry","failed","normal","next normal"],
+    ]
+    for plan in plans {
+        let expected: Vec<Vec<u64>> = []
+        for order in 0..16 {
+            reset("")?
+            let rest: u64 = order
+            let seen: Vec<Vec<u64>> = []
+            for step in plan {
+                seen.push(turn(if rest % 2 == 1 { "/former" } else { "/socrates" },step,h)?)
+                rest /= 2
+            }
+            if order == 0 { expected = seen.clone() }
+            if seen != expected {
+                fail socrates.problem("${std.text.join(plan,", ")} in order ${std.text.show(order)}: ${std.json.encode(seen)} instead of ${std.json.encode(expected)}")
+            }
+        }
+        std.sys.Stdio.write_out("${std.text.join(plan,", ")}: ${std.json.encode(expected)} in every order\n")?
+    }
+}
+
 pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
     std.sys.Stdio.write_out("Worker scope, budgets and evidence\n")?
     for scenario in ["missing","unsafe","invalid-id"] {
@@ -497,6 +538,7 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     }
     let h = repository()?
     h.result = review(h)?
+    if std.os.args() == ["takeover"] { socrates.save("result",h.result)?; takeover(h)?; return }
     let approved = socrates.repository_pins("demo",["demo"],"demo=grouped","")?
     socrates.save("result",socrates.change(h.result,"baseline",approved))?
     assert initial(scan("normal",h.pr,true)?,h)

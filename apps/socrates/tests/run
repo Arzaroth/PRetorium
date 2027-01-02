@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# With FORMER, another build takes turns with this one on the same state instead.
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -18,7 +19,8 @@ printf '{}' >"$work/config"
     --setenv SOCRATES_MENTIONS example-reviewer,example-legacy \
     --setenv SOCRATES_CODEX_LOGIN primary --setenv SOCRATES_CODEX_MODEL example-primary \
     --setenv SOCRATES_CLAUDE_LOGIN secondary --setenv SOCRATES_CLAUDE_MODEL example-secondary \
-    --setenv SOCRATES_JOURNAL_MIB 64 /integration
+    --setenv SOCRATES_JOURNAL_MIB 64 --ro-bind "${FORMER:-$1}" /former /integration ${FORMER:+takeover}
+[[ -z ${FORMER:-} ]] || exit 0
 printf '%s\0' "$work"/.ocr-pending/journal/*.jsonl | xargs -0 -P 4 -n 6 tests/replay "$1" "$4" >"$work/replayed" ||
     { grep -v '"same"' "$work/replayed"; exit 1; }
 echo "$(wc -l <"$work/replayed") recorded scans replayed"
