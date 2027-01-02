@@ -52,7 +52,7 @@ commit it starts from. The caller has to fetch that commit's statuses and ask
 `published` whether they show a full review. If the answer has an `origin`, the
 caller also has to check that the PR contains nothing older. Mergeval and `gitruvius review evidence` do all three.
 [One test](../../tests/contracts/test_reader.py) gives every case to the reader and
-[another](../../apps/mergeval/tests/test_hosted.py) sends them through Mergeval's merge gate.
+[another](../../apps/mergeval/tests/system/test_reviews.py) sends them through Mergeval's merge gate.
 [One more](../../apps/gitruvius/tests/test_evidence.py) gives them to `gitruvius review evidence`.
 [The last](../../tests/contracts/test_producer.py) checks that the sOCRates in this repository
 writes the reports they expect.

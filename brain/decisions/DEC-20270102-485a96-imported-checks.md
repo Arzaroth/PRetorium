@@ -16,7 +16,7 @@
 
 **Where** `.github/actions/pr-test/action.yml`, `.repo/test`, `.repo/scenario.py`, `.mise.toml`, `apps/socrates/check`, `apps/mergeval/check`, `apps/socrates/.gitattributes`, `apps/socrates/.gitignore` and `tests/migration/commits/*.txt`.
 
-**Tests** `.repo/test` runs the check of every program. `tests/contracts/test_comparison.py` checks which programs are measured. `apps/socrates/tests/run` and `apps/mergeval/pyproject.toml` keep the 98% line floor of each service.
+**Tests** `.repo/test` runs the check of every program. `tests/contracts/test_comparison.py` checks which programs are measured. `apps/socrates/tests/run` and `apps/mergeval/tests/measure` keep the 98% line floor of each service.
 
 **Evidence** The superseded rules come from sOCRates and Mergeval. Both pass their complete upstream checks in the new location.
 

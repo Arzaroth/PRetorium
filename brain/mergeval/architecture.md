@@ -58,29 +58,31 @@ uncertain merges read-only. Terminal failures unblock subsequent jobs. Wait up t
 history on local disk. App tokens are [scoped to one repository and operation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
 Only read credentials are reused. The service never receives PR code.
 
-## Blood engine and host
+## Service and engine
 
-[DEC-20261228-330cc1](../decisions/DEC-20261228-330cc1-blood.md) separates
-the coordinator from system I/O. The socket handler sends authenticated
-commands to a fresh native child. Workers hold the lane lock throughout a
-tick. Only ticks receive dispatch and merge operations. Each operation consumes
-a reservation created by that tick and the host checks the reserved inputs.
-The host hashes canonical JSON and enforces the deadline inside the SQLite lock.
+Mergeval is [one program](../decisions/DEC-20270102-683f92-one-program.md) with two roles.
+The service owns the socket, the queue, the workers and the GitHub API. It starts a
+fresh engine process for each authenticated command and each tick, and the engine makes
+the decision. Workers hold the lane lock throughout a tick. Only ticks receive dispatch and
+merge operations. Each operation consumes a reservation created by that tick, and the
+service checks the reserved inputs. It hashes canonical JSON and enforces the deadline
+inside the SQLite transaction.
 
-A pipe carries alternating JSON lines, capped at 64 MiB per frame. The host
+A pipe carries alternating JSON lines, capped at 64 MiB per frame. The service
 limits a child to ten minutes. The protocol distinguishes definitive GitHub
 refusals from transient errors and ambiguous writes. An interrupted write keeps its durable reservation.
 The next tick reconciles a merge or rejects an interrupted dispatch. No secret
 is supplied as an argument or environment variable. The process boundary
-provides fault containment, with no privilege separation.
+provides fault containment, with no privilege separation. The service passes tokens and
+the data to sign to curl and OpenSSL on standard input.
 
 The Blood policy digest includes an engine version. Old consent and verification
 cannot enable a new merge. Only read-only recovery accepts a matching legacy
-digest. See [cutover](../../apps/mergeval/OPERATIONS.md#switching-to-blood).
+digest. See [cutover](../../apps/mergeval/OPERATIONS.md#upgrading-the-service).
 
 ## Coordination under load
 
-[DEC-20261229-cdbb66](../decisions/DEC-20261229-cdbb66-queue-capacity.md) adds an installation-wide request budget and durable admission before either kind of dispatch. The host tracks REST and GraphQL windows separately, reserves the last five percent for active validation and reconciliation, and applies installation backoff on throttling. Local commands share the same budget. Worker timers reconcile lost events. A signed completion can shorten a wait but cannot supply a verdict.
+[DEC-20261229-cdbb66](../decisions/DEC-20261229-cdbb66-queue-capacity.md) adds an installation-wide request budget and durable admission before either kind of dispatch. The service tracks REST and GraphQL windows separately, reserves the last five percent for active validation and reconciliation, and applies installation backoff on throttling. Local commands share the same budget. Worker timers reconcile lost events. A signed completion can shorten a wait but cannot supply a verdict.
 
 Ready requests compete by least recent repository grant and then job ID. Each lane still has a single authoritative candidate. SQLite records occupancy before network I/O. Cancellation cannot return a busy slot early. Interrupted dispatches without a run ID quarantine a slot for a day. Known detached runs are reaped after observed completion. The limit controls Mergeval dispatches only, not the capacity of GitHub or unrelated workflows.
 
@@ -88,19 +90,15 @@ With a pinned preview workflow, Blood rechecks both heads, consent snapshots, pr
 
 ## Sources
 
-- [Lane admission](../../apps/mergeval/engine/commands.blood), [review queries](../../apps/mergeval/engine/review.blood), [configuration tests](../../apps/mergeval/tests/test_service.py) and [routing tests](../../apps/mergeval/tests/test_github.py)
+- [Lane admission](../../apps/mergeval/engine/commands.blood), [review queries](../../apps/mergeval/engine/review.blood), [configuration tests](../../apps/mergeval/tests/system/test_config.py) and [gate tests](../../apps/mergeval/tests/system/test_reviews.py)
+- [Queue, capacity and permits](../../apps/mergeval/src/store.blood), [queue tests](../../apps/mergeval/tests/system/test_queue.py), [API and budgets](../../apps/mergeval/src/forge.blood) and [throttling tests](../../apps/mergeval/tests/system/test_limits.py)
+- [Operator socket](../../apps/mergeval/src/control.blood), [signed events](../../apps/mergeval/src/hooks.blood) and [access tests](../../apps/mergeval/tests/system/test_access.py)
+- [Health, backup and upgrades](../../apps/mergeval/src/recovery.blood) and [recovery tests](../../apps/mergeval/tests/system/test_recovery.py)
+- [Workers](../../apps/mergeval/src/serve.blood), [ticks and previews](../../apps/mergeval/src/work.blood), [engine protocol](../../apps/mergeval/src/talk.blood) and [failure tests](../../apps/mergeval/tests/system/test_failures.py)
+- [Commands](../../apps/mergeval/engine/commands.blood), [state transitions](../../apps/mergeval/engine/queue.blood), [policy](../../apps/mergeval/engine/policy.blood), [preview policy](../../apps/mergeval/engine/preview.blood) and [CI](../../apps/mergeval/engine/integration.blood)
+- [Integration workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval.yml) and [preview workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval-preview.yml)
 
-- [Capacity](../../apps/mergeval/mergeval/capacity.py), [pressure tests](../../apps/mergeval/tests/test_capacity.py), [budgets](../../apps/mergeval/mergeval/budget.py) and [throttling tests](../../apps/mergeval/tests/test_budget.py)
-- [Signed events](../../apps/mergeval/mergeval/events.py), [listener tests](../../apps/mergeval/tests/test_events.py), [health and recovery](../../apps/mergeval/mergeval/recovery.py) and [restore tests](../../apps/mergeval/tests/test_recovery.py)
-- [Preview policy](../../apps/mergeval/engine/preview.blood), [host](../../apps/mergeval/mergeval/preview.py), [disposable workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval-preview.yml) and [invalidation tests](../../apps/mergeval/tests/test_preview.py)
-
-
-- [Peer identity and workers](../../apps/mergeval/mergeval/service.py), [persistence](../../apps/mergeval/mergeval/queue.py) and [host protocol](../../apps/mergeval/mergeval/engine.py)
-- [Commands](../../apps/mergeval/engine/commands.blood), [state transitions](../../apps/mergeval/engine/queue.blood) and [policy](../../apps/mergeval/engine/policy.blood)
-- [App API](../../apps/mergeval/mergeval/github.py), [CI](../../apps/mergeval/engine/integration.blood), [reviews](../../apps/mergeval/engine/review.blood) and [workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval.yml)
-- [Engine failures](../../apps/mergeval/tests/test_engine.py), [queue races](../../apps/mergeval/tests/test_queue.py), [API checks](../../apps/mergeval/tests/test_github.py) and [socket tests](../../apps/mergeval/tests/test_service.py)
-
-The host can [record](../decisions/DEC-20270102-6fb4e8-replayable-events.md) this exchange. Replay answers the
+The service can [record](../decisions/DEC-20270102-6fb4e8-replayable-events.md) this exchange. Replay answers the
 engine's questions from the recording and sends nothing to GitHub. It compares
 writes in order. A question without a recorded reply makes the replay incomplete.
 Recordings hold review text and job data, never tokens or keys.

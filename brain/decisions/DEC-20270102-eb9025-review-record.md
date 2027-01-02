@@ -14,7 +14,7 @@
 
 **Where** `apps/socrates/src/report.blood`, `apps/socrates/src/policy.blood`, `apps/socrates/src/controller.blood`, `apps/socrates/src/worker.blood`, `apps/socrates/src/github.blood`, `libs/review/reader.blood` `apps/mergeval/engine/review.blood` and `apps/mergeval/engine/integration.blood`.
 
-**Tests** The record cases in `contracts/review/evidence.json` run through `tests/contracts/test_reader.py` with `tests/contracts/reader/main.blood`, `tests/contracts/test_producer.py` and `apps/mergeval/tests/test_hosted.py`. `apps/socrates/src/policy_tests.blood` joins the ranges. `apps/socrates/testkit/integration.blood` and `apps/socrates/testkit/fixture.blood` cover the published record, the ledger and the full review after a retarget. `tests/contracts/replay.py` writes `contracts/review/observed.json`, explained in `contracts/review/differences.json`.
+**Tests** The record cases in `contracts/review/evidence.json` run through `tests/contracts/test_reader.py` with `tests/contracts/reader/main.blood`, `tests/contracts/test_producer.py` and `apps/mergeval/tests/system/test_reviews.py`. `apps/socrates/src/policy_tests.blood` joins the ranges. `apps/socrates/testkit/integration.blood` and `apps/socrates/testkit/fixture.blood` cover the published record, the ledger and the full review after a retarget. `tests/contracts/replay.py` writes `contracts/review/observed.json`, explained in `contracts/review/differences.json`.
 
 **Evidence** The frozen readers ignore the line, so both generations can read a new report. The replay shows that they also accept every contradiction in it.
 

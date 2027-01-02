@@ -4,6 +4,8 @@
 
 **Status** active
 
+**Supersedes** DEC-20261228-330cc1
+
 **Who** The owner approved a service without production Python. The maintainers chose the tools it calls.
 
 **When** 2027-01-02
@@ -16,7 +18,7 @@
 
 **Tests** `apps/mergeval/tests/system/**` runs the [scenarios](DEC-20270102-fd6cfc-mergeval-scenarios.md). `apps/mergeval/tests/measure` requires 98% line coverage of the service and its engine from them. `tests/packages/test_packages.py` starts the package on the oldest supported CPU when QEMU is installed.
 
-**Evidence** The Python service and this one pass the same scenarios. They also take turns on one queue, whichever started first, so an upgrade and the way back keep every job. Killing either one before or after any request never repeated a dispatch or a merge.
+**Evidence** Before the Python service was removed, both passed the same scenarios. They also took turns on one queue, whichever started first, so an upgrade and the way back keep every job. Killing either one before or after any request never repeated a dispatch or a merge.
 
 **Revisit** When Blood's TLS and cryptography are audited, or when a host lacks one of the system tools.
 

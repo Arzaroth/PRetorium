@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-uv run --locked ruff format --check mergeval tests .repo/toolchain.py .repo/verify_upgrade.py
-uv run --locked ruff check mergeval tests .repo/toolchain.py .repo/verify_upgrade.py
-uv run --locked mypy mergeval
-.repo/test
-UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv/3.11 .repo/test
+ruff() { uv run --no-project --with ruff==0.17.8 ruff "$@"; }
+ruff format --check tests tests/measure
+ruff check --select E4,E7,E9,F,I,B tests tests/measure
+blood pkg fetch
+blood test --frozen engine
+blood check --frozen
+blood lint --frozen
 tests/measure
-TESTS='' RECORD='' PYTHONPATH=$PWD tests/system/run python3 -B -m mergeval
-TESTS='' RECORD='' PYTHONPATH=$PWD FORMER='python3 -B -m mergeval' tests/system/run "$PWD/.engine"
+program=$(mktemp -d)
+trap 'rm -rf "$program"' EXIT
+BLOOD_CPU=generic blood build --frozen -o "$program/mergeval"
+TESTS='' RECORD='' FORMER='' tests/system/run "$program/mergeval"
 mise x pnpm@10.33.0 -- dashboard/check

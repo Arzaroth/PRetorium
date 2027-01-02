@@ -12,7 +12,7 @@
 
 **Why** A dispatch result alone says nothing about which tree ran. The merge API has no target precondition.
 
-**Where** `apps/mergeval/mergeval/**`
+**Where** `apps/mergeval/src/**`
 
 **Tests** `apps/mergeval/tests/**`
 
