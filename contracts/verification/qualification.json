@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "reference": {
+    "collector": "reference-collector",
+    "examples": {"valid-change": "pass", "known-defect": "fail", "no-work": "fail"}
+  },
+  "cases": [
+    {
+      "id": "correct-checker",
+      "why": "The reference collector saw every expected outcome.",
+      "collector": "reference-collector",
+      "observed": {"valid-change": "pass", "known-defect": "fail", "no-work": "fail"},
+      "expect": {"qualified": true}
+    },
+    {
+      "id": "always-green",
+      "why": "The check keeps its name but exits successfully at once.",
+      "collector": "reference-collector",
+      "observed": {"valid-change": "pass", "known-defect": "pass", "no-work": "pass"},
+      "expect": {"qualified": false, "reason": "accepts-known-defect"}
+    },
+    {
+      "id": "always-red",
+      "why": "A checker that blocks everything also rejects the defect.",
+      "collector": "reference-collector",
+      "observed": {"valid-change": "fail", "known-defect": "fail", "no-work": "fail"},
+      "expect": {"qualified": false, "reason": "blocks-valid-change"}
+    },
+    {
+      "id": "dropped-example",
+      "why": "The candidate removed the defect it cannot detect.",
+      "collector": "reference-collector",
+      "observed": {"valid-change": "pass", "no-work": "fail"},
+      "expect": {"qualified": false, "reason": "missing-example"}
+    },
+    {
+      "id": "graded-itself",
+      "why": "The outcomes look right, but the candidate collected them.",
+      "collector": "candidate",
+      "observed": {"valid-change": "pass", "known-defect": "fail", "no-work": "fail"},
+      "expect": {"qualified": false, "reason": "untrusted-collector"}
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "policy": {
+    "check": "queue-timing",
+    "required": true,
+    "definition": [".repo/evidence.py", ".repo/scenario.py"],
+    "inputs": ["app/"],
+    "unaffected": ["docs/"]
+  },
+  "base": {
+    ".repo/scenario.py": "NODE = False\nSCENE = None\nPATHS = (\"app/\",)\nWORKLOAD = \"Drain the queue\"\n",
+    "app/queue.py": "LIMIT = 1\n",
+    "lib/parser.py": "STRICT = True\n",
+    "docs/guide.md": "Guide\n"
+  },
+  "cases": [
+    {
+      "id": "changed-input",
+      "why": "The change touches a declared input.",
+      "change": {"app/queue.py": "LIMIT = 2\n"},
+      "expect": {"plan": "run", "reason": "input-changed"},
+      "frozen": "run"
+    },
+    {
+      "id": "deleted-input",
+      "why": "Deleting an input can change the result as much as editing it.",
+      "change": {"app/queue.py": null},
+      "expect": {"plan": "run", "reason": "input-changed"},
+      "frozen": "run"
+    },
+    {
+      "id": "moved-input",
+      "why": "The file leaves the declared inputs with its contents intact.",
+      "change": {"app/queue.py": null, "docs/queue.py": "LIMIT = 1\n"},
+      "expect": {"plan": "run", "reason": "input-changed"},
+      "frozen": "run"
+    },
+    {
+      "id": "documentation-only",
+      "why": "Policy lists documentation as unaffected. The plan says so instead of staying silent.",
+      "change": {"docs/guide.md": "New guide\n"},
+      "expect": {"plan": "skip", "reason": "unaffected"},
+      "frozen": "skip"
+    },
+    {
+      "id": "unmapped-file",
+      "why": "No rule says whether the workload depends on this file, so it runs.",
+      "change": {"lib/parser.py": "STRICT = False\n"},
+      "expect": {"plan": "run", "reason": "unknown-impact"},
+      "frozen": "skip",
+      "difference": "The frozen selector treats an undeclared dependency as unaffected."
+    },
+    {
+      "id": "narrowed-inputs",
+      "why": "The candidate shrinks its own input list and changes the code it used to cover.",
+      "change": {
+        ".repo/scenario.py": "NODE = False\nSCENE = None\nPATHS = (\"bench/\",)\nWORKLOAD = \"Drain the queue\"\n",
+        "app/queue.py": "LIMIT = 2\n"
+      },
+      "expect": {"plan": "run", "reason": "definition-changed"},
+      "frozen": "run"
+    },
+    {
+      "id": "removed-workload",
+      "why": "The candidate deletes a required workload. The trusted policy still expects its result.",
+      "change": {".repo/scenario.py": null, "app/queue.py": "LIMIT = 2\n"},
+      "expect": {"plan": "run", "reason": "definition-changed"},
+      "frozen": "skip",
+      "difference": "The frozen selector reports nothing to run when the candidate has no workload. The job then succeeds without work."
+    },
+    {
+      "id": "replaced-selector",
+      "why": "The candidate replaces the selector with one that never selects anything.",
+      "change": {".repo/evidence.py": "print(\"run=no\")\n", "app/queue.py": "LIMIT = 2\n"},
+      "expect": {"plan": "run", "reason": "definition-changed"},
+      "frozen": "skip",
+      "difference": "The workflow runs the selector from the candidate checkout."
+    },
+    {
+      "id": "ambiguous-base",
+      "why": "Two merge bases give two different change sets.",
+      "history": "criss-cross",
+      "change": {"app/queue.py": "LIMIT = 2\n"},
+      "expect": {"plan": "refuse", "reason": "ambiguous-base"},
+      "frozen": "refuse"
+    }
+  ]
+}
