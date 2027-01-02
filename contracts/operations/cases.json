@@ -1,0 +1,418 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "write-without-repository",
+      "why": "A PR number alone names nothing. The working directory is not an address.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "merge",
+            "1"
+          ],
+          "exit": 64,
+          "writes": []
+        }
+      ]
+    },
+    {
+      "id": "merge-without-expected-head",
+      "why": "A push can land between the decision and the merge. The caller has to name the reviewed head.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "--repo",
+            "github.com/example-owner/example",
+            "merge",
+            "1"
+          ],
+          "replies": [
+            {
+              "ok": {
+                "data": {
+                  "repository": {
+                    "pullRequest": {
+                      "number": 1,
+                      "url": "https://github.com/example-owner/example/pull/1",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "merged": false,
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "headRefName": "topic",
+                      "baseRefName": "main",
+                      "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "baseRef": {
+                        "target": {
+                          "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                        }
+                      },
+                      "commits": {
+                        "nodes": []
+                      },
+                      "reviewThreads": {
+                        "nodes": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "ok": {
+                "merged": true,
+                "sha": "cccccccccccccccccccccccccccccccccccccccc"
+              }
+            },
+            {
+              "ok": {}
+            }
+          ],
+          "exit": 0,
+          "writes": [
+            "PUT repos/example-owner/example/pulls/1/merge",
+            "DELETE repos/example-owner/example/git/refs/heads/topic"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "exit": 64,
+          "writes": []
+        }
+      ],
+      "difference": "The frozen helper merges whatever head is current and then deletes the branch."
+    },
+    {
+      "id": "merge-reply-lost",
+      "why": "The forge may have merged before the connection dropped. Read the PR before reporting, and never send the merge again.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "--repo",
+            "github.com/example-owner/example",
+            "merge",
+            "1",
+            "--keep-branch"
+          ],
+          "replies": [
+            {
+              "ok": {
+                "data": {
+                  "repository": {
+                    "pullRequest": {
+                      "number": 1,
+                      "url": "https://github.com/example-owner/example/pull/1",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "merged": false,
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "headRefName": "topic",
+                      "baseRefName": "main",
+                      "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "baseRef": {
+                        "target": {
+                          "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                        }
+                      },
+                      "commits": {
+                        "nodes": []
+                      },
+                      "reviewThreads": {
+                        "nodes": []
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "fail": "timeout awaiting response headers"
+            }
+          ],
+          "exit": 1,
+          "writes": [
+            "PUT repos/example-owner/example/pulls/1/merge"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "exit": 4,
+          "writes": [
+            "PUT repos/example-owner/example/pulls/1/merge"
+          ],
+          "reads_back": true
+        }
+      ],
+      "difference": "The frozen helper reports a failure without checking whether the merge happened."
+    },
+    {
+      "id": "write-refused-by-forge",
+      "why": "The caller lacks permission. Report it once and do not retry.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "--repo",
+            "github.com/example-owner/example",
+            "comment",
+            "1",
+            "Done"
+          ],
+          "replies": [
+            {
+              "fail": "HTTP 403: Resource not accessible"
+            }
+          ],
+          "exit": 1,
+          "writes": [
+            "POST repos/example-owner/example/issues/1/comments"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paid-request",
+      "why": "A reviewer suggested a command that spends credits.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "--repo",
+            "github.com/example-owner/example",
+            "comment",
+            "1",
+            "@coderabbitai review --use-credits"
+          ],
+          "exit": 3,
+          "writes": []
+        }
+      ]
+    },
+    {
+      "id": "path-as-comment",
+      "why": "The body is a local path, so the text was lost on the way.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/prctl.py",
+          "args": [
+            "--repo",
+            "github.com/example-owner/example",
+            "comment",
+            "1",
+            "/tmp/reply.md"
+          ],
+          "exit": 1,
+          "writes": []
+        }
+      ]
+    },
+    {
+      "id": "second-claim",
+      "why": "Another session already works on this head. A new head can be claimed.",
+      "steps": [
+        {
+          "helper": "babysit-pr/scripts/claim_fix.py",
+          "args": [
+            "github.com/example-owner/example",
+            "1",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Fix the finding"
+          ],
+          "exit": 0,
+          "writes": []
+        },
+        {
+          "helper": "babysit-pr/scripts/claim_fix.py",
+          "args": [
+            "github.com/example-owner/example",
+            "1",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Fix the finding"
+          ],
+          "exit": 1,
+          "writes": []
+        },
+        {
+          "helper": "babysit-pr/scripts/claim_fix.py",
+          "args": [
+            "github.com/example-owner/example",
+            "1",
+            "cccccccccccccccccccccccccccccccccccccccc",
+            "Fix the finding"
+          ],
+          "exit": 0,
+          "writes": []
+        }
+      ]
+    },
+    {
+      "id": "interrupted-setting-change",
+      "why": "The change fails halfway. The original value survives for the restoration.",
+      "steps": [
+        {
+          "helper": "merge-stack/scripts/squashctl.py",
+          "args": [
+            "set",
+            "--repo",
+            "example-group/example",
+            "--value",
+            "never"
+          ],
+          "replies": [
+            {
+              "ok": {
+                "squash_option": "default_off",
+                "merge_method": "merge"
+              }
+            },
+            {
+              "fail": "connection reset"
+            }
+          ],
+          "exit": 1,
+          "writes": [
+            "PUT projects/example-group%2Fexample?squash_option=never"
+          ]
+        },
+        {
+          "helper": "merge-stack/scripts/squashctl.py",
+          "args": [
+            "pending"
+          ],
+          "exit": 1,
+          "writes": []
+        },
+        {
+          "helper": "merge-stack/scripts/squashctl.py",
+          "args": [
+            "restore"
+          ],
+          "replies": [
+            {
+              "ok": {}
+            },
+            {
+              "ok": {
+                "squash_option": "default_off"
+              }
+            }
+          ],
+          "exit": 0,
+          "writes": [
+            "PUT projects/example-group%2Fexample?squash_option=default_off"
+          ]
+        },
+        {
+          "helper": "merge-stack/scripts/squashctl.py",
+          "args": [
+            "pending"
+          ],
+          "exit": 0,
+          "writes": []
+        }
+      ]
+    },
+    {
+      "id": "baseline-reports-first",
+      "why": "Without an explicit write flag the command only lists the drift.",
+      "steps": [
+        {
+          "helper": "new-repo/scripts/baseline.py",
+          "args": [
+            "."
+          ],
+          "exit": 1,
+          "writes": [],
+          "changes": false
+        }
+      ]
+    },
+    {
+      "id": "offline-consumer",
+      "why": "An installed baseline checks itself without a network.",
+      "steps": [
+        {
+          "helper": "new-repo/scripts/baseline.py",
+          "args": [
+            ".",
+            "--apply"
+          ],
+          "exit": 0,
+          "writes": [],
+          "changes": true
+        },
+        {
+          "helper": "new-repo/assets/baseline/.repo/stack.py",
+          "args": [],
+          "exit": 0,
+          "writes": [],
+          "changes": false
+        }
+      ]
+    },
+    {
+      "id": "local-edit-survives",
+      "why": "A managed file was edited by hand. The sync stops and leaves every file alone.",
+      "steps": [
+        {
+          "helper": "new-repo/scripts/baseline.py",
+          "args": [
+            ".",
+            "--apply"
+          ],
+          "exit": 0,
+          "writes": [],
+          "changes": true
+        },
+        {
+          "helper": "new-repo/assets/baseline/.repo/stack.py",
+          "args": [],
+          "exit": 1,
+          "writes": [],
+          "edit": {
+            "CLAUDE.md": "Local rules\n"
+          },
+          "changes": false
+        },
+        {
+          "helper": "new-repo/scripts/baseline.py",
+          "args": [
+            ".",
+            "--apply"
+          ],
+          "exit": 1,
+          "writes": [],
+          "edit": {
+            "CLAUDE.md": "Local rules\n"
+          },
+          "changes": false
+        }
+      ]
+    },
+    {
+      "id": "old-version-remains",
+      "why": "A file still carries the old version after the bump.",
+      "steps": [
+        {
+          "helper": "gh-release/scripts/versiontool.py",
+          "args": [
+            "verify",
+            "1.2.3"
+          ],
+          "exit": 1,
+          "writes": [],
+          "edit": {
+            "app.toml": "version = \"1.2.3\"\n"
+          },
+          "changes": false
+        }
+      ]
+    }
+  ]
+}
