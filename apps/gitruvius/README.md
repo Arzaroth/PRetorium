@@ -27,11 +27,22 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius version verify VERSION` | Fails while a file to edit still holds the old version. |
 | `gitruvius release preflight TAG` | Tells whether pushing the tag starts a workflow that creates a release. |
 | `gitruvius release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]` | Waits until the release exists, a workflow fails or nothing started. |
+| `gitruvius forge show [--repo REPOSITORY]` | Prints the forge, the address and whether its tool is logged in. |
+| `gitruvius forge credentials [--repo REPOSITORY]` | Lists the other accounts for that host, without their tokens. |
+| `gitruvius pr find BRANCH [--repo REPOSITORY]` | Prints the number of the open PR for a branch. |
+| `gitruvius pr show NUMBER --repo REPOSITORY` | Prints the state, head, checks and thread counts as `key=value` lines. |
+| `gitruvius pr threads NUMBER --repo REPOSITORY [--unresolved]` | Prints each review thread as one JSON line. |
+| `gitruvius pr reviews NUMBER --repo REPOSITORY` | Prints the reviews and comments as JSON lines, oldest first. |
+| `gitruvius pr outside NUMBER --repo REPOSITORY [--after TIME]` | Prints the CodeRabbit findings that open no thread. |
+| `gitruvius pr approvals NUMBER --repo REPOSITORY` | Prints the approvals and requested changes as JSON lines. |
+| `gitruvius pr body NUMBER --repo REPOSITORY` | Prints the description. |
+| `gitruvius pr review-status NUMBER --repo REPOSITORY` | Tells whether CodeRabbit is reviewing the head now. |
 
-Only `decisions new` and `baseline sync --apply` write to the checkout. Only `release watch`
-and `audit --remote` contact a forge. They read through the GitHub CLI, `gh`, and its login. The exit status is 0 for success, 1 for a refusal
-or an empty result and 2 for a command Gitruvius does not know. The release commands also use 2
-when the tag starts nothing and 3 when time runs out.
+Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
+commands, `release watch` and `audit --remote` contact a forge. They only read, through `gh`
+or `glab` and its login. The exit status is 0 for success, 1 for a refusal
+or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
+address ends with 64. The release commands also use 2 when the tag starts nothing and 3 when time runs out.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
 JSON file or a Git call is invalid, or when a file cannot be read.
@@ -58,6 +69,15 @@ taken for `tag`.
 the first file. It refuses local edits, unmanaged files, symbolic links and a manifest from a
 newer version. `audit` changes nothing. An inventory of private repositories must be a separate
 file with a `private` key, and works only with `--root`.
+
+A repository is `HOST/OWNER/NAME`, a remote URL, or `OWNER/NAME` on the host of `origin`. A
+command that takes a number needs `--repo`. For a host other than `github.com` and
+`gitlab.com`, Gitruvius asks `gh` and then `glab` whether it has a login there. `--forge github`
+or `--forge gitlab` answers that instead.
+
+`--as ACCOUNT` uses a token from `~/.config/gitruvius/credentials`, or from the file
+`GITRUVIUS_CREDENTIALS` names. Each line holds an account, a host and a token. Gitruvius never
+changes the account on its own, and refuses a file that other users can open.
 
 ## Check
 

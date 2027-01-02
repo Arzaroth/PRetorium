@@ -13,7 +13,7 @@ Four programs will share a Blood workspace, repository checks and evidence forma
 | <img src="art/Gitruvius.png" width="24" alt=""> Gitruvius | Manage repository policy, prepare candidates and explain delivery decisions | Local CLI using explicit operator permissions |
 | <img src="art/TarsCI.png" width="24" alt=""> [TarsCI](brain/architecture/verification.md) | Plan and run checks, record evidence and assess reuse | Trusted verification under approved policy, with no merge or release power |
 
-**Migration in progress.** [sOCRates](apps/socrates/README.md) and [Mergeval](apps/mergeval/README.md) are imported and tested here. [TarsCI](apps/tarsci/README.md) answers its first questions. [Gitruvius](apps/gitruvius/README.md) checks decision records, the handbook, reviewer limits and releases, and keeps the shared baseline in sync. The existing projects remain authoritative and the live services still deploy from them. There is no PRetorium binary to install or service to enable.
+**Migration in progress.** [sOCRates](apps/socrates/README.md) and [Mergeval](apps/mergeval/README.md) are imported and tested here. [TarsCI](apps/tarsci/README.md) answers its first questions. [Gitruvius](apps/gitruvius/README.md) checks decision records, the handbook, reviewer limits and releases, reads PRs and keeps the shared baseline in sync. The existing projects remain authoritative and the live services still deploy from them. There is no PRetorium binary to install or service to enable.
 
 ## Start here
 
