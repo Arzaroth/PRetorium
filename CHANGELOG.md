@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reviews end with a versioned record of the repository and the reviewed ranges. A review no longer counts after its PR moves to a base with unreviewed commits.
 - Added TarsCI with three read-only commands that plan a check, judge a recorded result and compare a proposed checker with a reference.
 - sOCRates no longer spends a review attempt when a range has no reviewable file. A documentation commit after a full review keeps the PR mergeable.
 - Mergeval reads the complete hosted review under both published names. Truncated, contradictory, quoted and outdated reports no longer count. The live service is unchanged.
