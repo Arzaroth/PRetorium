@@ -42,6 +42,9 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr body NUMBER --repo REPOSITORY` | Prints the description. |
 | `gitruvius pr review-status NUMBER --repo REPOSITORY` | Tells whether CodeRabbit is reviewing the head now. |
 | `gitruvius review evidence NUMBER --repo REPOSITORY --publisher ACCOUNT` | Tells whether the hosted review of the head is complete and has findings. |
+| `gitruvius security scan [--base REF]` | Lists the secrets, unsafe workflows and vulnerable dependencies that a branch adds. |
+| `gitruvius evidence scope [--base REF --head REF]` | Prints `run=yes` if the change affects the measured workload, and the Node version it needs. |
+| `gitruvius evidence compare [--base REF --head REF]` | Measures the workload before and after the change and writes `comparison.json`. |
 | `gitruvius pr claim NUMBER --repo REPOSITORY --head COMMIT --goal TEXT` | Reserves one head of a PR for the session that fixes it. Fails if another session has it. |
 | `gitruvius pr watch NUMBER --repo REPOSITORY [--expect-branch BRANCH] [--reviewers NAMES] [--after TIME] [--ignore NAMES] [--timeout S] [--interval S]` | Waits until a PR needs somebody and prints one verdict. |
 | `gitruvius pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]` | Opens a PR and prints its number. |
@@ -63,7 +66,14 @@ follow-up needs a full review before it, and a review stops counting after the P
 In a longer one, a follow-up after the last listed commit is `incomplete`.
 [`src/reader.blood`](src/reader.blood) is a copy of the [shared reader](../../libs/review/reader.blood).
 
-Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
+The `security` and `evidence` commands hand the work to [TarsCI](../tarsci/README.md). `.repo/baseline.json` has to pin
+its version and SHA-256 digest under `tools`, which needs version 3 of the manifest. Gitruvius runs the first `tarsci` on `PATH` with
+that digest, and nothing if there is none. It also refuses an answer in a format it does not know. These commands run
+code of the project, `security scan` only its scanners. They end with 1 for a finding and for a failure, and the messages tell which.
+`evidence` takes its commits from the variables `BASE` and `HEAD` if an option is missing. In GitHub Actions, `compare`
+also adds the numbers to the summary of the job.
+
+Only `decisions new`, `baseline sync --apply` and `evidence compare` write to the checkout. The `forge` and `pr`
 commands, `review evidence`, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
 The ten commands from `pr create` to `pr refresh-diff` change a PR, and `forge squash set` and `restore` change a
 project. The others only read the forge. The exit status is 0 for success, 1 for a refusal or an empty result and 2
