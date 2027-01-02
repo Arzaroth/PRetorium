@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -30,8 +31,12 @@ def run(job):
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     os.environ.update(GITRUVIUS=str(work / "gitruvius"), GITRUVIUS_TRACE="")
+    # kcov can write its breakpoints into a child process that is loaded at the same address.
+    linker = work / "cc"
+    linker.write_text(f'#!/bin/sh\nexec {shlex.quote(os.environ.get("BLOOD_CC", "clang"))} -no-pie "$@"\n')
+    linker.chmod(0o755)
     build = ["blood", "build", "--frozen", "gitruvius.main", "--dev", "--symbols", "-o", work / "gitruvius"]
-    subprocess.run(build, cwd=HERE.parent, check=True, stdout=sys.stderr)
+    subprocess.run(build, cwd=HERE.parent, check=True, stdout=sys.stderr, env={**os.environ, "BLOOD_CC": str(linker)})
     wanted = sys.argv[1:] or [""]
     names = sorted(cases(unittest.defaultTestLoader.discover(str(HERE))))
     names = [name for name in names if any(part in name for part in wanted)]
