@@ -2,6 +2,7 @@ namespace socrates
 
 struct Pull {
     repo: str,
+    repo_id: u64,
     id: u64,
     head: str,
     base: str,
@@ -18,7 +19,7 @@ fn pull(repo: str, item: str, draft: bool) -> Pull needs { std.sys.Env } fails {
     if !has(repos(),repo) || !sha(head) || !sha(base) || id == 0 { fail problem("invalid pull") }
     let root = "repos/${owner()}/${repo}"
     let prefix = "<!-- ocr-v1 ${repo} ${id} "
-    Pull { repo: repo.clone(),id,head: head.clone(),base,root: root.clone(),path: "${root}/pulls/${id}",prefix: prefix.clone(),marker: "${prefix}${head} -->",draft }
+    Pull { repo: repo.clone(),repo_id: number(get(get(item,"base"),"repo"),"id"),id,head: head.clone(),base,root: root.clone(),path: "${root}/pulls/${id}",prefix: prefix.clone(),marker: "${prefix}${head} -->",draft }
 }
 fn digest(path: str) -> str needs { std.sys.Process } fails { Problem } {
     let line = exec("sha256sum",["--",path.clone()])?

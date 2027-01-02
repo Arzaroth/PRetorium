@@ -20,6 +20,7 @@ test "baseline approvals are scoped and change the workflows and manifest togeth
     }
 }
 
+fn span(from: str, to: str) -> str { array([q(from),q(to)]) }
 test "attempt ledger and delta" {
     let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -48,6 +49,15 @@ test "attempt ledger and delta" {
     assert plan("",pending,a,b,true) == Plan.Baseline
     assert plan(change(first,"skipped",q(a)),"",a,b,true) == Plan.Done
     assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,a,false) == Plan.Done
+    let first_range = ranges("{}",obj([kv("fork",b)]),a)
+    assert first_range == [span(b,a)] && ranges("{}","{}",a).is_empty()
+    let c = a.replace("a","c")
+    let after_first = obj([pair("history",array([obj([kv("head",a),pair("ranges",array(first_range))])]))])
+    let next = obj([kv("fork",b),kv("previous",a)])
+    assert origin(after_first) == b && origin(published) == "" && origin("{}") == ""
+    assert ranges(after_first,next,c) == [span(b,a),span(a,c)]
+    assert ranges(after_first,obj([kv("previous",b)]),c).is_empty()
+    assert ranges(published,next,c).is_empty() && ranges("{}",next,c).is_empty()
     let empty = change("{}","empty",array([q(b),q(a)]))
     assert plan(empty,"",b,a,false) == Plan.Done
     assert plan(empty,"",a,b,false) == Plan.Initial

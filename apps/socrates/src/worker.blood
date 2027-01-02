@@ -89,7 +89,9 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
         return static_evidence(home,base,head,only) ?? only.clone()
     }
     let fork = git(home,["merge-base",base.clone(),head.clone()])?
-    let delta = !previous.is_empty()
+    let origin = text(job,"origin")
+    let moved = sha(origin) && (git(home,["merge-base",origin.clone(),fork.clone()]) ?? origin.clone()) != origin
+    let delta = !previous.is_empty() && !moved
     if delta && !(range_ok(home,fork,previous,head) ?? false) { return change(static_evidence(home,base,head,only) ?? only.clone(),"reason",q("range")) }
     let start = if delta { previous.clone() } else { fork.clone() }
     let policy = review_scope()
@@ -111,7 +113,8 @@ fn review(home: str, input: str) -> str needs { std.sys.Host } fails { Problem }
     let tokens = estimate(files)
     if tokens > 750000 { return obj(["\"too_large\":true",num("estimate",tokens),pair("baseline",entries)]) }
     let facts = evidence(home,start,head,files)
-    facts = change(facts,"baseline",entries)
+    facts = change(change(facts,"baseline",entries),"fork",q(fork))
+    if moved { facts = change(facts,"restarted","true") }
     if count == 0 {
         facts = change(facts,"skipped","true")
         facts = change(facts,"excluded",std.text.show(number(preview,"excluded_count")))

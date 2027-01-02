@@ -55,7 +55,11 @@ fn obtain(mut board: Board, mut row: Revision, home: str, p: Pull, file: str, st
         .Cached => { return get(pending,"result") },
         .Baseline => { request = change(change(request,"baseline_only","true"),"evidence_only","true") },
         .Initial => {},
-        .Followup { previous } => { request = change(request,"previous",q(previous)) },
+        .Followup { previous } => {
+            request = change(request,"previous",q(previous))
+            let origin = origin(state)
+            if origin != "" { request = change(request,"origin",q(origin)) }
+        },
     }
     let model = !yes(request,"baseline_only")
     let saved = if model { reserve(state,pending,p.head) } else { state.clone() }
@@ -88,7 +92,7 @@ fn obtain(mut board: Board, mut row: Revision, home: str, p: Pull, file: str, st
         fail problem("worker")
     }
     let result = response.clone()
-    if get(request,"previous") != "" { result = change(result,"previous",get(request,"previous")) }
+    if get(request,"previous") != "" && !yes(response,"restarted") { result = change(result,"previous",get(request,"previous")) }
     else if model && !attempts(state,pending).is_empty() { result = change(result,"last","true") }
     if skip { return change(result,"skip","true") }
     save(file,obj([kv("head",p.head),kv("base",p.base),pair("result",result)]))?
@@ -117,6 +121,9 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         let old = list(state,"history")
         for i in 0..old.len() { if old.len()-i <= 29 { history.push(old[i].clone()) } }
         let n: u64 = 0
+        let covered = ranges(state,result,p.head)
+        let attempt = if yes(result,"skipped") { 0 } else { list(state,"attempted").len() }
+        result = change(change(result,"ranges",array(covered)),"attempt",std.text.show(attempt))
         row.files = number(result,"files")
         if yes(result,"skipped") {
             row.review = "empty"
@@ -124,7 +131,7 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         } else {
             let issues = classify(home,mut result,get(state,"issues"))?
             n = list(result,"comments").len()
-            history.push(obj([kv("head",p.head),num("count",n),kv("verdict",verdict(result))]))
+            history.push(obj([kv("head",p.head),num("count",n),kv("verdict",verdict(result)),pair("ranges",array(covered))]))
             state = change(change(state,"history",array(history)),"issues",issues)
         }
         let link = publish(home,p,result,history,skip)?
