@@ -1,5 +1,4 @@
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -7,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_packages import package
+from test_packages import PATH, package
 
 SCENARIO = """
 PATHS, NODE, WORKLOAD, SCENE = ("app",), False, "read a file", None
@@ -49,7 +48,7 @@ class Consumer(unittest.TestCase):
 
     def gitruvius(self, *args):
         sandbox = ["bwrap", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", self.root, self.root]
-        env = {"PATH": f"{self.tools}:{Path(sys.executable).parent}:{os.environ['PATH']}", "HOME": str(self.root)}
+        env = {"PATH": f"{self.tools}:{Path(sys.executable).parent}:{PATH}", "HOME": str(self.root)}
         return subprocess.run([*sandbox, "--chdir", self.repo, "gitruvius", *args], env=env, capture_output=True, text=True)
 
     def test_the_pinned_programs_work_together_offline(self):

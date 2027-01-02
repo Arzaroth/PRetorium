@@ -37,7 +37,7 @@ def commit(root, files):
 def history(root, contract, case):
     """Build the history of one selection case and return its base and head."""
     git(root, "init", "--quiet", "--initial-branch=target")
-    selector = {".repo/evidence.py": (ROOT / ".repo/evidence.py").read_text()}
+    selector = {".repo/evidence.py": (ROOT / "assets/baseline/.repo/evidence.py").read_text()}
     base = commit(root, contract["base"] | selector)
     if case.get("history") == "criss-cross":
         target = commit(root, {"target.txt": "target\n"})

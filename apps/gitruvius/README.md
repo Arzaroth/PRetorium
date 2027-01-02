@@ -12,7 +12,7 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius decisions new SLUG [--adr]` | Creates a decision record to fill in and prints its path. |
 | `gitruvius decisions index` | Lists the records by date. |
 | `gitruvius decisions why TEXT` | Prints the records for a path, a term or an ID. |
-| `gitruvius decisions audit` | Lists the files without a decision and the outdated guidance. |
+| `gitruvius decisions audit` | Lists the files without a decision and the outdated guidance. Skips stored copies of replaced scripts. |
 | `gitruvius decisions check [--base REF]` | Fails on the same gaps. With a base, every changed file also needs an updated record or a commit trailer. |
 | `gitruvius review limits [--base REF]` | Checks the reviewers file, then the size of the branch. |
 | `gitruvius baseline check` | Fails if a managed file differs from the baseline manifest. |

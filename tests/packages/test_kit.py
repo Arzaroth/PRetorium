@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -11,6 +10,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+
+from test_packages import PATH
 
 ROOT = Path(__file__).resolve().parents[2]
 LOADER = SourceFileLoader("kit", str(ROOT / "mise-tasks/kit"))
@@ -44,7 +45,7 @@ class Kit(unittest.TestCase):
         self.repo = self.home / "project"
         self.repo.mkdir()
         folders = {f"MISE_{name}_DIR": str(self.home / name.lower()) for name in ("DATA", "CACHE", "STATE", "CONFIG")}
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "MISE_TRUSTED_CONFIG_PATHS": str(self.home), **folders}
+        self.env = {"PATH": PATH, "HOME": str(self.home), "MISE_TRUSTED_CONFIG_PATHS": str(self.home), **folders}
         self.run_in("git", "init", "-q")
         self.sync("previous/baseline", "--apply")
         self.before = self.tree()

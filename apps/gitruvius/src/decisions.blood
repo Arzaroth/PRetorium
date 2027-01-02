@@ -179,6 +179,14 @@ priv fn managed() -> Set<str> needs { std.sys.Fs } fails { Problem } {
     names
 }
 
+/// Whether the file is an exact copy of a shared script that the pinned programs replaced.
+priv fn copied(name: str, text: str, replaced: Map<str, Gone>) -> bool {
+    for (old, last) in replaced.entries() {
+        if "/$name".ends_with("/$old") && sealed(std.bytes.of_str(text)) == last.digest { return true }
+    }
+    false
+}
+
 priv fn numbered(line: str) -> bool {
     let count: u64 = 0
     for c in line.chars() {
@@ -191,12 +199,14 @@ priv fn numbered(line: str) -> bool {
 priv fn stale_guidance(files: Set<str>) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let problems: Vec<str> = []
     let skipped = managed()?
+    let replaced = gone_of(std.json.Value.parse(if kind(MANIFEST) == .Some(.File) { read(MANIFEST)? } else { "" }) ?? std.json.Value.Null)
     let placeholder = std.text.join(["DEC", "NNNN"], "-")
     for name in sorted(files) {
         let parts = name.split("/")
         if skipped.contains(name) || name == LEGACY || name == ".repo/baseline.json" || name.starts_with("$ROOT/") { continue }
         if std.text.ascii_upper_str(parts[parts.len() - 1]).starts_with("CHANGELOG") { continue }
         let .Some(text) = content(name)? else { continue }
+        if copied(name, text, replaced) { continue }
         let number: u64 = 0
         for line in text.lines() {
             number += 1

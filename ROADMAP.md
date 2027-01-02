@@ -36,8 +36,8 @@ for the source ledger, parity cases, cutover sequence and rollback.
 
 ## M4 - Rehearse the complete cutover
 
-- [ ] Prepare artifacts, state transfers, the skills cleanup and every consumer change. Test against disposable copies. Rehearse rollback, including a partially completed rollout.
-- [ ] Record baseline human effort, false blocks, escaped defects, latency and verification cost where observable. Mark gaps as unknown. Validate historical exports and independence from legacy URLs.
+- [x] Prepare artifacts, state transfers, the skills cleanup and every consumer change. Test against disposable copies. Rehearse rollback, including a partially completed rollout.
+- [x] Record baseline human effort, false blocks, escaped defects, latency and verification cost where observable. Mark gaps as unknown. Validate historical exports and independence from legacy URLs.
 
 ## M5 - Coordinated cutover
 

@@ -71,7 +71,7 @@ priv fn launch(scenario: str, args: Vec<str>, input: str, success: bool) -> str
     needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
     socrates.save("case",scenario)?
     socrates.save("log","")?
-    let words: Vec<str> = ["--include-pattern=/src/", "/work/cov", "/socrates"]
+    let words: Vec<str> = ["--include-pattern=/src/", "/work/trace-${std.sys.Clock.wall().ns}", "/socrates"]
     for a in args { words.push(a.clone()) }
     let cmd = socrates.run_cmd("/coverage",words,60,"")
     if scenario == "missing" || scenario == "unsafe" || scenario == "invalid-id" {
@@ -487,6 +487,15 @@ priv fn passed(stats: Coverage) -> bool {
     total > 0 && hit <= total && total - hit <= total / 50
 }
 
+/// kcov can lose the total it keeps across runs, so each run has its own trace.
+priv fn merged() -> str needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.Malformed } {
+    let words: Vec<str> = ["--merge","/work/cov"]
+    for entry in std.sys.Fs.list("/work")? { if entry.name.starts_with("trace-") { words.push("/work/${entry.name}") } }
+    let done = std.sys.run_bytes(socrates.run_cmd("/coverage",words,60,""),65536)?
+    if done.status != (.Code { code: 0 }) { fail socrates.problem("cannot merge the traces") }
+    std.sys.Fs.read_text("cov/kcov-merged/coverage.json")?
+}
+
 test "coverage floor uses exact counts" {
     let doc = r#"{"covered_lines":98,"total_lines":100,"files":[],"percent_covered":"98.00"}"#
     assert passed(std.json.decode<Coverage>(doc)?)
@@ -538,6 +547,10 @@ priv fn takeover(h: History) needs { std.sys.Host } fails { socrates.Problem, st
 }
 
 pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
+    checks() catch { socrates.Problem { message } => { std.sys.Stdio.eprintln(message); fail socrates.problem(message) }, _ => ? }
+}
+
+priv fn checks() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, std.json.Bad, std.Malformed } {
     std.sys.Stdio.write_out("Worker scope, budgets and evidence\n")?
     for scenario in ["missing","unsafe","invalid-id"] {
         let _ = launch(scenario,["scan"],"",false)?
@@ -563,7 +576,7 @@ pub fn main() needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError, 
     std.sys.Stdio.write_out("CI artifacts and credential routing\n")?
     comparison(h)?
     routing()?
-    let doc = std.sys.Fs.read_text("cov/socrates/coverage.json")?
+    let doc = merged()?
     let stats = std.json.decode<Coverage>(doc)?
     let hit = stats.covered_lines
     let total = stats.total_lines

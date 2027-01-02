@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,8 @@ ANSWERS = {
     "socrates": ([], 1, "expected worker, scan, smoke or draft-evidence"),
     "tarsci": ([], 2, "Usage: tarsci plan"),
 }
+# A machine or a project can have both programs installed.
+PATH = ":".join(folder for folder in os.environ["PATH"].split(":") if not any(Path(folder, name).exists() for name in ("gitruvius", "tarsci")))
 
 
 class Packages(unittest.TestCase):
