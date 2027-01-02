@@ -10,6 +10,7 @@ priv fn misuse(message: str) -> Problem { Problem { message: message.clone(), co
 
 priv fn address_of_remote(url: str) -> Option<(str, str)> {
     let rest = url.trim()
+    for mark in ["?", "#", "\\", "%"] { if rest.contains(mark) { return .None } }
     let host = ""
     let path = ""
     if rest.contains("://") {
@@ -35,12 +36,12 @@ priv fn address_of_remote(url: str) -> Option<(str, str)> {
 /// Accepts a remote URL, `host/owner/name` or `owner/name` on the host of `origin`.
 priv fn address(repo: str) -> (str, str) needs { std.sys.Process } fails { Problem } {
     let named = repo.contains("://") || repo.contains("@")
-    if named { return address_of_remote(repo) ?? fail misuse("$repo is not a repository address") }
+    if named { return address_of_remote(repo) ?? fail misuse("That URL is not a repository address") }
     let parts = repo.split("/")
-    if parts.len() >= 3 && (parts[0].contains(".") || parts[0].starts_with("localhost")) {
+    if parts.len() >= 3 && (parts[0].contains(".") || parts[0].contains(":") || parts[0] == "localhost") {
         return (parts[0].clone(), std.text.join(parts.slice(1, parts.len()), "/"))
     }
-    if !repo.is_empty() && parts.len() < 2 { fail misuse("$repo is not a repository address. Use HOST/OWNER/NAME") }
+    if !repo.is_empty() && parts.len() != 2 { fail misuse("$repo is not a repository address. Use HOST/OWNER/NAME") }
     let out = run("git", ["remote", "get-url", "origin"])?
     let found: Option<(str, str)> = if out.status == (.Code { code: 0 }) { address_of_remote(out.stdout) } else { .None }
     let .Some(here) = found else { fail misuse("There is no origin remote to read the host from. Use HOST/OWNER/NAME") }
@@ -77,11 +78,12 @@ priv fn logged_in(program: str, args: Vec<str>) -> bool needs { std.sys.Process 
 
 priv fn forge_of(call: Call) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     let (name, path) = address(option(call, "--repo"))?
-    let host = host_of(name, option(call, "--forge"))?
     let parts = path.split("/")
-    let sound = plain_part(name.replace(":", "-")) && parts.len() >= 2 && (host == .GitLab || parts.len() == 2)
+    let sound = plain_part(name.replace(":", "-")) && parts.len() >= 2
     for part in parts { if !plain_part(part) { sound = false } }
-    if !sound { fail misuse("$name/$path is not a repository address") }
+    if !sound { fail misuse("$path is not a repository on a forge") }
+    let host = host_of(name, option(call, "--forge"))?
+    if host == .GitHub && parts.len() != 2 { fail misuse("$path is not a repository on a forge") }
     let forge = Forge { host, name, path }
     let wanted = option(call, "--as")
     if !wanted.is_empty() {
@@ -124,9 +126,11 @@ priv fn send(forge: Forge, args: Vec<str>) -> str needs { std.sys.Process, std.s
     let out = std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
     if out.timed_out { fail problem("$program did not finish") }
     if out.status is .Signal { number } { fail problem("$program was stopped by signal $number") }
-    if out.status != (.Code { code: 0 }) { fail problem("$program failed: ${out.stderr.trim()} ${out.stdout.trim()}".trim()) }
+    if out.status != (.Code { code: 0 }) { fail problem("$program failed: ${short("${out.stderr.trim()} ${out.stdout.trim()}".trim())}") }
     out.stdout
 }
+
+priv fn short(text: str) -> str { if text.len() > 600 { text[0..text.floor_char_boundary(600)].clone() } else { text.clone() } }
 
 priv fn understood(forge: Forge, text: str) -> std.json.Value fails { Problem } {
     std.json.Value.parse(text) catch { _ => fail problem("${tool(forge)} gave an unreadable answer") }
@@ -153,13 +157,14 @@ priv fn every(forge: Forge, rest: str) -> Vec<std.json.Value> needs { std.sys.Pr
     let text = send(forge, ["--paginate", place_of(forge, rest)])?
     let out: Vec<std.json.Value> = []
     let start: u64 = 0
-    for end in endings(text) {
+    let ends = endings(text)
+    for end in ends {
         let page = understood(forge, text[start..end])?
         start = end
         require(page.is_array(), "${tool(forge)} gave an unreadable answer")?
         out.append_move(rows(page))
     }
-    require(text[start..].trim().is_empty(), "${tool(forge)} gave an unreadable answer")?
+    require(!ends.is_empty() && text[start..].trim().is_empty(), "${tool(forge)} gave an unreadable answer")?
     out
 }
 

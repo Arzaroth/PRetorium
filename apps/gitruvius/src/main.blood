@@ -54,7 +54,7 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         if !allowed.values.contains(name) { return .None }
         let value = if equals < arg.len() { arg[equals + 1..].clone() } else { args.get_cloned(i) ?? return .None }
         if equals == arg.len() { i += 1 }
-        if value.starts_with("-") { return .None }
+        if value.is_empty() || value.starts_with("-") { return .None }
         out.options.insert(name, value)
     }
     if out.more.len() > allowed.words { return .None }

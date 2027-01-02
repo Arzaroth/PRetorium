@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const DETAILS: str = r"query($o:String!,$r:String!,$n:Int!,$t:String,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){number url state isDraft merged mergeable mergeStateStatus headRefName baseRefName headRefOid baseRef{target{oid}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{status conclusion isRequired(pullRequestNumber:$n)} ... on StatusContext{state isRequired(pullRequestNumber:$n)}}}}}}} reviewThreads(first:100,after:$t){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:100){pageInfo{hasNextPage} nodes{author{__typename login} body url}}}}}}}"
+priv const DETAILS: str = r"query($o:String!,$r:String!,$n:Int!,$t:String,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){number url state isDraft merged mergeable mergeStateStatus headRefName baseRefName headRefOid baseRef{target{oid}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{status conclusion isRequired(pullRequestNumber:$n)} ... on StatusContext{state isRequired(pullRequestNumber:$n)}}}}}}} reviewThreads(first:100,after:$t){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:100){pageInfo{hasNextPage endCursor} nodes{author{__typename login} body url}}}}}}}"
 
 priv const ROLLUP: str = "statusCheckRollup.contexts"
 
@@ -25,14 +25,17 @@ priv fn pull(forge: Forge, number: str) -> Pull needs { std.sys.Process, std.sys
         out.facts = found.clone()
         out.rollup = at(commit, "statusCheckRollup")
         if more_threads { more_threads = next_page(at(found, "reviewThreads"), mut out.threads, mut after_thread)? }
-        if more_checks { more_checks = next_page(at(commit, ROLLUP), mut out.checks, mut after_check)? }
+        if more_checks { more_checks = !out.rollup.is_null() && next_page(at(commit, ROLLUP), mut out.checks, mut after_check)? }
     }
     out
 }
 
 priv fn next_page(listing: std.json.Value, mut out: Vec<std.json.Value>, mut cursor: str) -> bool fails { Problem } {
-    for item in rows(at(listing, "nodes")) { out.push(item.clone()) }
-    if at(listing, "pageInfo.hasNextPage").as_bool() != .Some(true) { return false }
+    let nodes = at(listing, "nodes")
+    let .Some(more) = at(listing, "pageInfo.hasNextPage").as_bool() else { fail problem("gh gave an unreadable answer") }
+    require(nodes.is_array(), "gh gave an unreadable answer")?
+    for item in rows(nodes) { out.push(item.clone()) }
+    if !more { return false }
     let next = display(at(listing, "pageInfo.endCursor"))
     require(!next.is_empty() && next != cursor, "gh gave an unreadable answer")?
     cursor = next
@@ -107,7 +110,7 @@ priv fn truth(value: std.json.Value, key: str) -> str { "${at(value, key).as_boo
 priv fn discussions(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
     every(forge, "merge_requests/$number/discussions?per_page=100")?.filter({ found =>
         let notes = spoken(found)
-        notes.any({ note => truth(note, "resolvable") == "true" }) && !(at(notes[0], "position").is_null() && is_command(text_of(notes[0], "body")))
+        notes.any({ note => truth(note, "resolvable") == "true" }) && !(notes.len() == 1 && at(notes[0], "position").is_null() && is_command(text_of(notes[0], "body")))
     })
 }
 
@@ -135,8 +138,9 @@ priv fn threads(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sy
     let out: Vec<std.json.Value> = []
     if forge.host == .GitHub {
         for thread in pull(forge, number)?.threads {
-            require(truth(at(thread, "comments.pageInfo"), "hasNextPage") == "false", "A thread has more than 100 comments")?
-            let notes = rows(at(thread, "comments.nodes"))
+            let notes: Vec<std.json.Value> = []
+            let cursor = ""
+            if next_page(at(thread, "comments"), mut notes, mut cursor)? { fail problem("A thread has more than 100 comments") }
             let first = if notes.is_empty() { std.json.Value.Null } else { notes[0].clone() }
             let author = display(at(first, "author.login"))
             let automatic = display(at(first, "author.__typename")) == "Bot" || is_bot(author)
@@ -211,9 +215,12 @@ priv fn approvals(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.
 priv fn proposed(forge: Forge, branch: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
     let github = forge.host == .GitHub
     let query = if github { "pulls?state=open&head=${escaped("${forge.path.split("/")[0]}:$branch")}" }
-        else { "merge_requests?state=opened&source_branch=${escaped(branch)}&per_page=5" }
-    let found = rows(ask(forge, query)?)
-    if found.is_empty() { "" } else { display(at(found[0], if github { "number" } else { "iid" })) }
+        else { "merge_requests?state=opened&source_branch=${escaped(branch)}&per_page=100" }
+    for found in every(forge, query)? {
+        if github { return display(at(found, "number")) }
+        if at(found, "source_project_id") == at(found, "target_project_id") { return display(at(found, "iid")) }
+    }
+    ""
 }
 
 priv fn description(forge: Forge, number: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
@@ -245,7 +252,7 @@ priv fn json_lines(found: Vec<std.json.Value>) -> Report {
 
 priv fn fields_of(pairs: Vec<(str, str)>) -> Report {
     let out = ""
-    for (key, value) in pairs { out.push("$key=$value\n") }
+    for (key, value) in pairs { out.push("$key=${value.replace("\r", " ").replace("\n", " ")}\n") }
     plain(out)
 }
 

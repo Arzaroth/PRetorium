@@ -27,6 +27,7 @@ priv const PATIENCE: i64 = 1800000000000
 priv fn reviewer_state(forge: Forge, number: str) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
     let head = ""
     for (key, value) in facts(forge, number)? { if key == "head" { head = value.clone() } }
+    require(commit_id(head), "${tool(forge)} gave an unreadable answer")?
     let newest: Option<Status> = .None
     for found in statuses(forge, head)? {
         if !std.text.ascii_lower_str(found.name).contains("coderabbit") { continue }
@@ -52,7 +53,7 @@ priv fn outside(remarks: Vec<std.json.Value>, since: str) -> Vec<std.json.Value>
     if !since.is_empty() { require(moment(since) is .Some(_), "--after needs a time such as 2027-01-02T10:00:00Z")? }
     let out: Vec<std.json.Value> = []
     for remark in remarks {
-        if !is_bot(text_of(remark, "author")) { continue }
+        if !std.text.ascii_lower_str(text_of(remark, "author")).contains("coderabbit") { continue }
         let text = outside_text(text_of(remark, "body"))
         let when = text_of(remark, "created_at")
         if text.is_empty() || (!since.is_empty() && !later(when, since)) { continue }
@@ -140,5 +141,11 @@ priv fn without_tags(text: str) -> str {
 
 priv fn tag_end(text: str, start: u64) -> Option<u64> {
     let end = position(text, ">", start + 1) ?? return .None
-    if end == start + 1 { .None } else { .Some(end + 1) }
+    let first = text.byte(start + 1)
+    if first == '/' || (first != '_' && !digit(first) && word(text, start + 1)) { .Some(end + 1) } else { .None }
+}
+
+priv fn commit_id(text: str) -> bool {
+    for i in 0..text.len() { if !digit(text.byte(i)) && !(text.byte(i) >= 'a' && text.byte(i) <= 'f') { return false } }
+    text.len() == 40 || text.len() == 64
 }

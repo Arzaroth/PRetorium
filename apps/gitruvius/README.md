@@ -79,6 +79,10 @@ or `--forge gitlab` answers that instead.
 `GITRUVIUS_CREDENTIALS` names. Each line holds an account, a host and a token. Gitruvius never
 changes the account on its own, and refuses a file that other users can open.
 
+`pr threads` knows a bot by its account type, where the helper goes by the name. On GitLab, a
+thread that starts with a command to CodeRabbit counts as soon as somebody answers it. Text
+such as `x < limit` stays in the findings of `pr outside`.
+
 ## Check
 
 ```console
