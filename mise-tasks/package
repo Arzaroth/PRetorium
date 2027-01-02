@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BLOOD = ("package.blood", "src")
 PROGRAMS = {
     "gitruvius": {
-        "sources": [f"apps/gitruvius/{name}" for name in BLOOD],
+        "sources": [f"apps/gitruvius/{name}" for name in (*BLOOD, "package.lock")],
         "version": "apps/gitruvius/package.blood",
         "build": ["blood", "build", "--frozen", "-o"],
     },
@@ -61,6 +61,8 @@ def package(name, target, revision="HEAD"):
         artifact = Path(target).resolve() / f"{name}-{found[1]}-linux-x86_64"
         artifact.parent.mkdir(parents=True, exist_ok=True)
         built = Path(temp) / artifact.name
+        if f"apps/{name}/package.lock" in program["sources"]:
+            subprocess.run(["blood", "pkg", "fetch"], cwd=Path(temp) / "apps" / name, stdout=sys.stderr, check=True)
         subprocess.run(
             [*program["build"], built],
             cwd=Path(temp) / "apps" / name,
