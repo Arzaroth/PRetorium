@@ -146,6 +146,7 @@ class Reader(unittest.TestCase):
             ('"pull":1', '"pull":2'),
             ('"attempt":2', '"attempt":1'),
             ("<!-- ocr-record", " <!-- ocr-record"),
+            ("<!-- ocr-record", "    <!-- ocr-record"),
             ("\n\n<!-- ocr-record", "<!-- ocr-record"),
             (f'{"b" * 40}', "b" * 12),
             (f'{"b" * 40}', "B" * 40),

@@ -87,8 +87,8 @@ priv fn recorded(subject: Subject, claim: Claim, lines: Vec<str>, move reading: 
     let last = lines[lines.len() - 1].clone()
     // Findings are quoted in indented blocks and can mention a record.
     for i in 1..lines.len() {
-        let own = i + 1 == lines.len() && last.starts_with(RECORD)
-        if !own && !lines[i].starts_with("    ") && lines[i].contains(RECORD) { return .Broken("malformed-record") }
+        let allowed = if i + 1 == lines.len() { last.starts_with(RECORD) } else { lines[i].starts_with("    ") }
+        if !allowed && lines[i].contains(RECORD) { return .Broken("malformed-record") }
     }
     if !last.starts_with(RECORD) { return reading }
     let opening = "${RECORD}v1 "
