@@ -146,10 +146,10 @@ class Scan:
         repo = self.before_and_after(STEPS, STEPS)
         repo.answers["actionlint new"] = [lint(2, message="PRIVATE")]
         self.assertIn("PRIVATE", places(repo.scan("HEAD^", code=1))[0])
-        leak = {"Commit": "a" * 40, "File": f"{FLOWS}/ci.yml", "StartLine": 2, "RuleID": "key"}
+        leak = {"Commit": "a" * 40, "File": f"{FLOWS}/old-name.yml", "StartLine": 2, "RuleID": "key"}
         for answer, code, problems in (([leak], 1, []), ("bad", 2, ["Betterleaks failed (exit 0). Check the scanner and the Git history"])):
             repo.answers["betterleaks"] = {"code": 0, "out": answer}
-            self.assertEqual(repo.scan("HEAD^", code=code, problems=problems)["findings"][-1]["detail"], "Message withheld. The file may hold a secret")
+            self.assertEqual(repo.scan("HEAD^", code=code, problems=problems)["findings"][-1]["detail"], "Message withheld. The branch may hold a secret")
             self.assertNotIn("PRIVATE", repo.raw)
 
     def test_a_long_script_is_compared(self):
@@ -312,6 +312,7 @@ class Scan:
             ("actionlint", 3, [], failed), ("actionlint", 1, [], "actionlint failed without a finding"), ("actionlint", 0, "bad", unreadable), ("zizmor", 1, [], failed),
             ("zizmor", 0, "bad", unreadable), ("trivy", 1, {}, failed), ("trivy", 0, "bad", unreadable), ("trivy", 0, [], unreadable), ("trivy", 0, {"Results": [{}]}, "An answer has no Target"),
             ("actionlint", 0, {}, unreadable), ("zizmor", 0, {}, unreadable), ("zizmor", 0, "null", unreadable), ("zizmor", 0, [{"ident": "x", "locations": {}}], unreadable),
+            *(("zizmor", 0, [{"ident": "x", "locations": places}], unreadable) for places in (None, [], [{"symbolic": {"kind": "Related"}}])),
             ("trivy", 0, {"Results": {}}, unreadable), ("trivy", 0, {"Results": [{"Target": "x", "Vulnerabilities": 1}]}, unreadable),
             ("actionlint", 0, [{"filepath": 1}], "filepath is not text"),
         ]

@@ -196,6 +196,7 @@ priv fn audit(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys.Proces
     if report.is_null() { fail problem("zizmor gave an unreadable answer") }
     for item in listing(report, "zizmor")? {
         let rule = text(item, "ident")?
+        let known = out.len()
         for place in listing(field(item, "locations")?, "zizmor")? {
             let symbolic = field(place, "symbolic")?
             if field(symbolic, "kind")?.as_str() != .Some("Primary") { continue }
@@ -206,6 +207,7 @@ priv fn audit(tree: Tree, head: Option<Head>) -> Vec<Hit> needs { std.sys.Proces
             let finding = Finding { tool: "zizmor", path: target.clone(), line: number(point, "row")? + 1, column: number(point, "column")? + 1, rule: rule.clone(), detail: "" }
             out.push(Hit { key: "audit\n$target\n$rule\n${surroundings(tree, head, path, place)?}", finding })
         }
+        if out.len() == known { fail problem("zizmor gave an unreadable answer") }
     }
     out
 }
@@ -240,12 +242,12 @@ priv fn hits(tree: Tree, head: Option<Head>, work: str) -> Vec<Hit> needs { std.
 }
 
 /// Compares the findings in the files of both commits, so a moved line or a renamed step stays an existing one.
-/// actionlint can quote a value, so its message is left out for a file with a secret or if nobody `searched` for one.
+/// actionlint can quote a value, so its message is left out if the branch has a secret or nobody `searched` for one.
 priv fn compare(base: str, work: str, searched: bool, mut scan: Scan) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
     let book = Book { numbers: Map.new(), entries: [] }
     let current = tree(mut book, "HEAD", "$work/head")?
     let left: Map<str, u64> = Map.new()
-    let secret = scan.findings.filter({ finding => finding.tool == "betterleaks" }).map({ finding => finding.path.clone() })
+    let quotable = searched && scan.findings.filter({ finding => finding.tool == "betterleaks" }).is_empty()
     if !base.is_empty() {
         let before = tree(mut book, base, "$work/base")?
         for hit in hits(before, .Some(head_of(mut book, current, before, renames(base, "HEAD")?)), work)? { left.insert(hit.key.clone(), (left.lookup(hit.key) ?? 0) + 1) }
@@ -254,7 +256,7 @@ priv fn compare(base: str, work: str, searched: bool, mut scan: Scan) needs { st
         let n = left.lookup(hit.key) ?? 0
         if n == 0 {
             let finding = hit.finding.clone()
-            if finding.tool == "actionlint" && (!searched || secret.contains(finding.path)) { finding.detail = "Message withheld. The file may hold a secret" }
+            if finding.tool == "actionlint" && !quotable { finding.detail = "Message withheld. The branch may hold a secret" }
             scan.findings.push(finding)
             continue
         }

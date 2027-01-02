@@ -37,7 +37,7 @@ commits, and a finding the base already has only counts as `existing`. It stays 
 gets a name, an ID or a time limit, or a file is renamed. Where several steps could match, it counts as new.
 
 The answer lists each finding with its tool, place and rule, never the text of a secret. An actionlint
-message is withheld if its file holds a secret or the search for secrets failed. `scan` is `clean`, `findings`
+message is withheld if the branch adds a secret or the search for secrets failed. `scan` is `clean`, `findings`
 or `incomplete`. A scanner that is missing, fails or answers badly is a problem and leaves the scan incomplete, with exit
 status 2 even if there are findings. A file that Semgrep could not finish is only a warning.
 

@@ -22,4 +22,4 @@
 
 **Alternatives** Calling the Python script from TarsCI keeps Python as a requirement in every consumer. Comparing line numbers alone reports every moved line as new.
 
-**Consequences** Until the cutover the rules exist twice. The root script stays the required check. actionlint can quote a secret in its message, so TarsCI withholds the message when the file has a leak.
+**Consequences** Until the cutover the rules exist twice. The root script stays the required check. actionlint can quote a secret in its message, so TarsCI withholds its messages when the branch adds a secret.
