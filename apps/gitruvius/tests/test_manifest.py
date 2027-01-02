@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from test_baseline import ACTION, MANIFEST, SOURCE, Managed
-from test_gitruvius import PROGRAM, ROOT
+from test_gitruvius import PROGRAM, RECORDS, ROOT, record
 
 RETIRED = [".repo/brain.py", ".repo/decisions.py", ".repo/evidence.py", ".repo/reviewers.py", ".repo/scan", ".repo/security.py", ".repo/stack.py"]
 CASES = {case["id"]: case["expect"] for case in json.loads((ROOT / "contracts/operations/baseline.json").read_text())["cases"]}
@@ -69,6 +69,26 @@ class Manifest(Managed):
         self.sync("--rollback", "--apply")
         self.assertEqual(self.tree(), self.before)
         self.assertEqual(CASES["rollback"], {"result": "restored", "writes": True, "detail": "Recreate the retired copies with the recorded digests and modes."})
+
+    def test_an_exact_copy_of_a_replaced_script_is_no_guidance(self):
+        self.upgrade("--apply")
+        script = (SOURCE / ".repo/decisions.py").read_text()
+        self.write(RECORDS / "DEC-20261218-abcdef-sample.md", record("20261218-abcdef"))
+        for name, text, outdated in (("old/.repo/decisions.py", script, False), ("old/.repo/decisions.py", script + "#\n", True), ("old/.repo/brain.py", script, True)):
+            with self.subTest(name, outdated=outdated):
+                self.write(name, text)
+                self.commit(name)
+                result = self.ours("decisions", "audit")
+                self.assertEqual(f"{name}:" in result.stdout + result.stderr, outdated, result.stdout + result.stderr)
+                (self.repo / name).unlink()
+        manifest = json.loads((self.repo / MANIFEST).read_text())
+        self.write(MANIFEST, json.dumps(manifest | {"files": {}}))
+        self.write("old/.repo/decisions.py", script)
+        self.write("edited/.repo/decisions.py", script + "#\n")
+        self.commit("no managed files")
+        result = self.ours("decisions", "audit")
+        self.assertIn("edited/.repo/decisions.py:", result.stdout + result.stderr)
+        self.assertNotIn("old/.repo/decisions.py:", result.stdout + result.stderr)
 
     def test_a_rollback_needs_the_same_templates(self):
         self.upgrade("--apply")

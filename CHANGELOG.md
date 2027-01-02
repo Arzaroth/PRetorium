@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `gitruvius decisions audit` no longer reports a stored copy of a replaced script as guidance to fix.
 - sOCRates can approve the files of a baseline from its settings, without a new build. `mise run kit` writes that setting, so that projects with pinned tools pass `OCR / baseline`.
 - The checks on GitHub download 25 MB less before they start, and a slow runner no longer stops the run on `master` at the last minute.
 - The help text of Gitruvius lists `--drop-bot-sections` for `pr set-body`.
