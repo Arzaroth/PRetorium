@@ -6,6 +6,7 @@
 - Gitruvius waits for reviews, checks and people on a PR, reserves a PR head for one session and sets how a GitLab project squashes. It can always put the setting back.
 - Gitruvius reads the new layout of CodeRabbit reviews, where the old script sees none and waits until its time runs out.
 - Gitruvius opens, answers and merges PRs. A merge names the reviewed commit, and a lost reply is checked instead of sent again.
+- Mergeval accepts CodeRabbit reviews in their new layout, where the live service sees no verdict and keeps the merge blocked.
 - Gitruvius reads PRs on GitHub and GitLab: state, checks, review threads, comments and approvals. It reads every page, where the old script stopped after 100 threads.
 - Gitruvius installs and updates the shared baseline from its templates, and audits every repository of an inventory locally or through GitHub.
 - Gitruvius finds where a version is written, tells whether a tag starts a release and waits for the result. It follows GitHub's rules for tag patterns, which the old script got wrong.
