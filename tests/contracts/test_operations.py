@@ -70,7 +70,7 @@ class Baseline(unittest.TestCase):
     def test_the_manifest_draft_is_coherent(self):
         manifest = load("baseline")["manifest"]
         self.assertEqual(set(manifest["tools"]), {"gitruvius", "tarsci"})
-        self.assertLessEqual(set(manifest["executable"]), set(manifest["files"]))
+        self.assertLessEqual(set(manifest["executable"]), set(manifest["files"]) | set(manifest["retired"]))
         self.assertFalse(set(manifest["retired"]) & set(manifest["files"]))
 
     def test_refusals_and_failures_write_nothing(self):

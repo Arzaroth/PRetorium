@@ -7,8 +7,8 @@
       "tarsci": {"version": "0.1.0", "digest": "sha256:example-tarsci"}
     },
     "files": {"CLAUDE.md": "sha256:example-file", "mise-tasks/gate": "sha256:example-gate"},
-    "executable": ["mise-tasks/gate"],
-    "retired": {".repo/stack.py": "sha256:example-last-copy"},
+    "executable": ["mise-tasks/gate", ".repo/scan"],
+    "retired": {".repo/scan": "sha256:example-last-scan", ".repo/stack.py": "sha256:example-last-copy"},
     "group_pr_checks": true
   },
   "cases": [
