@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+blood check --frozen --all-errors
+blood lint --frozen
+mkdir -p target
+blood build --frozen -o target/socrates
+mise x aqua:koalaman/shellcheck@0.11.0 -- shellcheck check deploy/service tests/run
+blood test --frozen
+blood build --frozen --dev --symbols -o target/measured
+blood build socrates.fixture.main --dev --frozen -o target/fixture
+blood build socrates.integration.main --dev --frozen -o target/integration
+tests/run target/measured target/fixture target/integration
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web build

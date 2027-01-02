@@ -65,6 +65,8 @@ Record the frozen results and label intended differences independently. In M1 im
    | Mergeval service | 65 | 77 | 2 Blood tests, 77 Python tests at 98.70% line coverage |
    | Mergeval dashboard | 26 | 12 | Exporter test, 14 UI tests and build |
 
+   Both sOCRates layers landed in one PR because their pages link to each other. [The commit maps](../tests/migration/commits/socrates-service.txt) pair every upstream commit with its imported copy.
+
    The Mergeval engine and adapter stay together because the Python suite drives both. The tests of its CI files stay behind.
 4. Build from a clean checkout at the pinned compiler version. Compare CLI output, status names, event ordering, retry behaviour, previous configuration compatibility and packaged entry points. Run upstream suites against the imported versions. Require at least 98% whole-project production line coverage from the first implementation. Report missing instrumentation as a gap. Add a real comparison workload with the first measurable change.
 5. Give each component a version namespace and pinned artifact digest. Test that changing only one leaves the others installable at their previous versions. Keep PRs against Mergeval on its existing authorized merge path. Enrolling PRetorium or enabling live merges for a new target requires a separate decision and dry run.

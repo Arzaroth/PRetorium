@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Imported the sOCRates service and dashboard with their history. Root CI runs their complete check. The live service still deploys from its own repository.
 - Added nine defects with correct twins and six traces of agent friction. One reproducer per pair proves both labels.
 - Mapped every command of the frozen helpers to Gitruvius with its authority. Recorded refusal cases, two unsafe merge behaviours and a draft of the next baseline manifest.
 - Defined the answers TarsCI has to give for selection, results and proposed checkers. Recorded three changes the current selector misses.

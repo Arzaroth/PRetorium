@@ -42,3 +42,5 @@ print("Documentation links, source revisions and skill aliases verified.")
 for suite in ("contracts", "migration"):
     tests = [sys.executable, "-B", "-m", "unittest", "discover", "-s", f"tests/{suite}"]
     subprocess.run(tests, check=True)
+for program in sorted({name.split("/")[1] for name in tracked if name.startswith("apps/")}):
+    subprocess.run([Path("apps", program, "check")], check=True)
