@@ -115,7 +115,7 @@ print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
 class Addresses(Forge):
     def test_every_form_names_the_same_repository(self):
         self.answers["gh auth status --hostname github.com"] = {"text": ""}
-        for repo in ("owner/name", HUB, "https://github.com/owner/name.git", "https://user@github.com/owner/name/",
+        for repo in ("owner/name", HUB, "https://github.com/owner/name.git", "https://a%40b.c@github.com/owner/name/",
                      "ssh://git@github.com:22/owner/name.git", "git@github.com:owner/name.git", None):
             with self.subTest(repo=repo):
                 out = self.ask("forge", "show", *(["--repo", repo] if repo else []))
@@ -123,7 +123,7 @@ class Addresses(Forge):
 
     def test_other_text_is_no_address(self):
         for repo in ("name", "ftp://github.com/owner/name", "https://github.com", "user@host", "github.com/owner/name/more", "owner/..", "owner/", "owner/a?b",
-                     "git@github.com:../name", "https://github.com/owner/name#x", "https://github.com?x@git.example.org/owner/name", "host/owner/name", ""):
+                     "git@github.com:../name", "https://github.com/owner/name#x", "https://github.com?x@git.example.org/owner/name", "host/owner/name", "https://github.com/owner/na%6de", ""):
             with self.subTest(repo=repo):
                 self.assertEqual(self.ours("forge", "show", "--repo", repo).returncode, 64 if repo else 2)
         self.assertEqual(self.calls(), [])
@@ -202,6 +202,9 @@ class GitHub(Forge):
         }
         found = self.fields("show")
         self.assertEqual((found["threads_total"], found["ci"]), ("3", "failure"))
+        self.answers["graphql t=t1 c=c1"] = pull(page([]), rollup=None)
+        self.pr("show", code=1, error="gh gave an unreadable answer")
+        self.answers["graphql t=t1 c=c1"] = pull(page([], "t2"), page([]))
         self.answers["graphql t=t2 c=c1"] = pull(headRefOid=TIP)
         self.pr("show", code=1, error="The PR changed while it was read. Try again")
         for threads, checks in ((page([], ""), None), ({"nodes": []}, None), ({"pageInfo": {"hasNextPage": False}}, None), (None, {"nodes": []})):
@@ -291,7 +294,7 @@ class GitLab(Forge):
         self.answers = {
             f"{PROJECT}/merge_requests/7/notes?per_page=100&sort=asc&order_by=created_at": [note("ada", "Hi", created_at="x"), note("ada", "s", system=True), note("ada", " ")],
             f"{PROJECT}/merge_requests/7/approvals": {"approved_by": [{"user": {"username": "ada"}}]},
-            f"{PROJECT}/merge_requests?state=opened&source_branch=a%2Fb&per_page=100": [{"iid": 2, "source_project_id": 8, "target_project_id": 5}, {"iid": 3, "source_project_id": 5, "target_project_id": 5}],
+            f"{PROJECT}/merge_requests?state=opened&source_branch=a%2Fb&per_page=100": [{"iid": 2, "source_project_id": 8, "target_project_id": 5}, {"iid": 4}, {"iid": 3, "source_project_id": 5, "target_project_id": 5}],
         }
         self.assertEqual(self.rows("reviews"), [{"id": "1", "author": "ada", "created_at": "x", "updated_at": None, "body": "Hi"}])
         self.assertEqual(self.rows("approvals"), [{"author": "ada", "state": "approved", "at": None, "body": ""}])
@@ -343,7 +346,7 @@ class Reviewer(Forge):
         title = "Outside diff range comments"
         for body, text in (
             ("No actionable comments were generated", None), (f"{title} are rare", None), (f"{title} (x) (", None), (f"{title} 1 {title}:** ⚠️ (4)\nx", f"{title}:** ⚠️ (4)\nx"),
-            (f"{title} (1)\n<details>\n<b>a</b> < <!-- open", f"{title} (1)\n\na < <!-- open"), (f"{title} (1)\nx < limit && y > 0 <_> <1>", f"{title} (1)\nx < limit && y > 0 <_> <1>"), (f"{title} (1)\n<details><summary>open", f"{title} (1)\nopen"),
+            (f"{title} (1)\n<details>\n<b>a</b> < <!-- open", f"{title} (1)\n\na < <!-- open"), (f"{title} (1)\nx < limit && y > 0 <_> <1> x<limit> Vec<T> </T>", f"{title} (1)\nx < limit && y > 0 <_> <1> x<limit> Vec<T> </T>"), (f"{title} (1)\n<details><summary>open", f"{title} (1)\nopen"),
             (f"{title} (1)\n<DETAILS> <Summary>Prompt for AI agents</SUMMARY>text", f"{title} (1)\n Prompt for AI agentstext"),
         ):
             with self.subTest(body=body):

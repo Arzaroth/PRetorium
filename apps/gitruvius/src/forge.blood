@@ -10,7 +10,7 @@ priv fn misuse(message: str) -> Problem { Problem { message: message.clone(), co
 
 priv fn address_of_remote(url: str) -> Option<(str, str)> {
     let rest = url.trim()
-    for mark in ["?", "#", "\\", "%"] { if rest.contains(mark) { return .None } }
+    for mark in ["?", "#", "\\"] { if rest.contains(mark) { return .None } }
     let host = ""
     let path = ""
     if rest.contains("://") {

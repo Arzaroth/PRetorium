@@ -21,6 +21,9 @@ priv fn moment(text: str) -> Option<std.time.Timestamp> {
     .Some(found)
 }
 
+/// The HTML tags reviewers use to lay out a comment.
+priv const MARKUP: str = "a b blockquote br code details div em h1 h2 h3 h4 hr i img kbd li ol p pre span strong sub summary sup table tbody td th thead tr ul"
+
 priv const PATIENCE: i64 = 1800000000000
 
 /// What CodeRabbit's commit status says about the head. Half an hour without an end means the review died.
@@ -141,8 +144,11 @@ priv fn without_tags(text: str) -> str {
 
 priv fn tag_end(text: str, start: u64) -> Option<u64> {
     let end = position(text, ">", start + 1) ?? return .None
-    let first = text.byte(start + 1)
-    if first == '/' || (first != '_' && !digit(first) && word(text, start + 1)) { .Some(end + 1) } else { .None }
+    let from = if text.byte(start + 1) == '/' { start + 2 } else { start + 1 }
+    let to = from
+    while to < end && word(text, to) { to += std.text.decode_char(text, to).len }
+    let name = std.text.ascii_lower_str(text[from..to].clone())
+    if MARKUP.split(" ").contains(name) { .Some(end + 1) } else { .None }
 }
 
 priv fn commit_id(text: str) -> bool {

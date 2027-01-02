@@ -25,7 +25,7 @@ priv fn pull(forge: Forge, number: str) -> Pull needs { std.sys.Process, std.sys
         out.facts = found.clone()
         out.rollup = at(commit, "statusCheckRollup")
         if more_threads { more_threads = next_page(at(found, "reviewThreads"), mut out.threads, mut after_thread)? }
-        if more_checks { more_checks = !out.rollup.is_null() && next_page(at(commit, ROLLUP), mut out.checks, mut after_check)? }
+        if more_checks { more_checks = (!out.rollup.is_null() || !after_check.is_empty()) && next_page(at(commit, ROLLUP), mut out.checks, mut after_check)? }
     }
     out
 }
@@ -218,7 +218,7 @@ priv fn proposed(forge: Forge, branch: str) -> str needs { std.sys.Process, std.
         else { "merge_requests?state=opened&source_branch=${escaped(branch)}&per_page=100" }
     for found in every(forge, query)? {
         if github { return display(at(found, "number")) }
-        if at(found, "source_project_id") == at(found, "target_project_id") { return display(at(found, "iid")) }
+        if at(found, "source_project_id").is_number() && at(found, "source_project_id") == at(found, "target_project_id") { return display(at(found, "iid")) }
     }
     ""
 }
