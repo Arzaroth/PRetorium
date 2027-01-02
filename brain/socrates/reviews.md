@@ -12,7 +12,7 @@ The [dashboard](dashboard.md) reads a separate snapshot. Publishing and attempt 
 
 The [worker](../../apps/socrates/src/worker.blood) supplies the same [Blood include rule](../decisions/DEC-20261229-103fc1-blood-review.md) to OCR preview and review. It writes the rule outside the Git repository. [A copy](../../.opencodereview/rule.json) makes local reviews in this repository read Blood too. Blood files count toward the 30-file limit alongside other languages.
 
-The [publisher's configured baseline](../decisions/DEC-20261229-f7b794-repository-baselines.md) selects one set of approved Git objects for each repository. The worker reports the observed objects. A PR cannot pick its own profile.
+The [publisher's configured baseline](../decisions/DEC-20261229-f7b794-repository-baselines.md) selects one set of approved Git objects for each repository. The operator can [approve more sets](../decisions/DEC-20270102-33e08e-operator-approved-pins.md) in the settings. The worker reports the observed objects. A PR cannot pick its own profile.
 
 The [PR comparison](../../.repo/scenario.py) builds both Blood revisions with the same compiler. If the runner has no Blood executable on its search path, the comparison downloads the Linux x86-64 archive and checks its SHA-256 digest. Update the version and digest together with the [mise pin](../../.mise.toml).
 

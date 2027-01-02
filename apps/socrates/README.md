@@ -94,6 +94,16 @@ Compare the pins with `git ls-tree HEAD -- <paths>` on every target branch.
 Deploy the independently reviewed pins before publishing those branches.
 Never derive the approved values from a pull request being checked.
 
+### Approve a pinned baseline
+
+A project that runs Gitruvius and TarsCI as pinned programs has other managed files. `mise run kit DIRECTORY` writes
+their modes and Git objects to `pins.json`, with one profile for separate and one for grouped PR checks. Review the kit,
+put that line into `SOCRATES_PINS` in single quotes, and assign the profile with `SOCRATES_BASELINES`, for example
+`demo=pinned-grouped`. An empty value in a profile is a file that must be absent, such as a retired script.
+sOCRates refuses to start with a malformed value. [The record](../../brain/decisions/DEC-20270102-33e08e-operator-approved-pins.md) explains why this is a setting.
+
+Change the profile of a project right before its PR with the move merges. Its other open PRs fail this status until they contain the move.
+
 ## Deployment configuration
 
 Copy [deployment.env.example](deployment.env.example) to a private file outside the checkout. All example values are synthetic. Replace them before use and restrict permissions to the service account. Keep the GitHub App signing key in the ignored `publisher/app.pem` file with mode 0600. The environment file contains no signing key or provider credentials.
@@ -102,6 +112,7 @@ Copy [deployment.env.example](deployment.env.example) to a private file outside 
 | --- | --- |
 | `SOCRATES_OWNER`, `SOCRATES_REPOSITORIES` | Owner login and comma-separated repository names without spaces. Install the App on each selected repository. Use a separate state directory per owner. |
 | `SOCRATES_BASELINES` | Optional publisher-only list such as `demo=grouped,sample=standard`. Use the exact configured repository names. Duplicate, unknown or out-of-scope entries stop the scan. |
+| `SOCRATES_PINS` | Optional [approved baselines](#approve-a-pinned-baseline) as one line of JSON. The publisher and the worker need the same value. |
 | `SOCRATES_APP_ID`, `SOCRATES_INSTALLATION_ID`, `SOCRATES_BOT_ID` | Positive numeric IDs for the App, its installation and its bot user. |
 | `SOCRATES_MENTIONS` | Optional comma-separated command handles without the @ prefix. |
 | `SOCRATES_JOURNAL_MIB` | Optional publisher-only size of the [scan recordings](#compare-two-versions), from 1 to 65536. Unset records nothing. |

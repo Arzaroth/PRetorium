@@ -24,8 +24,9 @@ fn check_scope(publishing: bool) needs { std.sys.Env } fails { Problem } {
     for name in repos() {
         if !component(name) { fail problem("Invalid repository in SOCRATES_REPOSITORIES") }
     }
+    let approved = approved_pins(setting("PINS"))?
     if publishing {
-        let _ = repository_pins("",repos(),setting("BASELINES"))?
+        let _ = repository_pins("",repos(),setting("BASELINES"),approved)?
         for key in ["APP_ID","INSTALLATION_ID","BOT_ID"] {
             if setting_id(key) == 0 { fail problem("Missing or invalid SOCRATES_${key}") }
         }

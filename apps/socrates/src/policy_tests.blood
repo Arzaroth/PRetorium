@@ -3,10 +3,10 @@ namespace socrates
 test "baseline approvals are scoped and change the workflows and manifest together" {
     let scope: Vec<str> = ["demo","sample","legacy"]
     let spec = "demo=grouped,sample=standard"
-    assert repository_pins("legacy",scope,spec)? == pins()
-    assert repository_pins("demo",scope,"")? == pins()
-    let grouped = repository_pins("demo",scope,spec)?
-    let standard = repository_pins("sample",scope,spec)?
+    assert repository_pins("legacy",scope,spec,"")? == pins()
+    assert repository_pins("demo",scope,"","")? == pins()
+    let grouped = repository_pins("demo",scope,spec,"")?
+    let standard = repository_pins("sample",scope,spec,"")?
     assert keys(grouped).len() == keys(pins()).len() && keys(standard).len() == keys(pins()).len()
     for path in keys(pins()) {
         let changed = has([".github/workflows/baseline.yml",".github/workflows/evidence.yml",".repo/baseline.json"],path)
@@ -16,8 +16,25 @@ test "baseline approvals are scoped and change the workflows and manifest togeth
     assert text(grouped,".repo/baseline.json") == "100644 blob 1b317c1cf35b7779a90dc6f69f999d3ce317bfb0"
     assert text(standard,".repo/baseline.json") == "100644 blob 0b536057896de26e12b3c0d5bba72a2cda2c3db0"
     for bad in ["demo","demo=other","outside=grouped","demo=grouped,demo=standard","demo=standard,other=grouped"] {
-        assert (repository_pins("demo",scope,bad) ?? "") == ""
+        assert (repository_pins("demo",scope,bad,"") ?? "") == ""
     }
+}
+
+test "the operator can approve more baselines" {
+    let object = "0123456789abcdef0123456789abcdef01234567"
+    let profile = obj([kv(".repo/baseline.json","100644 blob ${object}"),kv("mise-tasks/scan","100755 blob ${object}"),kv(".repo/scan","")])
+    let approved = approved_pins(obj([pair("pinned",profile)]))?
+    let scope: Vec<str> = ["demo","sample"]
+    assert approved_pins("")? == "{}" && managed("") == keys(pins())
+    assert repository_pins("demo",scope,"demo=pinned,sample=grouped",approved)? == profile
+    assert repository_pins("sample",scope,"demo=pinned,sample=grouped",approved)? == repository_pins("sample",scope,"sample=grouped","")?
+    assert (repository_pins("demo",scope,"demo=pinned","") ?? "refused") == "refused"
+    let paths = managed(approved)
+    assert paths.len() == keys(pins()).len()+1 && paths[paths.len()-1] == "mise-tasks/scan"
+    for (from,to) in [("pinned","grouped"),("pinned","a b"),(".repo/baseline.json","other"),(object,"short"),("100755","120000"),("mise-tasks/scan","--help"),("\"\"}","null}"),("}}","}")] {
+        assert (approved_pins(approved.replace(from,to)) ?? "refused") == "refused"
+    }
+    for bad in ["[]","1",join(["{",pair("a",profile),",",pair("a",profile),"}"]),"{\"a\":1}"] { assert (approved_pins(bad) ?? "refused") == "refused" }
 }
 
 fn span(from: str, to: str) -> str { array([q(from),q(to)]) }

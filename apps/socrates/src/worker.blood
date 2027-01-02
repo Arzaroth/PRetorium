@@ -10,9 +10,9 @@ fn keys(doc: str) -> Vec<str> {
         out.push(std.json.decode<str>("\"${raw}\"") ?? "")
     }
 }
-fn baseline(home: str, head: str) -> str needs { std.sys.Process } fails { Problem } {
-    let args: Vec<str> = ["ls-tree",head.clone(),"--"]
-    for path in keys(pins()) { args.push(path.clone()) }
+fn baseline(home: str, head: str) -> str needs { std.sys.Env, std.sys.Process } fails { Problem } {
+    let args: Vec<str> = ["--literal-pathspecs","ls-tree",head.clone(),"--"]
+    for path in managed(setting("PINS")) { args.push(path.clone()) }
     let entries: Vec<str> = []
     for row in git(home,args)?.lines() {
         let cols = row.split("\t")
