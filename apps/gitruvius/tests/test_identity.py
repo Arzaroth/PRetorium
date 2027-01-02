@@ -7,10 +7,9 @@ import subprocess
 from test_gitruvius import IDENTITY, PROGRAM, ROOT, Parity
 
 CASES = {case["id"]: case["expect"] for case in json.loads((ROOT / "contracts/operations/baseline.json").read_text())["cases"]}
-REPAIR = "Run gitruvius identity apply\n"
+REPAIR, AGAIN = "Run gitruvius identity apply\n", "Run gitruvius identity apply with the same option\n"
 AUTHOR = "Commits here do not carry the name and address in your settings\n"
-RULE = "Commits here keep the credits of agents, which your settings remove\n"
-LOST = "Commits here lose the credits of agents, which your settings keep\n"
+RULE = "Commits here do not follow the attribution rule in your settings\n"
 CREDIT = "Co-Authored-By: Claude Opus 9 <noreply@anthropic.com>"
 PEOPLE = {
     "quiet": {"name": "'Ann Example Jr.,", "email": "ann@example.invalid", "attribution": False, "repositories": ["forge.example/ann/*", "forge.example/shared/one"]},
@@ -36,7 +35,7 @@ def reference(text):
         while start and lines[start - 1].strip():
             start -= 1
         kept = [line for line in lines[start:end] if not CREDITS.fullmatch(line.rstrip().removesuffix("."))]
-        if not start or any(not re.fullmatch(r"[A-Za-z0-9-]+:[ \t].*", line.rstrip()) for line in kept):
+        if not any(line.strip() and not line.startswith("#") for line in lines[:start]) or any(not re.fullmatch(r"[A-Za-z0-9-]+:[ \t].*", line.rstrip()) for line in kept):
             break
         previous = start
         while previous and not lines[previous - 1].strip():
@@ -92,7 +91,7 @@ class Identity(Parity):
         self.assertEqual(self.git("config", "gitruvius.identity"), "quiet")
         self.git("remote", "set-url", "origin", "https://forge.example/shared/two.git")
         self.ask("check")
-        self.ask("check", "--repo", "forge.example/shared/two", code=1, out=AUTHOR + LOST + REPAIR)
+        self.ask("check", "--repo", "forge.example/shared/two", code=1, out=AUTHOR + RULE + AGAIN)
         self.ask("apply", "--as", "open")
         self.ask("check")
         self.commit("kept", CREDIT)
@@ -121,8 +120,11 @@ class Identity(Parity):
         self.assertEqual(sorted((main / ".git/ran").read_text().split()), ["own", "theirs"])
 
     def test_settings_stay_private(self):
-        self.ask("check", "--as", "quiet", code=1, out=AUTHOR + RULE + REPAIR)
+        self.ask("check", "--as", "quiet", code=1, out=AUTHOR + RULE + AGAIN)
+        self.ask("check", "--as", "quiet", "--repo", "forge.example/ann/new", code=64, error="Use either --as or --repo\n")
+        self.env |= {"GIT_AUTHOR_NAME": "Ann Example Jr.", "GIT_AUTHOR_EMAIL": "ann@example.invalid"}
         self.ask("apply", "--as", "quiet")
+        del self.env["GIT_AUTHOR_NAME"], self.env["GIT_AUTHOR_EMAIL"]
         self.ask("check")
         self.env["GIT_AUTHOR_NAME"] = "Someone"
         self.ask("check", code=1, out=AUTHOR + REPAIR)
@@ -149,7 +151,7 @@ class Identity(Parity):
         self.ask("apply", "--as", "quiet", code=1, error="This Git cannot run hooks from its configuration. Install Git 2.54 or newer\n")
         self.assertEqual(self.config(), before)
         git.write_text(f'#!/bin/sh\n[ "$1" = var ] && exit 128\nexec {real} "$@"\n')
-        self.ask("check", "--as", "quiet", code=1, out=AUTHOR + RULE + REPAIR)
+        self.ask("check", "--as", "quiet", code=1, out=AUTHOR + RULE + AGAIN)
 
     def test_messages_match_the_reference(self):
         parts = [
@@ -162,7 +164,7 @@ class Identity(Parity):
             "Generated with care", "é: ü", "# ------------------------ >8 ------------------------",
         ]
         chance = random.Random(7)
-        texts = ["", "\n", "subject", f"{CREDIT}\n", f"subject\n\n{CREDIT}", "a\r\n\r\n" + CREDIT + "\r\n"]
+        texts = ["", "\n", "subject", f"{CREDIT}\n", f"\n{CREDIT}\n", f"# comment\n\n{CREDIT}\n", f"subject\n\n{CREDIT}", "a\r\n\r\n" + CREDIT + "\r\n"]
         texts += ["subject\n" + "\n".join(chance.choices(parts, k=chance.randint(1, 9))) + chance.choice(["", "\n"]) for _ in range(150)]
         texts += [f"subject\n\nText\n\n{part}\nRefs: #2\n\n{CREDIT}\n# comment\n" for part in parts]
         path = self.repo / "message"

@@ -37,6 +37,7 @@ priv fn setting(key: str) -> str needs { std.sys.Process } fails { Problem } {
 priv fn chosen(call: Call, known: Map<str, Person>) -> str needs { std.sys.Process } fails { Problem } {
     let named = option(call, "--as")
     let repo = option(call, "--repo")
+    if !named.is_empty() && !repo.is_empty() { fail misuse("Use either --as or --repo") }
     if named.is_empty() && repo.is_empty() { named = setting(CHOSEN)? }
     if !named.is_empty() {
         require(known.contains(named), "Your settings have no such identity")?
@@ -75,9 +76,7 @@ priv fn ruled() -> bool needs { std.sys.Process } fails { Problem } {
 priv fn strayed(person: Person) -> Vec<str> needs { std.sys.Process } fails { Problem } {
     let out: Vec<str> = []
     if !signs("GIT_AUTHOR_IDENT", person)? || !signs("GIT_COMMITTER_IDENT", person)? { out.push("Commits here do not carry the name and address in your settings") }
-    let ruled = ruled()?
-    if ruled && person.attribution { out.push("Commits here lose the credits of agents, which your settings keep") }
-    if !ruled && !person.attribution { out.push("Commits here keep the credits of agents, which your settings remove") }
+    if ruled()? == person.attribution { out.push("Commits here do not follow the attribution rule in your settings") }
     out
 }
 
@@ -85,7 +84,7 @@ priv fn identity_check(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, st
     let known = people()?
     let found = strayed(known.get_cloned(chosen(call, known)?) ?? fail problem("Your settings have no such identity"))?
     if found.is_empty() { return plain("") }
-    answered("${std.text.join(found, "\n")}\nRun gitruvius identity apply\n", false)
+    answered("${std.text.join(found, "\n")}\nRun gitruvius identity apply${if call.options.is_empty() { "" } else { " with the same option" }}\n", false)
 }
 
 /// Writes only to the configuration of this repository, which its worktrees share and which is never committed.
@@ -93,20 +92,19 @@ priv fn identity_apply(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, st
     let known = people()?
     let name = chosen(call, known)?
     let person = known.get_cloned(name) ?? fail problem("Your settings have no such identity")
-    let found = strayed(person)?
-    if !person.attribution && !found.is_empty() {
-        require(run("sh", ["-c", "command -v gitruvius"])?.status == (.Code { code: 0 }), "Git has to find gitruvius on PATH to clean a commit message")?
-    }
-    if setting(CHOSEN)? != name { let _ = git(["config", "--local", "--replace-all", CHOSEN.clone(), name.clone()])? }
-    if found.is_empty() { return plain("") }
-    let values: Vec<(str, str)> = [("user.name", person.name.trim().clone()), ("user.email", person.email.trim().clone())]
+    let ruled = ruled()?
+    let values: Vec<(str, str)> = [(CHOSEN.clone(), name), ("user.name", person.name.trim().clone()), ("user.email", person.email.trim().clone())]
     if person.attribution {
-        let _ = run("git", ["config", "--local", "--remove-section", "hook.$RULE"])?
+        if ruled { let _ = run("git", ["config", "--local", "--remove-section", "hook.$RULE"])? }
     } else {
+        require(ruled || run("sh", ["-c", "command -v gitruvius"])?.status == (.Code { code: 0 }), "Git has to find gitruvius on PATH to clean a commit message")?
         values.push(("hook.$RULE.command", CLEANER.clone()))
         values.push(("hook.$RULE.event", "commit-msg"))
     }
-    for (key, value) in values { let _ = git(["config", "--local", "--replace-all", key.clone(), value.clone()])? }
+    for (key, value) in values {
+        let now = run("git", ["config", "--local", "--get-all", key.clone()])?
+        if now.stdout != "$value\n" { let _ = git(["config", "--local", "--replace-all", key.clone(), value.clone()])? }
+    }
     let left = strayed(person)?
     require(left.is_empty(), "${std.text.join(left, "\n")}\nAn environment variable or another Git configuration file overrides this repository")?
     plain("")
@@ -154,7 +152,7 @@ priv fn cleaned(data: [u8]) -> Vec<u8> {
     while end > 1 {
         let first = end
         while first > 0 && !lines[first - 1].is_empty() { first -= 1 }
-        if first == 0 { break }
+        if !lines.slice(0, first).any({ line => !line.is_empty() && !line.starts_with("#") }) { break }
         let own = false
         let text = false
         for i in first..end { if !credits(lines[i]) { own = true; if !keyed(lines[i]) { text = true } } }
