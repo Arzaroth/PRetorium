@@ -38,6 +38,10 @@ change exercises the affected UI and its program. Changes to tool selection,
 root policy or dependency mapping run all suites. Unknown impact also selects
 all suites. A fast local selection cannot narrow the trusted CI requirements.
 
+`mise run package PROGRAM DIRECTORY` builds one program from a commit, without the
+sources of the others, and prints its version and digest. [The rule](../decisions/DEC-20270102-74a57e-program-packages.md)
+gives each program its own tags. The dashboards are not packaged yet.
+
 Give each program a version namespace, artifact digest, release history and
 rollback build. Test the supported combinations of released producers and
 consumers. A shared commit never implies a coordinated deployment. Keep keys,
