@@ -1,6 +1,6 @@
 import json
 import os
-import signal
+import re
 from pathlib import Path
 
 from bench import Bench, until
@@ -40,14 +40,19 @@ FAULTS = {
 }
 
 
+def worded(outcomes):
+    """Python only says that a field is missing, Blood says which one."""
+    return re.sub(r"Integration error: KeyError|Missing field \w+", "-", outcomes)
+
+
 class Failures(Bench):
     maxDiff = None
 
-    def kill(self, after):
+    def killer(self, after):
         def act(*call):
             if after:
                 self.world.serve(*call)
-            os.killpg(self.service.pid, signal.SIGKILL)
+            self.kill()
             return None, {}, None
 
         return act
@@ -89,7 +94,7 @@ class Failures(Bench):
                 for after in (False, True):
                     with self.subTest(stage, call=" ".join(call), at=at, after=after):
                         self.rewind(ready)
-                        self.assertTrue(self.interrupted(self.kill(after), at))
+                        self.assertTrue(self.interrupted(self.killer(after), at))
                         found = self.settle()
                         found["dispatches"] += sent
                         expected = dict(
@@ -140,7 +145,10 @@ class Failures(Bench):
                 + "\n}\n"
             )
             return
-        self.assertEqual(found, json.loads(EXPECTED.read_text()))
+        self.assertEqual(
+            worded(json.dumps(found)),
+            worded(json.dumps(json.loads(EXPECTED.read_text()))),
+        )
 
     def failed(self, route, pattern, fault):
         def act(method, path, token, body):

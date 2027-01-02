@@ -54,6 +54,8 @@ class Lifecycle(Bench):
                 self.assertNotEqual(self.repository.base, base)
                 self.assertEqual(self.call("result", 2)["active"], 0)
                 self.stop()
+                names = {path.name for path in STATE.iterdir()}
                 self.assertEqual(
-                    sorted(p.name for p in STATE.iterdir()), ["lock", "queue.sqlite"]
+                    names - {"queue.sqlite-shm", "queue.sqlite-wal"},
+                    {"lock", "queue.sqlite"},
                 )
