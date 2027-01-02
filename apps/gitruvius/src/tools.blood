@@ -3,10 +3,6 @@ namespace gitruvius
 priv const OWN_VERSION: str = "0.1.0"
 /// The version of TarsCI's answers that this program reads.
 priv const ANSWERS: u64 = 1
-priv const PINS: u64 = 3
-
-@derive(std.Json)
-priv struct Pin { version: str, digest: str }
 
 @derive(std.Json)
 priv struct Pins { version: u64, tools: Map<str, Pin> = Map.new() }
@@ -29,15 +25,20 @@ priv struct Told { code: u8, text: str, by: str }
 priv fn installed(name: str) -> (str, str) needs { std.sys.Fs, std.sys.Env } fails { Problem } {
     require(direct(MANIFEST), "No reviewed $name. $MANIFEST is missing or a link")?
     let pins = std.json.decode<Pins>(read(MANIFEST)?) catch { _ => fail problem("Unreadable baseline manifest") }
-    require(pins.version <= PINS, "This repository has a newer baseline. Update Gitruvius first")?
+    require(pins.version <= LATEST, "This repository has a newer baseline. Update Gitruvius first")?
     let .Some(pin) = pins.tools.lookup(name) else { fail problem("$MANIFEST pins no $name") }
     let label = "$name ${pin.version}"
+    if name == "gitruvius" {
+        let own = std.sys.Fs.read("/proc/self/exe") catch { _ => fail problem("Cannot read the Gitruvius program") }
+        require(sealed(own) == bare(pin.digest), "This Gitruvius is not the reviewed build of $label")?
+        return ("/proc/self/exe", label)
+    }
     let other = false
     for folder in (std.sys.Env.var("PATH") ?? "").split(":") {
         let path = "$folder/$name"
         if !folder.starts_with("/") || !regular(path) || !runnable(path) { continue }
         let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
-        if "sha256:${sealed(data)}" == pin.digest { return (path, label) }
+        if sealed(data) == bare(pin.digest) { return (path, label) }
         other = true
     }
     fail problem(if other { "The installed $name is not the reviewed build of $label" } else { "$label is not installed" })

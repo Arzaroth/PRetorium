@@ -47,11 +47,11 @@ priv fn identity(data: [u8], executable: bool) -> str {
     "${std.text.to_hex(std.crypto.sha1(all).to_vec())} $executable"
 }
 
-priv fn expected(source: str, grouped: bool) -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
+priv fn expected(source: str, grouped: bool, retired: Map<str, str>) -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
     let files = templates(source, grouped)?
     let out: Map<str, str> = Map.new()
     for file in files { out.insert(file.name.clone(), identity(std.bytes.of_str(file.data), file.executable)) }
-    out.insert(MANIFEST.clone(), identity(std.bytes.of_str(manifest_text(files, grouped)), false))
+    out.insert(MANIFEST.clone(), identity(std.bytes.of_str(manifest_text(files, grouped, pins_of(source)?, retired)), false))
     out
 }
 
@@ -100,7 +100,9 @@ priv fn local_state(root: str, names: Vec<str>) -> State needs { std.sys.Fs } fa
         let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $name") }
         files.insert(name.clone(), identity(data, runnable(path)))
     }
-    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest: optional(root, MANIFEST)? ?? "" }
+    let manifest = optional(root, MANIFEST)? ?? ""
+    for name in retired_by(manifest).keys_view() { if inside_checkout(root, name)? is .Some(_) { files.insert(name.clone(), "") } }
+    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest }
 }
 
 priv fn remote_file(slug: str, files: Map<str, str>, name: str) -> Option<str> needs { std.sys.Process } fails { Problem } {
@@ -136,18 +138,28 @@ priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process
     ["decision audit: ${std.text.join(lines.slice(start, lines.len()), "; ")}"]
 }
 
+priv fn retired_by(manifest: str) -> Map<str, str> { digests_of(std.json.Value.parse(manifest) ?? std.json.Value.Null, "retired") }
+
 priv fn together(state: State) -> bool {
     let manifest = std.json.Value.parse(state.manifest) ?? std.json.Value.Null
     (manifest.get("group_pr_checks") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
 
+priv fn sorted_names(map: Map<str, str>) -> Vec<str> {
+    let out = map.keys_view().to_vec()
+    out.sort()
+    out
+}
+
 priv fn drift_of(state: State, fleet: Fleet) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
     let together = together(state)
-    let wanted = expected(fleet.source, together)?
+    let retired = retired_by(state.manifest)
+    let wanted = expected(fleet.source, together, retired)?
     let out: Vec<str> = []
     let names = wanted.keys_view().to_vec()
     names.sort()
     for name in names { if state.files.get_cloned(name) != wanted.get_cloned(name) { out.push(name.clone()) } }
+    for name in sorted_names(retired) { if state.files.contains(name) { out.push(name.clone()) } }
     if together && !state.files.contains(TEST_ACTION) { out.push(TEST_ACTION.clone()) }
     out
 }
@@ -188,7 +200,7 @@ priv fn fleet_audit(call: Call) -> Report needs { std.sys.Fs, std.sys.Process } 
     require(remote || !root.is_empty(), "Choose the checkouts with --root DIRECTORY or use --remote")?
     require(!worktree.starts_with("/") && !worktree.split("/").contains(".."), "--worktree needs a relative branch path")?
     let members = inventory(call.more, remote)?
-    let names = expected(source, false)?.keys_view().to_vec()
+    let names = expected(source, false, Map.new())?.keys_view().to_vec()
     names.push(TEST_ACTION.clone())
     let fleet = Fleet { source, root, worktree, names }
     let out = ""
