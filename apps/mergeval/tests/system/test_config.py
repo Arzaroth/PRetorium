@@ -48,8 +48,9 @@ class Config(Bench):
             ["replay"],
             ["replay", "--engine"],
             ["health"],
-            ["cancel", LANE, 1, "--engine", "x"],
+            ["compare", "x", "--engine", "x"],
             ["backup", "x"],
+            ["compare", "x"],
             ["check"],
             ["serve", "x", "y"],
         ):
