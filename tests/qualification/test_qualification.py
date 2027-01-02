@@ -205,6 +205,31 @@ class Qualification(unittest.TestCase):
                 self.project.commit()
                 self.assertEqual(len(self.qualify(code=1)["guard-tests"]["missing"]), 3)
 
+    def test_a_malformed_outcome_is_a_failure(self):
+        forge = """#!/bin/sh
+runner=$(tr '\\0' '\\n' </proc/$PPID/cmdline | grep '/outcomes$') || exit 1
+kill -STOP $PPID
+printf '%s' 'CONTENT' >"$runner"
+kill -KILL $PPID
+"""
+        for content, problem in (
+            ('{"outcomes": [], "problems": []}', True),
+            ('{"outcomes": {}, "problems": [1]}', True),
+            ("[1]", True),
+            ('{"outcomes": {}, "problems": []}', False),
+        ):
+            with self.subTest(content):
+                self.project.write("guard/guard", forge.replace("CONTENT", content))
+                self.project.commit()
+                tests = self.qualify(code=1)["guard-tests"]
+                self.assertEqual((tests["accepted"], "The tests stopped" in str(tests["problems"])), (False, problem))
+
+    def test_a_link_cannot_join_two_protected_folders(self):
+        self.project.git("mv", "guard", "other")
+        (self.project.root / "guard").symlink_to("other")
+        self.project.commit()
+        self.assertIn("has a link on the way to guard/tests", self.qualify(code=2))
+
     def test_a_reference_that_cannot_load_its_tests_gives_no_answer(self):
         self.project.write("guard/tests/test_other.py", "import absent\n")
         reference = self.project.commit()

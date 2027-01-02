@@ -85,10 +85,19 @@ def answer(path):
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
             if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-                return json.loads(file.read(LIMIT))
+                data = file.read(LIMIT + 1)
+                return json.loads(data) if len(data) <= LIMIT else None
     except (OSError, ValueError, RecursionError):
         pass
     return None
+
+
+def complete(found):
+    """Whether the runner wrote this, as far as its form can tell."""
+    if not isinstance(found, dict) or found.keys() != {"outcomes", "problems"}:
+        return False
+    outcomes, problems = found["outcomes"], found["problems"]
+    return isinstance(outcomes, dict) and isinstance(problems, list) and all(isinstance(x, str) for x in [*outcomes.values(), *problems])
 
 
 def digest(*paths):
@@ -116,8 +125,8 @@ class Collector:
 
     def replace(self, name):
         target = self.trial / name
-        if not target.parent.resolve().is_relative_to(self.trial.resolve()):
-            raise Unusable(f"{name} leads out of the candidate")
+        if target.parent.resolve() != self.trial.resolve() / Path(name).parent:
+            raise Unusable(f"The candidate has a link on the way to {name}")
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
         else:
@@ -151,10 +160,10 @@ class Collector:
             raise Unusable(f"The reference gave no verdict: {done.stderr.strip()}")
         return json.loads(done.stdout)
 
-    def listed(self, tree, suite):
+    def listed(self, tree, suite, python):
         with tempfile.TemporaryDirectory(dir=self.work) as folder:
             output = Path(folder) / "names"
-            command = [self.python, "-B", HERE / "runner.py", tree / suite["tests"], "list", output]
+            command = [python, "-B", HERE / "runner.py", tree / suite["tests"], "list", output]
             done = self.jail.run(command, tree, write=[folder], env=self.settings(suite, folder))
             names = answer(output)
         return [str(name) for name in names] if isinstance(names, list) else done.stderr
@@ -163,19 +172,21 @@ class Collector:
         found = {name: value.format(programs=self.programs, folder=folder) for name, value in suite.get("env", {}).items()}
         return {"HOME": self.programs / "home", "TMPDIR": folder} | found
 
-    def group(self, suite, name):
+    def group(self, suite, name, python):
         with tempfile.TemporaryDirectory(dir=self.work) as folder:
             output = Path(folder) / "outcomes"
-            command = [self.python, "-B", HERE / "runner.py", self.trial / suite["tests"], "run", output, name]
+            command = [python, "-B", HERE / "runner.py", self.trial / suite["tests"], "run", output, name]
             done = self.jail.run(command, self.trial, write=[folder], env=self.settings(suite, folder))
             found = answer(output)
-        return found or {"outcomes": {name: "failed"}, "problems": [f"The tests stopped: {done.stderr[-2000:]}"]}
+        if complete(found):
+            return found
+        return {"outcomes": {name: "failed"}, "problems": [f"The tests stopped: {done.stderr[-2000:]}"]}
 
     def interpreter(self, suite):
         """A Python with the packages that the reference's tests need."""
         if "needs" not in suite:
             return sys.executable
-        place = self.work / "python"
+        place = self.work / f"python-{suite['check']}"
         install = ["uv", "pip", "install", "--only-binary", ":all:", "--python", place, *suite["needs"]]
         for command in (["uv", "venv", "--no-project", "--python", sys.executable, place], install):
             self.step(subprocess.run(command, cwd=self.work, capture_output=True, text=True), "install what the tests need")
@@ -183,15 +194,15 @@ class Collector:
 
     def suite(self, suite):
         """Run the reference's tests on the candidate's programs."""
-        self.python = self.interpreter(suite)
-        wanted = self.listed(self.trial, suite)
+        python = self.interpreter(suite)
+        wanted = self.listed(self.trial, suite, python)
         if not isinstance(wanted, list) or not wanted or len(set(wanted)) < len(wanted):
             raise Unusable(f"The reference has no usable tests in {suite['tests']}: {wanted}")
-        kept = self.listed(self.candidate, suite)
+        kept = self.listed(self.candidate, suite, python)
         missing = sorted(set(wanted) - set(kept if isinstance(kept, list) else []))
         groups = sorted({name.rpartition(".")[0] for name in wanted})
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            runs = list(pool.map(lambda name: self.group(suite, name), groups))
+            runs = list(pool.map(lambda name: self.group(suite, name, python), groups))
         outcomes = {name: outcome for run in runs for name, outcome in run["outcomes"].items()}
         problems = [text for run in runs for text in run["problems"]]
         log = json.dumps({"outcomes": outcomes, "problems": problems, "missing": missing}, sort_keys=True)
@@ -267,7 +278,8 @@ class Collector:
             self.build(self.trial, name, self.programs)
         self.restore()
         checks = [self.checker(checker) for checker in reference.CHECKERS]
-        checks += [self.tested(suite) for suite in reference.SUITES]
+        with ThreadPoolExecutor() as pool:
+            checks += pool.map(self.tested, reference.SUITES)
         fine = all(check.get("qualified") or check.get("accepted") for check in checks)
         return {"reference": self.commits["reference"], "candidate": self.commits["candidate"], "qualified": fine, "checks": checks}
 
