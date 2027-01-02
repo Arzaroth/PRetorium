@@ -4,6 +4,7 @@
 - [What should I work on next?](../TODO.md) The [roadmap](../ROADMAP.md) gives the order and completion criteria.
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
+- [Where do reviews, credentials and Git objects live?](socrates/services.md) See the [review lifecycle](socrates/reviews.md) and the [dashboard](socrates/dashboard.md).
 - [When does a review count, and what does it cost?](../contracts/review/README.md)
 - [Which commands will Gitruvius offer, and when must they refuse?](../contracts/operations/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.

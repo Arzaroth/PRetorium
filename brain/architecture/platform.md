@@ -14,7 +14,7 @@ the programs separate where they act on the world.
 
 ## One workspace
 
-| Planned location | Contents |
+| Location | Contents |
 | --- | --- |
 | Repository root | One baseline, toolchain pins, dependency resolution, task entry points, CI, security policy, handbook, roadmap and decision history |
 | `apps/socrates/`, `apps/mergeval/`, `apps/tarsci/`, `cmd/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |

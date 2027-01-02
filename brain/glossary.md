@@ -6,3 +6,5 @@
 - **Attempt** counts a review execution, including a failed one. Repeated notifications of the same execution count once.
 - **Inventory** maps repositories to their desired baseline, exceptions and rollout state. **Drift** is a verified difference. Unreadable state is unknown.
 - **Shadow run** reads a fixed input or isolated copy of state and records intended effects. It has no production write credentials.
+- **OCR** is the Open Code Review executable that sOCRates runs.
+- **Ledger** is the durable history of review attempts and publication for each PR. **Delta** is the range from a published head to the current one.
