@@ -1,0 +1,62 @@
+namespace gitruvius
+
+priv const CONTEXT: str = "OCR / review"
+
+/// The review statuses of a commit, newest first.
+priv fn history(forge: Forge, commit: str) -> Vec<review.Status> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out: Vec<review.Status> = []
+    for row in every(forge, "commits/$commit/statuses?per_page=100")? {
+        if text_of(row, "context") == CONTEXT { out.push(review.Status { creator: display(at(row, "creator.login")), state: text_of(row, "state"), description: text_of(row, "description") }) }
+    }
+    out
+}
+
+/// Whether the PR still starts where the first review did. After a change of its base it can contain older commits.
+priv fn covered(forge: Forge, base: str, head: str, origin: str) -> bool needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    if origin.is_empty() { return true }
+    let fork = display(at(ask(forge, "compare/$base...$head?per_page=1")?, "merge_base_commit.sha"))
+    fork == origin || text_of(ask(forge, "compare/$origin...$fork?per_page=1")?, "status") == "ahead"
+}
+
+/// Whether the commit a follow-up starts from has a full review.
+priv fn earlier(forge: Forge, subject: review.Subject, start: str) -> bool needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    for row in every(forge, "pulls/${subject.number}/commits?per_page=100")? {
+        let commit = text_of(row, "sha")
+        if commit != subject.head && commit.starts_with(start) { return review.published(subject.publisher, history(forge, commit)?) }
+    }
+    false
+}
+
+/// Says whether the hosted review of the head is there, complete and clean. It starts no review.
+priv fn review_evidence(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let publisher = option(call, "--publisher")
+    let number = pull_number(call)?
+    if publisher.is_empty() { fail misuse("Name the account that posts the reviews with --publisher") }
+    let forge = forge_at(call, whole_address(option(call, "--repo"))?)?
+    require(forge.host == .GitHub, "Hosted reviews exist on GitHub only")?
+    let pull = ask(forge, "pulls/$number")?
+    let (head, base) = (display(at(pull, "head.sha")), display(at(pull, "base.sha")))
+    require(commit_id(head) && commit_id(base), "gh gave an unreadable answer")?
+    let comments: Vec<review.Comment> = []
+    for row in every(forge, "issues/$number/comments?per_page=100")? { comments.push(review.Comment { author: display(at(row, "user.login")), body: text_of(row, "body") }) }
+    let subject = review.Subject {
+        forge: forge.name.clone(), repository_id: std.num.parse_u64(display(at(pull, "base.repo.id"))) ?? 0, repository: text_of(at(pull, "base.repo"), "name")
+        number: std.num.parse_u64(number) ?? 0, head: head.clone(), publisher: publisher.clone()
+    }
+    let found = review.read(subject, history(forge, head)?, comments)
+    let (scope, seen) = match found {
+        .Rejected(reason) => return verdict("head=$head\nresult=${if reason == "skipped" { "skipped" } else { "incomplete\nreason=$reason" }}\n", if reason == "skipped" { 3 } else { 2 })
+        .Full(seen) => ("full", seen.clone())
+        .Delta(seen) => ("delta", seen.clone())
+    }
+    let reason = ""
+    if scope == "delta" && !earlier(forge, subject, seen.start)? { reason = "uncovered-range" }
+    else if !covered(forge, base, head, seen.origin)? { reason = "uncovered-base" }
+    else {
+        let now = ask(forge, "pulls/$number")?
+        if display(at(now, "head.sha")) != head || display(at(now, "base.sha")) != base { reason = "moved" }
+    }
+    if !reason.is_empty() { return verdict("head=$head\nresult=incomplete\nreason=$reason\n", 2) }
+    let range = if scope == "delta" { "\nfrom=${seen.start}" } else { "" }
+    answered("head=$head\nresult=${if seen.findings > 0 { "findings" } else { "clear" }}\nscope=$scope$range\nfiles=${seen.files}\nfindings=${seen.findings}\n", seen.findings == 0)
+}

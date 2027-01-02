@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gitruvius tells whether the hosted review of a PR is complete and has findings, by the same rules as Mergeval.
 - Gitruvius waits for reviews, checks and people on a PR, reserves a PR head for one session and sets how a GitLab project squashes. It can always put the setting back.
 - Gitruvius reads the new layout of CodeRabbit reviews, where the old script sees none and waits until its time runs out.
 - Gitruvius opens, answers and merges PRs. A merge names the reviewed commit, and a lost reply is checked instead of sent again.
