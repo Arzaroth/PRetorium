@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+#MISE description="Judge the checkers of one commit with the tests and examples of an approved one"
+"""Usage: qualify REFERENCE CANDIDATE"""
+
+import io
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+COLLECTOR = "tests/qualification/collector.py"
+
+
+def refuse(reason):
+    print(reason, file=sys.stderr)
+    sys.exit(2)
+
+
+def git(*args):
+    done = subprocess.run(["git", *args], capture_output=True)
+    if done.returncode:
+        refuse(done.stderr.decode().strip() or f"git {args[0]} found nothing")
+    return done.stdout
+
+
+def main(*revisions):
+    reference, candidate = commits = [git("rev-parse", "--verify", f"{name}^{{commit}}").decode().strip() for name in revisions]
+    if git("merge-base", reference, candidate).decode().strip() != reference:
+        refuse("The candidate does not contain the reference")
+    with tempfile.TemporaryDirectory() as temp:
+        places = [Path(temp, name) for name in ("trusted", "candidate", "work")]
+        for place in places:
+            place.mkdir()
+        for commit, place in zip(commits, places):
+            with tarfile.open(fileobj=io.BytesIO(git("archive", commit))) as archive:
+                archive.extractall(place, filter="data")
+        if not (places[0] / COLLECTOR).is_file():
+            refuse("The reference cannot judge a candidate yet")
+        return subprocess.run([sys.executable, "-B", places[0] / COLLECTOR, *places, *commits], cwd=temp).returncode
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        refuse(__doc__)
+    sys.exit(main(*sys.argv[1:]))
