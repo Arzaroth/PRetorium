@@ -143,7 +143,8 @@ class Project:
         for name in self.git("grep", "-lE", r"\.repo/\{", "--", ":!*.md", codes=(0, 1)).splitlines():
             (self.repo / name).write_text(relist((self.repo / name).read_text()))
         self.adapted = [name for name in self.git("diff", "--name-only").splitlines() if not name.endswith(".md")]
-        self.run(self.program, "baseline", "sync", "--from", self.kit / "baseline", "--apply")
+        for templates in ("previous/baseline", "baseline"):
+            self.run(self.program, "baseline", "sync", "--from", self.kit / templates, "--apply")
         edited = []
         managed = json.loads((self.repo / ".repo/baseline.json").read_text())["files"]
         for name in self.git("ls-files", "-z", "--", "*.md").split("\0"):
@@ -210,7 +211,18 @@ class Project:
         for command in (("baseline", "check"), ("decisions", "check", "--base", self.base), ("decisions", "audit"), ("brain", "check", "--base", self.base), ("review", "limits")):
             self.pinned("gitruvius", *command)
         self.pinned("gitruvius", "evidence", "scope", "--base", self.base, "--head", "HEAD")
+        self.approve()
         return self.compare()
+
+    def approve(self):
+        """The commit has to hold exactly the files that the kit tells sOCRates to approve."""
+        grouped = json.loads((self.repo / ".repo/baseline.json").read_text()).get("group_pr_checks")
+        expected = json.loads((self.kit / "pins.json").read_text())["pinned-grouped" if grouped else "pinned"]
+        rows = (row.split("\t") for row in self.git("ls-tree", "HEAD", "--", *expected).splitlines())
+        found = {name: entry for entry, name in rows}
+        wrong = [name for name, entry in expected.items() if found.get(name, "") != entry]
+        if wrong:
+            raise Refused(f"sOCRates would not approve {', '.join(wrong)}")
 
     def own_lint(self):
         """A lint that also fails without the change says nothing about it."""
