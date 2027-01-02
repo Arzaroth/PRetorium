@@ -92,12 +92,12 @@ priv fn identity_apply(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, st
     let known = people()?
     let name = chosen(call, known)?
     let person = known.get_cloned(name) ?? fail problem("Your settings have no such identity")
-    let ruled = ruled()?
+    let _ = ruled()?
     let values: Vec<(str, str)> = [(CHOSEN.clone(), name), ("user.name", person.name.trim().clone()), ("user.email", person.email.trim().clone())]
     if person.attribution {
-        if ruled { let _ = run("git", ["config", "--local", "--remove-section", "hook.$RULE"])? }
+        let _ = run("git", ["config", "--local", "--remove-section", "hook.$RULE"])?
     } else {
-        require(ruled || run("sh", ["-c", "command -v gitruvius"])?.status == (.Code { code: 0 }), "Git has to find gitruvius on PATH to clean a commit message")?
+        require(run("sh", ["-c", "command -v gitruvius"])?.status == (.Code { code: 0 }), "Git has to find gitruvius on PATH to clean a commit message")?
         values.push(("hook.$RULE.command", CLEANER.clone()))
         values.push(("hook.$RULE.event", "commit-msg"))
     }
