@@ -24,6 +24,11 @@ print(json.dumps(queue.pop(0) if len(queue) > 1 else queue[0]))
 """
 
 
+def check(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
 def run(*args, **kw):
     return subprocess.run(args, check=True, text=True, **kw)
 
@@ -33,7 +38,7 @@ def fetch(source, commit, target):
     run("git", "-C", target, "fetch", "--quiet", "--depth=1", source, commit)
     run("git", "-C", target, "checkout", "--quiet", "FETCH_HEAD")
     found = run("git", "-C", target, "rev-parse", "HEAD", stdout=subprocess.PIPE)
-    assert found.stdout.strip() == commit
+    check(found.stdout.strip() == commit, f"{source} did not return {commit}")
 
 
 def rest_statuses(case, commit):
@@ -77,11 +82,11 @@ def skills(source, work, subject, publisher, case):
         capture_output=True,
         text=True,
     )
-    assert not result.stderr, result.stderr
+    check(result.stdout and not result.stderr, result.stderr or "No reader output")
     found, verdict = result.stdout.split()
-    assert found == head
+    check(found == head, f"The reader answered for {found}")
     exits = {"incomplete": 2, "skipped": 3, "findings": 1, "delta-findings": 1}
-    assert result.returncode == exits.get(verdict, 0)
+    check(result.returncode == exits.get(verdict, 0), f"Wrong exit for {verdict}")
     return verdict
 
 
@@ -92,7 +97,8 @@ def mergeval(subject, publisher, case):
     from tests.test_policy import policy
 
     repo, number, head = (subject[k] for k in ("repository", "pull_request", "head"))
-    assert (head, subject["base"], number) == (fake.HEAD, fake.BASE, 1)
+    known = (head, subject["base"], number) == (fake.HEAD, fake.BASE, 1)
+    check(known, "The subject differs from the frozen test double")
     contexts = ("OCR / review", "OCR / baseline")
     api = fake.Fake(
         policy(
@@ -162,8 +168,11 @@ def replay(sources, work):
     current = [c for c in evidence("sOCRates") if "report" in c]
     made = producer(work / "probe", contract, current)
     for case, report in zip(current, made["reports"], strict=True):
-        assert report["body"] == case["comments"][0]["body"], case["id"]
-        assert report["description"] == case["statuses"][0]["description"], case["id"]
+        same = (report["body"], report["description"]) == (
+            case["comments"][0]["body"],
+            case["statuses"][0]["description"],
+        )
+        check(same, f"The frozen producer writes a different report for {case['id']}")
     print(f"{len(current)} reports match the frozen producer.", file=sys.stderr)
     return {
         "evidence": {
@@ -193,7 +202,8 @@ def main():
     args = parser.parse_args()
     sources = load("sources")
     for name, source in sources.items():
-        source["url"] = getattr(args, name) or source["url"]
+        if clone := getattr(args, name):
+            source["url"] = str(Path(clone).resolve())
     with tempfile.TemporaryDirectory() as work:
         observed = replay(sources, Path(work))
     path = CONTRACT / "observed.json"
