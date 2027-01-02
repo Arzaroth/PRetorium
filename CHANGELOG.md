@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gitruvius commits as the author your private settings name for a repository, even before it has a remote. A Git hook can remove the credits of agents from commit messages.
 - Gitruvius can replace the copied baseline scripts of a repository with pinned tools, and bring the scripts back. It deletes no script that has local edits or is still used.
 - Gitruvius scans a branch and compares a workload with the TarsCI build that the repository pins. It refuses any other build.
 - TarsCI measures a workload before and after a change with the project's existing scenario. It no longer needs GNU time.

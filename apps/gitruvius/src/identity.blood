@@ -1,0 +1,177 @@
+namespace gitruvius
+
+/// One author the operator commits as, and the repositories it belongs to. Without `attribution`, agents are not credited.
+@derive(std.Json)
+priv struct Person { name: str, email: str, attribution: bool, repositories: Vec<str> = [] }
+
+priv const RULE: str = "gitruvius-attribution"
+priv const CLEANER: str = "gitruvius identity message"
+priv const CHOSEN: str = "gitruvius.identity"
+
+/// The operator's own settings. No message repeats what they hold.
+priv fn people() -> Map<str, Person> needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let path = std.sys.Env.var("GITRUVIUS_IDENTITIES") ?? "${std.sys.Env.var("HOME") ?? ""}/.config/gitruvius/identities.json"
+    require(regular(path), "There are no identities in $path")?
+    let found = std.json.decode<Map<str, Person>>(read(path)?) catch { _ => fail problem("Unreadable identities in $path") }
+    for person in found.values_view() {
+        require(!bared(person.name).is_empty() && person.email.contains("@") && !"${person.name}${person.email}".contains("\n"), "Every identity in $path needs a name and an email address")?
+    }
+    found
+}
+
+/// A name without the characters that Git drops at its ends.
+priv fn bared(name: str) -> str {
+    let out = name.trim().clone()
+    let marks: Vec<str> = [",", ":", ";", "<", ">", "\"", "\\", "'", " "]
+    while marks.any({ mark => out.ends_with(mark) }) { out = out[0..out.len() - 1].clone() }
+    while marks.any({ mark => out.starts_with(mark) }) { out = out[1..].clone() }
+    out
+}
+
+priv fn setting(key: str) -> str needs { std.sys.Process } fails { Problem } {
+    let out = run("git", ["config", "--get", key.clone()])?
+    if out.status == (.Code { code: 0 }) { out.stdout.trim_end().clone() } else { "" }
+}
+
+/// The identity this repository commits with. Nothing is guessed: a missing or second match is refused.
+priv fn chosen(call: Call, known: Map<str, Person>) -> str needs { std.sys.Process } fails { Problem } {
+    let named = option(call, "--as")
+    let repo = option(call, "--repo")
+    if !named.is_empty() && !repo.is_empty() { fail misuse("Use either --as or --repo") }
+    if named.is_empty() && repo.is_empty() { named = setting(CHOSEN)? }
+    if !named.is_empty() {
+        require(known.contains(named), "Your settings have no such identity")?
+        return named
+    }
+    let place = address(repo) catch {
+        Problem { .. } => fail problem("Nothing says which identity applies. Choose one with --as IDENTITY, or name the repository with --repo HOST/OWNER/NAME")
+    }
+    let whole = "${place.0}/${place.1}".lower()
+    let exact: Vec<str> = []
+    let wide: Vec<str> = []
+    for (name, person) in known.entries() {
+        if person.repositories.any({ one => one.lower() == whole }) { exact.push(name.clone()) }
+        if person.repositories.any({ one => one.ends_with("/*") && whole.starts_with(one[0..one.len() - 1].lower()) }) { wide.push(name.clone()) }
+    }
+    let found = if exact.is_empty() { wide } else { exact }
+    require(found.len() > 0, "No identity in your settings covers this repository. Choose one with --as IDENTITY")?
+    require(found.len() == 1, "More than one identity in your settings covers this repository. Choose one with --as IDENTITY")?
+    found[0].clone()
+}
+
+priv fn signs(variable: str, person: Person) -> bool needs { std.sys.Process } fails { Problem } {
+    let out = run("git", ["var", variable.clone()])?
+    let (name, rest) = (out.stdout.split(" <")[0].clone(), out.stdout.clone())
+    out.status == (.Code { code: 0 }) && bared(name) == bared(person.name) && rest.contains(" <${person.email.trim()}> ")
+}
+
+/// Whether Git removes the credits of agents from a commit message here.
+priv fn ruled() -> bool needs { std.sys.Process } fails { Problem } {
+    let out = run("git", ["hook", "list", "commit-msg"])?
+    require(out.status != (.Code { code: 129 }), "This Git cannot run hooks from its configuration. Install Git 2.54 or newer")?
+    out.stdout.lines().contains(RULE) && setting("hook.$RULE.command")? == CLEANER
+}
+
+/// What differs from the chosen identity, in words that reveal nothing about it.
+priv fn strayed(person: Person) -> Vec<str> needs { std.sys.Process } fails { Problem } {
+    let out: Vec<str> = []
+    if !signs("GIT_AUTHOR_IDENT", person)? || !signs("GIT_COMMITTER_IDENT", person)? { out.push("Commits here do not carry the name and address in your settings") }
+    if ruled()? == person.attribution { out.push("Commits here do not follow the attribution rule in your settings") }
+    out
+}
+
+priv fn identity_check(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let known = people()?
+    let found = strayed(known.get_cloned(chosen(call, known)?) ?? fail problem("Your settings have no such identity"))?
+    if found.is_empty() { return plain("") }
+    answered("${std.text.join(found, "\n")}\nRun gitruvius identity apply${if call.options.is_empty() { "" } else { " with the same option" }}\n", false)
+}
+
+/// Writes only to the configuration of this repository, which its worktrees share and which is never committed.
+priv fn identity_apply(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let known = people()?
+    let name = chosen(call, known)?
+    let person = known.get_cloned(name) ?? fail problem("Your settings have no such identity")
+    let _ = ruled()?
+    let values: Vec<(str, str)> = [(CHOSEN.clone(), name), ("user.name", person.name.trim().clone()), ("user.email", person.email.trim().clone())]
+    if person.attribution {
+        let _ = run("git", ["config", "--local", "--remove-section", "hook.$RULE"])?
+    } else {
+        require(run("sh", ["-c", "command -v gitruvius"])?.status == (.Code { code: 0 }), "Git has to find gitruvius on PATH to clean a commit message")?
+        values.push(("hook.$RULE.command", CLEANER.clone()))
+        values.push(("hook.$RULE.event", "commit-msg"))
+    }
+    for (key, value) in values {
+        let now = run("git", ["config", "--local", "--get-all", key.clone()])?
+        if now.stdout != "$value\n" { let _ = git(["config", "--local", "--replace-all", key.clone(), value.clone()])? }
+    }
+    let left = strayed(person)?
+    require(left.is_empty(), "${std.text.join(left, "\n")}\nAn environment variable or another Git configuration file overrides this repository")?
+    plain("")
+}
+
+/// Whether a line of a commit message credits an agent.
+priv fn credits(line: str) -> bool {
+    let text = line.trim_end().lower()
+    if text.ends_with(".") { text = text[0..text.len() - 1].clone() }
+    if after(text, "co-authored-by:") is .Some(rest) {
+        let who = rest.trim()
+        let claude = who.starts_with("claude") && !word(who, 6) && who.ends_with("<noreply@anthropic.com>") && who.split("<").len() == 2 && who.split(">").len() == 2
+        return claude || (after(who, "codex") ?? "").trim() == "<noreply@openai.com>"
+    }
+    if after(text, "claude-session:") is .Some(rest) {
+        let session = after(rest.trim(), "https://claude.ai/code/session_") ?? ""
+        return !session.is_empty() && !session.contains(" ")
+    }
+    let product = after((after(text, "🤖") ?? text).trim_start(), "generated with ") ?? return false
+    if product == "claude code" || product == "codex" { return true }
+    let codex = product.starts_with("[codex]")
+    let link = after(product, if codex { "[codex](https://" } else { "[claude code](https://" }) ?? return false
+    let site = after(link, "www.") ?? link
+    if codex { return site == "openai.com/codex)" || site == "openai.com/codex/)" }
+    let sites: Vec<str> = ["claude.ai/", "claude.com/", "anthropic.com/"]
+    site.ends_with(")") && site.split(")").len() == 2 && !site.contains(" ") && sites.any({ one => site.starts_with(one) })
+}
+
+/// Whether a line has the form `Key: value`.
+priv fn keyed(line: str) -> bool {
+    let at = position(line, ":", 0) ?? return false
+    let key = line[0..at]
+    plain_part(key) && !key.contains("_") && !key.contains(".") && at + 1 < line.len() && blank(line.byte(at + 1))
+}
+
+/// Removes the credits of agents from the trailers at the end of a message. The subject and the text stay as they are.
+priv fn cleaned(data: [u8]) -> Vec<u8> {
+    let rows: Vec<Vec<u8>> = []
+    let start: u64 = 0
+    for i in 0..data.len() { if data[i] == '\n' || i + 1 == data.len() { rows.push(data[start..i + 1].to_vec()); start = i + 1 } }
+    let lines = rows.map({ row => std.text.from_utf8_lossy(row).trim_end().clone() })
+    let end = lines.find_index({ line => line == "# ------------------------ >8 ------------------------" }) ?? lines.len()
+    while end > 0 && (lines[end - 1].is_empty() || lines[end - 1].starts_with("#")) { end -= 1 }
+    let gone: Set<u64> = Set.new()
+    while end > 1 {
+        let first = end
+        while first > 0 && !lines[first - 1].is_empty() { first -= 1 }
+        if !lines.slice(0, first).any({ line => !line.is_empty() && !line.starts_with("#") }) { break }
+        let own = false
+        let text = false
+        for i in first..end { if !credits(lines[i]) { own = true; if !keyed(lines[i]) { text = true } } }
+        if text { break }
+        let previous = first
+        while previous > 0 && lines[previous - 1].is_empty() { previous -= 1 }
+        for i in first..end { if credits(lines[i]) { let _ = gone.insert(i) } }
+        if !own { for i in previous..first { let _ = gone.insert(i) } }
+        end = previous
+    }
+    let out: Vec<u8> = []
+    for i in 0..rows.len() { if !gone.contains(i) { out.append_cloned(rows[i]) } }
+    out
+}
+
+/// Git calls this with the file that holds the message of a new commit.
+priv fn identity_message(path: str) -> Report needs { std.sys.Fs } fails { Problem } {
+    let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
+    let wanted = cleaned(data)
+    if wanted != data { std.sys.Fs.write(path, wanted) catch { _ => fail problem("Cannot write $path") } }
+    plain("")
+}

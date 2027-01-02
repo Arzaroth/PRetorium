@@ -17,6 +17,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius baseline check` | Fails if a managed file differs from the baseline manifest. |
 | `gitruvius baseline sync --from DIRECTORY [--apply] [--adopt] [--rollback] [--group-pr-checks \| --no-group-pr-checks]` | Lists the managed files that differ from the templates. `--apply` writes them, and `--adopt` also replaces local edits. |
 | `gitruvius audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] \| --remote)` | Compares every repository of an inventory with the templates and its tool pins. |
+| `gitruvius identity check \| apply [--as IDENTITY \| --repo REPOSITORY]` | Compares the commit author and the commit rule of this repository with your settings, or applies them. |
+| `gitruvius identity message FILE` | Removes the credits of agents from a commit message. Git calls it once the rule is applied. |
 | `gitruvius brain check [--base REF] [--audit]` | Fails on a broken link, an unreachable page or a feature page without sources. With a base, a change also needs its mapped pages updated or a commit trailer. `--audit` lists the pages to read again. |
 | `gitruvius docs scope [--since REF \| --full]` | Lists the files of the last merged branch, the last commit or the given range. |
 | `gitruvius docs impacted [--since REF \| --full]` | Lists the documents that name a changed file. |
@@ -73,7 +75,8 @@ code of the project, `security scan` only its scanners. They end with 1 for a fi
 `evidence` takes its commits from the variables `BASE` and `HEAD` if an option is missing. In GitHub Actions, `compare`
 also adds the numbers to the summary of the job.
 
-Only `decisions new`, `baseline sync --apply` and `evidence compare` write to the checkout. The `forge` and `pr`
+Only `decisions new`, `baseline sync --apply` and `evidence compare` write to the checkout. `identity apply`
+writes to its Git configuration. The `forge` and `pr`
 commands, `review evidence`, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
 The ten commands from `pr create` to `pr refresh-diff` change a PR, and `forge squash set` and `restore` change a
 project. The others only read the forge. The exit status is 0 for success, 1 for a refusal or an empty result and 2
@@ -109,6 +112,25 @@ scripts has local edits or if a project file still uses one. An interrupted sync
 version 2 and needs templates with the same scripts. In version 3, `baseline check` also fails for a deleted script that
 is back and for a tool that is missing or is another build. `audit` changes nothing. An inventory of private repositories must be a separate
 file with a `private` key, and works only with `--root`.
+
+`identity` reads your authors from `~/.config/gitruvius/identities.json`, or from the file `GITRUVIUS_IDENTITIES` names:
+
+```json
+{
+  "work": {
+    "name": "Ann Example",
+    "email": "ann@example.com",
+    "attribution": false,
+    "repositories": ["github.com/example/*"]
+  }
+}
+```
+
+`identity apply` picks the one whose `repositories` cover `origin`, or the address after `--repo` if there is no remote yet.
+A full address goes before `OWNER/*`. If none or several match, it changes nothing and asks for `--as`. It remembers the
+choice. With `attribution` set to `false`, a Git hook removes the lines that credit Claude or Codex from the end
+of each commit message. The hooks of the project still run. This needs Git 2.54 and `gitruvius` on `PATH`. No
+message of `identity` shows a name or an address.
 
 A repository is `HOST/OWNER/NAME`, a remote URL, or `OWNER/NAME` on the host of `origin`. A
 command that takes a number needs `--repo`. For a host other than `github.com` and

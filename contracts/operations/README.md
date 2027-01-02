@@ -49,8 +49,7 @@ The draft manifest replaces copied validators with two pinned tools. `retired`
 keeps the digest of the last copy so that an upgrade can recognize an edited file
 and a rollback can restore the original. `executable` also names the retired files
 that could run. A missing or wrong tool always fails the
-check. Gitruvius passes these cases. Those about identity and attribution have no
-implementation yet.
+check. Gitruvius passes all of these cases.
 
 Author identity and the attribution rule stay with the operator. They apply
 before the first commit, even without a remote, and never enter a tracked file.
