@@ -4,6 +4,7 @@
 - [What should I work on next?](../TODO.md) The [roadmap](../ROADMAP.md) gives the order and completion criteria.
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
+- [When does a review count, and what does it cost?](../contracts/review/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
 - [Which results can TarsCI reuse and what must run again?](architecture/verification.md#reuse-a-result)
 - [What do I need to test or accept before a GitHub Release?](architecture/acceptance.md)
