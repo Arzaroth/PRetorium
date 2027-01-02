@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from functools import partial
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ("gitruvius", "tarsci")
 RELEASES = "https://github.com/Arzaroth/PRetorium/releases/download"
 ACTIONS = "pr-test.yml.in"
+TEST_ACTION = ".github/actions/pr-test/action.yml"
+PROFILES = {"pinned": "--no-group-pr-checks", "pinned-grouped": "--group-pr-checks"}
 
 
 def packager():
@@ -37,6 +40,27 @@ def pinned(made, releases):
         options = ", ".join(f"{key} = {json.dumps(value)}" for key, value in fields.items())
         lines.append(f'"http:{name}" = {{ {options}, os = ["linux/x64"] }}')
     return "\n".join(lines) + "\n"
+
+
+def approved(out, program):
+    """What sOCRates has to find in a project on this baseline. An empty value is a file that must be absent."""
+    profiles = {}
+    for profile, grouping in PROFILES.items():
+        with tempfile.TemporaryDirectory() as temp:
+            run = partial(subprocess.run, cwd=temp, check=True, capture_output=True, text=True)
+            action = Path(temp, TEST_ACTION)
+            action.parent.mkdir(parents=True)
+            action.touch()
+            run(["git", "init", "-q"])
+            for templates in ("previous/baseline", "baseline"):
+                run([program, "baseline", "sync", "--from", out / templates, "--apply", grouping])
+            action.unlink()
+            run(["git", "-c", "core.autocrlf=false", "add", "-A"])
+            listed = (row.split("\t") for row in run(["git", "ls-files", "-s"]).stdout.splitlines())
+            files = {name: "{} blob {}".format(*entry.split()) for entry, name in listed}
+            retired = json.loads(Path(temp, ".repo/baseline.json").read_text())["retired"]
+        profiles[profile] = files | dict.fromkeys(retired, "")
+    return profiles
 
 
 def kit(target, revision="HEAD", releases=RELEASES):
@@ -68,6 +92,7 @@ def kit(target, revision="HEAD", releases=RELEASES):
         config.write_text(pinned(made, releases.rstrip("/")))
         pins = {tool["program"]: {"version": tool["version"], "digest": f"sha256:{tool['sha256']}"} for tool in made}
         (out / "tools.json").write_text(json.dumps(pins, indent=2) + "\n")
+        (out / "pins.json").write_text(json.dumps(approved(out, made[0]["artifact"]), separators=(",", ":")) + "\n")
         out.rename(target)
     return {"commit": commit, "kit": str(target), "tools": pins}
 
