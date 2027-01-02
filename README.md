@@ -23,7 +23,7 @@ One Blood workspace will share a toolchain, repository checks and evidence forma
 
 ## Artwork
 
-PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). The two existing apps keep their own marks.
+PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). The [TarsCI mark](art/TarsCI.svg) shows one sphere becoming two. sOCRates and Mergeval keep their owl and grail.
 
 ## Licence
 
