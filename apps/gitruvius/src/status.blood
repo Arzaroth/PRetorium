@@ -90,9 +90,7 @@ priv fn pull_status(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, s
     out.steps.push(if threads == "0" { met("threads") } else { lacking("threads", "defect", "author", "Review threads without an answer that settles them: $threads", "gitruvius pr threads $pull --unresolved") })
     if !publisher.is_empty() {
         out.steps.push(review_step(call, head, pull, own)?)
-        for (key, value) in facts(forge, number)? {
-            if key == "head" || key == "base" || key == "base_sha" { require(value == fact(state, key), "The PR changed while it was read. Try again")? }
-        }
+        for (key, value) in facts(forge, number)? { require(value == fact(state, key), "The PR changed while it was read. Try again")? }
     }
     let held = out.steps.any({ step => step.state != "met" })
     out.steps.push(forge_step(fact(state, "merge_state"), held, pull))

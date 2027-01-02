@@ -109,9 +109,9 @@ class Reviewed(Prepared):
                 (step,) = (step for step in json.loads(out)["steps"] if step["step"] == "review")
                 self.assertEqual((step["state"], step["who"]), expected.get(kind, ("decision", "operator")))
         self.prepare(cases["clear"])
-        other = pull(headRefOid=REVIEWED, baseRefName="other")
-        self.answers["graphql"] = {"turns": [{"ok": pull(headRefOid=REVIEWED)}, {"ok": other}]}
-        self.ask("pr", "status", "1", "--repo", "github.com/example-owner/example", "--publisher", PUBLISHER, code=1, error="The PR changed while it was read. Try again")
+        for change in ({"baseRefName": "other"}, {"isDraft": True}):
+            self.answers["graphql"] = {"turns": [{"ok": pull(headRefOid=REVIEWED)}, {"ok": pull(headRefOid=REVIEWED, **change)}]}
+            self.ask("pr", "status", "1", "--repo", "github.com/example-owner/example", "--publisher", PUBLISHER, code=1, error="The PR changed while it was read. Try again")
         self.assertLessEqual({*expected, "moved", "skipped"}, set(cases))
 
 
