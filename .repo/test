@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
@@ -42,5 +43,15 @@ print("Documentation links, source revisions and skill aliases verified.")
 for suite in ("contracts", "migration", "packages"):
     tests = [sys.executable, "-B", "-m", "unittest", "discover", "-s", f"tests/{suite}"]
     subprocess.run(tests, check=True)
-for program in sorted({name.split("/")[1] for name in tracked if name.startswith("apps/")}):
-    subprocess.run([Path("apps", program, "check")], check=True)
+
+
+def verify(program):
+    result = subprocess.run([Path("apps", program, "check")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(f"== {program}\n{result.stdout}", flush=True)
+    return program, result.returncode
+
+
+programs = sorted({name.split("/")[1] for name in tracked if name.startswith("apps/")})
+with ThreadPoolExecutor(2) as pool:
+    failed = [program for program, code in pool.map(verify, programs) if code]
+check(not failed, f"Failed checks: {', '.join(failed)}")
