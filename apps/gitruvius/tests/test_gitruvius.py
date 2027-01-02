@@ -48,6 +48,7 @@ class Parity(unittest.TestCase):
         self.env = {**os.environ, **IDENTITY}
         self.repo.mkdir()
         self.git("init", "-q")
+        self.git("config", "maintenance.auto", "false")
         self.doc = self.write(RECORDS / "DEC-0101-sample.md", record())
         self.write(GUIDE, "Guide\n")
         self.write("app.py", "MAX_AGE = 60\n")
