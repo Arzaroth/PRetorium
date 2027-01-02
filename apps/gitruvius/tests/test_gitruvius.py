@@ -19,6 +19,8 @@ RECORDS = Path("brain/decisions")
 GUIDE = RECORDS / "README.md"
 LEGACY = Path(f"{RECORDS}.md")
 DATED = "20261218-a1b2c3"
+# A machine or a project can have both programs installed.
+PATH = ":".join(folder for folder in os.environ["PATH"].split(":") if not any(Path(folder, name).exists() for name in ("gitruvius", "tarsci")))
 
 
 def record(number="0101", kind="Rule", status="active", extra=""):
@@ -45,7 +47,7 @@ class Parity(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.repo = self.root / "repo"
-        self.env = {**os.environ, **IDENTITY}
+        self.env = {**os.environ, **IDENTITY, "PATH": PATH}
         self.repo.mkdir()
         self.git("init", "-q")
         self.git("config", "maintenance.auto", "false")
@@ -89,7 +91,7 @@ class Parity(unittest.TestCase):
 
     def theirs(self, *args):
         group, action, *rest = args
-        helper = [sys.executable, "-B", ROOT / ".repo" / HELPERS[group]]
+        helper = [sys.executable, "-B", ROOT / "assets/baseline/.repo" / HELPERS[group]]
         command = [*helper, *([action] if group == "decisions" else []), *rest]
         return subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True)
 

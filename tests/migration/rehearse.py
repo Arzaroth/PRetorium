@@ -92,7 +92,7 @@ def rehearse(component, source, commit, clone, work, build):
         check(authors <= people, f"{name}: unexpected author")
         changed = git(clone, "diff", "--name-only", base, "HEAD").splitlines()
         check(len(changed) == len(paths), f"{name}: changed files outside the import")
-        limits = [str(ROOT / ".repo/reviewers.py"), "--base", base]
+        limits = [str(ROOT / "assets/baseline/.repo/reviewers.py"), "--base", base]
         subprocess.run(["python3", *limits], cwd=clone, check=True)
         if build:
             for command in layer["verify"]:
