@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export BLOOD_CPU=generic
-cd "$(dirname "$0")/../engine"
+cd "$(dirname "$0")/.."
 if ! blood --version 2>/dev/null | grep -Eq '(^| )0\.0\.28( |$)'; then
     tools=$(mktemp -d)
     trap 'rm -rf "$tools"' EXIT
-    python3 ../.repo/toolchain.py "$tools"
+    python3 .repo/toolchain.py "$tools"
     export PATH="$tools:$PATH"
 fi
 if ! command -v clang >/dev/null && [[ -z ${BLOOD_CC:-} ]]; then
-    export BLOOD_CC="$PWD/../.repo/cc"
+    export BLOOD_CC="$PWD/.repo/cc"
 fi
 if [[ ${1:-} == test ]]; then
-    blood test
-    blood check
-    blood lint
+    blood pkg fetch
+    blood test --frozen engine
+    blood check --frozen
+    blood lint --frozen
 fi
 if [[ ${1:-} == bundle ]]; then
-    blood build -o "${2:?missing output path}"
+    blood build --frozen -o "${2:?missing output path}"
 else
-    blood build -o ../.engine
+    blood build --frozen -o .engine
 fi
 if [[ ${1:-} == test ]]; then
-    cd ..
     uv run --locked python -m pytest
 fi

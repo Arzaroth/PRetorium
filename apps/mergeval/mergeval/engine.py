@@ -109,7 +109,7 @@ def invoke(op, api=None, handlers=None, **data):
             return reply
 
         try:
-            result = converse([executable()[0]], request, answer)
+            result = converse([executable()[0], "engine"], request, answer)
         except Lost:
             raise
         except (Stop, Retry) as exc:

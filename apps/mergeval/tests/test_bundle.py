@@ -61,6 +61,7 @@ def test_portable_bundle(tmp_path, monkeypatch):
     binary.chmod(0o500)
     emulator = shutil.which("qemu-x86_64")
     cmd = [emulator, "-cpu", "qemu64", binary] if emulator else [binary]
+    cmd.append("engine")
     head = "a" * 40
     reply = subprocess.run(
         cmd,

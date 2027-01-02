@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +13,7 @@ INPUTS = {
     "apps/socrates": tuple(
         f"apps/socrates/{name}" for name in ("src/", "testkit/measure.blood", "package.blood", "package.lock")
     ),
-    "apps/mergeval": ("apps/mergeval/mergeval/", "apps/mergeval/engine/", "libs/review/"),
+    "apps/mergeval": ("apps/mergeval/src/", "apps/mergeval/engine/", "apps/mergeval/package.blood", "package.lock", "libs/review/"),
 }
 PATHS = tuple(name for names in INPUTS.values() for name in names)
 NODE = False
@@ -25,14 +26,10 @@ SCENE = None
 VERSION = "0.0.28"
 DIGEST = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
 PATCH = "@@ -1 +1,2 @@\n-old\n+one\n+two\n@@ -9 +10 @@\n-a\n+b\n"
-POLICIES = """from mergeval.service import policies
-lane = dict(repo="example-owner/demo", branch="master", repository_id=1, installation=2,
-            workflow_blob="a"*40, operators=["operator"], checks={"ci":1}, statuses={},
-            approvals=0, ocr="local", coderabbit=False)
-config = dict(app=1, allowed_owners=["example-owner"], lanes=[lane])
-for i in range(1000):
-    policies(config)["example-owner/demo@master"].fingerprint
-"""
+LANE = dict(
+    branch="master", repository_id=1, installation=2, workflow_blob="a" * 40, operators=["operator"],
+    checks={"ci": 1}, statuses={}, approvals=0, ocr="local", coderabbit=False,
+)
 
 
 def install():
@@ -70,9 +67,18 @@ def socrates(root, app):
     return './measure "$1"'
 
 
-def mergeval(_root, app):
-    subprocess.run(["bash", ".repo/build-engine"], cwd=app, check=True)
-    return '(cd apps/mergeval && "$2" -c "$3")'
+def mergeval(root, app):
+    lanes = [LANE | dict(repo=f"example-owner/demo{i}") for i in range(1000)]
+    (root / "policies.json").write_text(json.dumps(dict(app=1, allowed_owners=["example-owner"], lanes=lanes)))
+    if not (app / "package.blood").exists():
+        subprocess.run(["bash", ".repo/build-engine"], cwd=app, check=True)
+        return 'PYTHONPATH=apps/mergeval "$2" -m mergeval check policies.json'
+    subprocess.run(["blood", "pkg", "fetch"], cwd=app, check=True)
+    subprocess.run(
+        ["blood", "build", "--frozen", "-o", str(root / "mergeval")],
+        cwd=app, check=True, env={**os.environ, "BLOOD_CPU": "x86-64"},
+    )
+    return "./mergeval check policies.json"
 
 
 def prepare(root):
@@ -80,4 +86,4 @@ def prepare(root):
     apps = affected()
     WORKLOAD = ", then ".join(TITLES[app] for app in apps)
     steps = [{"apps/socrates": socrates, "apps/mergeval": mergeval}[app](root, root / app) for app in apps]
-    return ["bash", "-ec", "\n".join(steps), "measure", PATCH, sys.executable, POLICIES]
+    return ["bash", "-ec", "\n".join(steps), "measure", PATCH, sys.executable]

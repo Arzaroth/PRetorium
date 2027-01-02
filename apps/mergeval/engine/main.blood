@@ -63,14 +63,13 @@ priv fn call(action: str, args: str) -> std.json.Value needs { std.sys.Stdio } f
     get(response, "ok")?
 }
 
-pub fn main() {
-    provide { std.sys.Host } {
-        let result = try { run_engine(receive()?)? } catch {
-            Fault { reason, kind } => {
-                emit("[\"error\",[${std.json.encode(kind)},${std.json.encode(reason)}]]")
-                return
-            }
+/// Serves one request on standard input and output.
+pub fn run() needs { std.sys.Stdio } {
+    let result = try { run_engine(receive()?)? } catch {
+        Fault { reason, kind } => {
+            emit("[\"error\",[${std.json.encode(kind)},${std.json.encode(reason)}]]")
+            return
         }
-        emit("[\"done\",$result]")
     }
+    emit("[\"done\",$result]")
 }

@@ -1,0 +1,124 @@
+namespace mergeval
+
+priv const JAIL: [str; 6] = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/"]
+priv const EFFECTS: [str; 5] = ["insert", "change", "prepare", "dispatch", "merge"]
+
+priv struct Exchange { action: str, ask: str, reply: str }
+
+priv struct Recording { request: str, calls: Vec<Exchange>, end: std.json.Value }
+
+priv fn unrecorded(reason: str) -> Fault { Fault { reason: reason.clone(), kind: "incomplete" } }
+
+priv fn diverged(reason: str) -> Fault { Fault { reason: reason.clone(), kind: "different" } }
+
+priv fn plain(v: std.json.Value) -> str { std.text.from_utf8_slice(canonical(v).view_of()) ?? "" }
+
+priv fn answered(v: std.json.Value) -> bool {
+    let keys = keys_of(v, "") catch { Fault { .. } => return false }
+    if keys.len() == 1 { return keys[0] == "ok" }
+    keys.len() == 2 && (v.get("error") ?? std.json.Value.Null).is_str() && (v.get("kind") ?? std.json.Value.Null).is_str()
+}
+
+priv fn load(path: str) -> Recording needs { std.sys.Fs } fails { Fault } {
+    let content = std.sys.Fs.read_text(path) catch { _ => fail unrecorded("Recording is damaged") }
+    let lines: Vec<std.json.Value> = []
+    for line in content.lines() {
+        let .Some(value) = parse(std.bytes.of_str(line).view_of()) else { fail unrecorded("Recording is damaged") }
+        if !value.is_object() { fail unrecorded("Recording is empty or damaged") }
+        lines.push(value)
+    }
+    if lines.is_empty() { fail unrecorded("Recording is empty or damaged") }
+    let none = std.json.Value.Null
+    let request = lines[0].get("request") ?? none
+    let known = (lines[0].get("trace") ?? none).as_u64() == .Some(1) && (lines[0].get("service") ?? none).as_str() == .Some("mergeval")
+    if !known || !request.is_object() { fail unrecorded("Not a Mergeval recording") }
+    let end = lines[lines.len() - 1].get("end") ?? none
+    if lines.len() < 2 || !answered(end) { fail unrecorded("Recording has no outcome") }
+    if lines.len() % 2 != 0 { fail unrecorded("Recording has a gap") }
+    let calls: Vec<Exchange> = []
+    loop (i: u64 = 1) {
+        if i >= lines.len() - 1 { break }
+        let ask = lines[i].get("ask") ?? none
+        let reply = lines[i + 1].get("reply") ?? none
+        let action = (ask.at(0) ?? none).as_str() ?? ""
+        if ask.len() != 2 || action == "" || !(ask.at(1) ?? none).is_array() || !answered(reply) { fail unrecorded("Recording has a gap") }
+        calls.push(Exchange { action, ask: plain(ask), reply: reply.encode() })
+        continue(i + 2)
+    }
+    Recording { request: request.encode(), calls, end }
+}
+
+priv fn taken(mut calls: Vec<Exchange>, at: u64) -> str {
+    let reply = calls[at].reply.clone()
+    let _ = calls.remove(at) catch { std.NotFound => return reply }
+    reply
+}
+
+/// Answers from the recording. An effect has to come in the recorded order, a question may move.
+priv fn recorded(mut calls: Vec<Exchange>, action: str, args: std.json.Value) -> str fails { Fault } {
+    if action == "digest" { return "{\"ok\":${quoted(digest(part(args, 0)?))}}" }
+    let ask = plain(parse(std.bytes.of_str("[${quoted(action)},${args.encode()}]").view_of()) ?? std.json.Value.Null)
+    let effect = listing(EFFECTS[..], action)
+    for i in 0..calls.len() {
+        if effect && listing(EFFECTS[..], calls[i].action) {
+            if calls[i].ask != ask { fail diverged("Effect $ask instead of ${calls[i].ask}") }
+            return taken(mut calls, i)
+        }
+        if !effect && calls[i].ask == ask { return taken(mut calls, i) }
+    }
+    fail if effect { diverged("New effect $ask") } else { unrecorded("No recorded reply to $ask") }
+}
+
+priv fn compare(path: str, engine: str) needs { std.sys.Fs, std.sys.Process } fails { Fault } {
+    let recording = load(path)?
+    let calls = recording.calls.clone()
+    let command: Vec<str> = []
+    for word in JAIL { command.push(word.clone()) }
+    command.push(engine.clone())
+    command.push("engine")
+    let talk = converse(command, recording.request) catch { Fault { .. } => fail unrecorded("The engine did not finish") }
+    let result = try {
+        loop {
+            match listen(mut talk)? {
+                .Done { value } => break "{\"ok\":${value.encode()}}",
+                .Ask { action, args } => say(mut talk, recorded(mut calls, action, args)?),
+            }
+        }
+    }
+    hang_up(move talk)
+    let actual = match result {
+        .Ok(value) => value,
+        .Err(f) => match f.kind {
+            "lost" => fail unrecorded("The engine did not finish"),
+            "different" | "incomplete" => fail f,
+            _ => outcome_of(f),
+        },
+    }
+    for call in calls { if listing(EFFECTS[..], call.action) { fail diverged("Missing effect ${call.ask}") } }
+    let found = plain(parse(std.bytes.of_str(actual).view_of()) ?? std.json.Value.Null)
+    let wanted = plain(recording.end)
+    if found != wanted { fail diverged("Outcome $found instead of $wanted") }
+}
+
+/// Lets an engine without network or write access repeat recorded decisions.
+priv fn replay(paths: Vec<str>, engine: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Fault } {
+    let chosen = if engine.is_empty() {
+        std.sys.Fs.read_link("/proc/self/exe") catch { e => fail stop("Cannot find the engine: ${trouble(e)}") }
+    } else { engine.clone() }
+    let trial: Vec<str> = []
+    for i in 1..JAIL.len { trial.push(JAIL[i].clone()) }
+    trial.push("/usr/bin/true")
+    require(feed(JAIL[0], trial, [], 65_536, 60)?.code == .Some(0), "Cannot start the sandbox")?
+    let rows: Vec<str> = []
+    let same = true
+    for path in paths {
+        let (result, detail) = match try compare(path, chosen) {
+            .Ok(_) => ("same", ""),
+            .Err(f) => (f.kind, f.reason),
+        }
+        if result != "same" { same = false }
+        rows.push("{\"trace\":${quoted(std.path.file_name(path) ?? path)},\"result\":${quoted(result)},\"detail\":${quoted(detail)}}")
+    }
+    say_out(std.json.format_pretty("[${std.text.join(rows, ",")}]") ?? "[]")
+    same
+}

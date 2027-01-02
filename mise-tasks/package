@@ -24,11 +24,10 @@ PROGRAMS = {
         "build": ["blood", "build", "--frozen", "-o"],
     },
     "mergeval": {
-        "sources": [f"apps/mergeval/{name}" for name in (".repo", "engine", "mergeval", "mise-tasks", "pyproject.toml")]
-        + ["libs/review"],
-        "members": ["apps/mergeval/engine", "libs/review"],
-        "version": "apps/mergeval/pyproject.toml",
-        "build": ["mise-tasks/bundle"],
+        "sources": [f"apps/mergeval/{name}" for name in (*BLOOD, "engine")] + ["libs/review", "package.lock"],
+        "members": ["apps/mergeval", "apps/mergeval/engine", "libs/review"],
+        "version": "apps/mergeval/package.blood",
+        "build": ["blood", "build", "--frozen", "-o"],
     },
     "socrates": {
         "sources": [f"apps/socrates/{name}" for name in (*BLOOD, "package.lock")],
@@ -63,7 +62,7 @@ def package(name, target, revision="HEAD"):
         artifact = Path(target).resolve() / f"{name}-{found[1]}-linux-x86_64"
         artifact.parent.mkdir(parents=True, exist_ok=True)
         built = Path(temp) / artifact.name
-        if (Path(temp) / "apps" / name / "package.lock").exists():
+        if any((Path(temp) / folder / "package.lock").exists() for folder in (".", f"apps/{name}")):
             subprocess.run(["blood", "pkg", "fetch"], cwd=Path(temp) / "apps" / name, stdout=sys.stderr, check=True)
         subprocess.run(
             [*program["build"], built],

@@ -159,7 +159,7 @@ def compare(path, engine):
         return replies.pop(0)
 
     try:
-        actual = {"ok": converse([*JAIL, engine.resolve()], request, answer)}
+        actual = {"ok": converse([*JAIL, engine.resolve(), "engine"], request, answer)}
     except Lost:
         raise Unrecorded("The engine did not finish") from None
     except (Stop, Retry) as error:
