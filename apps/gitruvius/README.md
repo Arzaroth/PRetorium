@@ -59,6 +59,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 `findings`, `incomplete` with a reason, or `skipped` if the review had no file to read. The exit statuses are 0, 1, 2
 and 3 in that order. It applies the same [rules](../../contracts/review/README.md#the-shared-reader) as Mergeval. A
 follow-up needs a full review before it, and a review stops counting after the PR moves to an older base.
+`moved` means that the head or the base changed during the command, so ask again. GitHub lists at most 250 commits of a PR.
+In a longer one, a follow-up after the last listed commit is `incomplete`.
 [`src/reader.blood`](src/reader.blood) is a copy of the [shared reader](../../libs/review/reader.blood).
 
 Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`

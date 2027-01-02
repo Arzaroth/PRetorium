@@ -21,7 +21,7 @@ class Evidence(Forge):
     def prepare(self, case):
         head = case.get("head_after_read", HEAD)
         target = case.get("target", {"merge_base": VALUES["$BASE"]})
-        self.request = {"head": {"sha": head}, "base": {"sha": TIP, "repo": {"id": 1}}}
+        self.request = {"head": {"sha": head}, "base": {"sha": TIP, "repo": {"id": 1, "name": "example"}}}
         self.answers = {
             f"{REPO}/pulls/1": self.request,
             f"{REPO}/pulls/1/commits?per_page=100": [{"sha": sha} for sha in ("9" * 40, PREVIOUS, head)],
@@ -69,13 +69,16 @@ class Evidence(Forge):
     def test_both_published_names(self):
         for name in NAMES:
             self.prepare(next(contract.evidence(name)))
+            self.answers |= {key.replace("example-owner/example", "Example-Owner/Example"): value for key, value in self.answers.items()}
+            self.assertIn("result=clear", self.ask("review", "evidence", "1", "--repo", "github.com/Example-Owner/Example", "--publisher", PUBLISHER))
             self.assertEqual(self.evidence(), f"head={HEAD}\nresult=clear\nscope=full\nfiles=3\nfindings=0\n")
 
     def test_what_changes_under_the_reader(self):
         cases = {case["id"]: case for case in contract.evidence(NAMES[0])}
         self.prepare(cases["full-review"])
-        self.answers[f"{REPO}/pulls/1"] = {"turns": [{"ok": self.request}, {"ok": self.request | {"head": {"sha": TIP}}}]}
-        self.assertEqual(self.evidence(code=2), f"head={HEAD}\nresult=incomplete\nreason=moved\n")
+        for change in ({"head": {"sha": TIP}}, {"base": self.request["base"] | {"sha": PREVIOUS}}):
+            self.answers[f"{REPO}/pulls/1"] = {"turns": [{"ok": self.request}, {"ok": self.request | change}]}
+            self.assertEqual(self.evidence(code=2), f"head={HEAD}\nresult=incomplete\nreason=moved\n")
         self.prepare(cases["delta-review"])
         self.answers[f"{REPO}/pulls/1/commits?per_page=100"] = [{"sha": HEAD}]
         self.assertEqual(self.evidence(code=2), f"head={HEAD}\nresult=incomplete\nreason=uncovered-range\n")
