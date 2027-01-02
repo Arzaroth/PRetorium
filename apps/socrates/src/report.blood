@@ -92,7 +92,7 @@ fn scope_line(p: Pull, r: str) -> str {
 }
 /// Repeats the facts of the report for a program. Its author and the commit status authenticate it.
 fn record(p: Pull, r: str) -> str {
-    if p.repo_id == 0 || list(r,"ranges").is_empty() { return "" }
+    if list(r,"ranges").is_empty() { return "" }
     let data = obj([num("version",1),kv("forge","github.com"),num("repository",p.repo_id),num("pull",p.id),kv("head",p.head),
         pair("ranges",get(r,"ranges")),num("attempt",number(r,"attempt")),num("files",number(r,"files")),
         num("excluded",number(r,"excluded")),num("findings",list(r,"comments").len())])

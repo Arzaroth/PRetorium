@@ -56,9 +56,8 @@ fn obtain(mut board: Board, mut row: Revision, home: str, p: Pull, file: str, st
         .Baseline => { request = change(change(request,"baseline_only","true"),"evidence_only","true") },
         .Initial => {},
         .Followup { previous } => {
-            request = change(request,"previous",q(previous))
             let origin = origin(state)
-            if origin != "" { request = change(request,"origin",q(origin)) }
+            if origin != "" { request = change(change(request,"previous",q(previous)),"origin",q(origin)) }
         },
     }
     let model = !yes(request,"baseline_only")

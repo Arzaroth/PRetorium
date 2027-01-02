@@ -84,7 +84,7 @@ priv fn worker(scenario: str, body: str) -> str needs { std.sys.Fs } fails { std
     if scenario == "silent" || scenario == "empty" {
         result = socrates.change(result,"comments","[]")
         result = if scenario == "silent" { socrates.change(result,"analysis","\"\"") }
-                 else { socrates.change(result,"skipped","true") }
+                 else { socrates.change(socrates.change(result,"skipped","true"),"files","0") }
     }
     if scenario == "moved" { result = socrates.change(result,"restarted","true") }
     "${result}\n200"
