@@ -1,0 +1,31 @@
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:8788 {
+	bind 127.0.0.1
+	root * {$MERGEVAL_WEB:/srv/mergeval/web}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
+	}
+	handle /data/status.json {
+		root * {$MERGEVAL_DATA:/srv/mergeval/data}
+		rewrite * /status.json
+		header Cache-Control no-store
+		file_server
+	}
+	@page path / /history /health /merges/*
+	handle @page {
+		rewrite * /index.html
+		file_server
+	}
+	handle /assets/* {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
