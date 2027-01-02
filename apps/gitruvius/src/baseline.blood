@@ -210,7 +210,7 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
         for old in retired {
             let module = (after(old, ".repo/") ?? "").replace(".py", "")
             let offered = name == ".repo/scenario.py" && module == "evidence"
-            let used = text.contains(old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && (near || !provided(names, old, module)) && text.lines().any({ line => imports(line, module) }))
+            let used = text.contains(old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }) && (near || !provided(names, old, module)))
             if used { out.push("$name uses $old"); break }
         }
     }
@@ -218,8 +218,8 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
 }
 
 /// Whether the project has a module of its own with the name of a retired one.
-priv fn provided(names: Vec<str>, old: str, module: str) -> bool {
-    names.any({ name => name != old && ("/$name".ends_with("/$module.py") || "/$name".contains("/$module/")) })
+priv fn provided(names: Vec<str>, old: str, module: str) -> bool needs { std.sys.Fs } {
+    names.any({ name => name != old && name.ends_with(".py") && !absent(name) && ("/$name".ends_with("/$module.py") || "/$name".contains("/$module/")) })
 }
 
 /// What a sync leaves in place of the recorded files that the templates no longer have.

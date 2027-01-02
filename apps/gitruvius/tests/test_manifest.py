@@ -100,6 +100,10 @@ class Manifest(Managed):
         self.write("README.md", "Run .repo/security.py\n")
         self.write("notes.py", "import security\n")
         self.write("tools/security.py", "x = 1\n")
+        self.write("docs/stack/README.md", "x\n")
+        self.write("old/stack.py", "x = 1\n")
+        self.git("add", "-A")
+        (self.repo / "old/stack.py").unlink()
         users = {
             ".repo/helper.py": ("import json, decisions as records\n", ".repo/decisions.py"),
             ".repo/test": ("python3 .repo/stack.py\n", ".repo/stack.py"),
@@ -212,3 +216,7 @@ class Manifest(Managed):
         (self.repo / ".repo/scan").mkdir()
         self.assertIn("owner/repo .repo/scan", audit(self.next, "owner/repo "))
         self.assertIn(MANIFEST, audit(SOURCE, "owner/repo "))
+        manifest = json.loads((self.repo / MANIFEST).read_text())
+        for name in ("../outside", "/etc/passwd", "a//b"):
+            self.write(MANIFEST, json.dumps(manifest | {"retired": {name: ""}}))
+            audit(self.next, f"Unsafe path {name}")

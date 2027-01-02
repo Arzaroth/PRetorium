@@ -101,7 +101,12 @@ priv fn local_state(root: str, names: Vec<str>) -> State needs { std.sys.Fs } fa
         files.insert(name.clone(), identity(data, runnable(path)))
     }
     let manifest = optional(root, MANIFEST)? ?? ""
-    let back = sorted_names(retired_by(manifest)).filter({ name => !absent("$root/$name") })
+    let back: Vec<str> = []
+    for name in sorted_names(retired_by(manifest)) {
+        require(!name.split("/").any({ part => part.is_empty() || part == "." || part == ".." }), "Unsafe path $name")?
+        let _ = inside_checkout(root, name)?
+        if !absent("$root/$name") { back.push(name.clone()) }
+    }
     State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest, back }
 }
 
