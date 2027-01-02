@@ -55,6 +55,7 @@ test "attempt ledger and delta" {
     let after_first = obj([pair("history",array([obj([kv("head",a),pair("ranges",array(first_range))])]))])
     let next = obj([kv("fork",b),kv("previous",a)])
     assert origin(after_first) == b && origin(published) == "" && origin("{}") == ""
+    assert origin(after_first.replace(span(b,a),span(b,c))) == "" && origin(after_first.replace(span(b,a),"[]")) == ""
     assert ranges(after_first,next,c) == [span(b,a),span(a,c)]
     assert ranges(after_first,change(next,"previous",q(b)),c).is_empty()
     assert ranges(published,next,c).is_empty() && ranges("{}",next,c).is_empty()

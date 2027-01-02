@@ -92,7 +92,9 @@ fn origin(state: str) -> str {
     let known = list(history[history.len()-1],"ranges")
     if known.is_empty() { return "" }
     let first = rows(known[0])
-    if first.is_empty() { "" } else { std.json.decode<str>(first[0]) ?? "" }
+    let last = rows(known[known.len()-1])
+    if first.len() != 2 || last.len() != 2 || last[1] != get(history[history.len()-1],"head") { return "" }
+    std.json.decode<str>(first[0]) ?? ""
 }
 
 fn complete(result: str, ok: bool, budget: u64) -> str {
