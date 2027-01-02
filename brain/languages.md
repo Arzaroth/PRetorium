@@ -20,7 +20,7 @@ live in skill directories and six validators ship inside the baseline assets.
 Import their regression cases with the behavior. A command can share code with
 other commands without preserving a one-script-per-command layout.
 
-| Source in the [skills reference](https://github.com/Arzaroth/skills/tree/e1654a3641ceb4c02f4290a104a343a63af4fb48/skills) | Helpers | Destination |
+| Source in the [skills reference](https://github.com/Arzaroth/skills/tree/581f2b0a39523310922a89d705e79e8e61bff9ec/skills) | Helpers | Destination |
 | --- | --- | --- |
 | babysit-pr | `ocr.py`, `classify.py`, `forge.py` | Shared review and forge libraries |
 | babysit-pr | `prctl.py`, `prwatch.py`, `claim_fix.py` | Gitruvius PR operations, observation and local fix claims |
