@@ -150,7 +150,9 @@ priv fn seconds(call: Call, name: str, usual: u64) -> u64 fails { Problem } {
     std.num.parse_u64(text) catch { _ => fail problem("Expected a number of seconds for $name") }
 }
 
-priv fn rest(seconds: u64) needs { std.sys.Clock } { std.time.sleep(std.time.Duration { ns: (seconds * 1000000000).to_i64() }) }
+priv fn rest(interval: u64, left: u64) needs { std.sys.Clock } {
+    std.time.sleep(std.time.Duration { ns: ((if left < interval { left } else { interval }) * 1000000000).to_i64() })
+}
 
 priv struct Poll { url: str, runs: Vec<Started> }
 
@@ -173,9 +175,10 @@ priv fn release_watch(call: Call) -> Report needs { std.sys.Env, std.sys.Process
         let found = poll(repo, tag) catch {
             Problem { message } => {
                 failures += 1
-                if failures == 3 { fail problem(message) }
+                let spent = (std.sys.Clock.now() - start) / 1000000000
+                if failures == 3 || spent >= timeout { fail problem(message) }
                 std.sys.Stdio.eprintln(message)
-                rest(interval)
+                rest(interval, timeout - spent)
                 continue
             }
         }
@@ -198,6 +201,6 @@ priv fn release_watch(call: Call) -> Report needs { std.sys.Env, std.sys.Process
             else { "t+${elapsed}s run ${going[0].status}" }
         )
         let limit = if runs.is_empty() && grace < timeout { grace } else { timeout }
-        rest(if limit - elapsed < interval { limit - elapsed } else { interval })
+        rest(interval, limit - elapsed)
     }
 }

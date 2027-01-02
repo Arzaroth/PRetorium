@@ -225,6 +225,7 @@ else:
         for runs, says in (("HTTP 500", "gh failed: HTTP 500"), ("{}", "unreadable answer"), ("{", "unreadable answer")):
             self.assertEqual(self.watch([runs, ""], code=1)[1].count(says), 3)
         self.assertEqual(self.watch([[], "HTTP 403"], code=1)[1].count("gh failed: HTTP 403"), 3)
+        self.assertEqual(self.watch(["HTTP 500", ""], args=("--repo", "a/b", "--timeout", "0"), code=1)[1].count("HTTP 500"), 1)
         self.assertIn("released", self.watch(["HTTP 502", ""], ["HTTP 502", ""], [[], "https://release"])[0])
         self.assertIn("Expected a number of seconds for --grace", self.watch([[], ""], args=("--repo", "a/b", "--grace", "x"), code=1)[1])
         for name in ("a", "a/b/c", "a/", "a/b?x", "../b c"):
