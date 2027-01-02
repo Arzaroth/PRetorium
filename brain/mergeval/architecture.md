@@ -19,7 +19,8 @@ the declared attempt ceiling and rejects decreases. It cannot count reviews perf
 outside it. Hosted OCR additionally requires the publisher's statuses and a
 complete report that agrees with them, as decided by the
 [shared reader](../../contracts/review/README.md#the-shared-reader). A follow-up counts
-only if the commit it starts from belongs to the PR and has a full review.
+only if the commit it starts from belongs to the PR and has a full review. If the report
+has a [record](../../contracts/review/README.md#the-record), the PR must not contain commits older than the reviewed range.
 CodeRabbit requires an explicit head verdict when configured. A corrective head
 without current evidence stays out of automated merging. GitHub enforces branch rules
 again. The App must never have a bypass.

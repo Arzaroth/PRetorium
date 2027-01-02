@@ -3,12 +3,14 @@ namespace reader
 @derive(std.Json)
 priv struct Case { subject: review.Subject, statuses: Vec<review.Status>, comments: Vec<review.Comment>, ancestor: Vec<review.Status> }
 
+priv fn origin(found: review.Review) -> str { if found.origin.is_empty() { "" } else { " from ${found.origin}" } }
+
 priv fn answer(case: Case) -> str {
     match review.read(case.subject, case.statuses, case.comments) {
-        .Full(found) => "full ${found.findings}"
+        .Full(found) => "full ${found.findings}${origin(found)}"
         .Delta(found) => {
             if !review.published(case.subject.publisher, case.ancestor) { return "uncovered-range" }
-            "delta ${found.findings} ${found.start}"
+            "delta ${found.findings} ${found.start}${origin(found)}"
         }
         .Rejected(reason) => reason
     }

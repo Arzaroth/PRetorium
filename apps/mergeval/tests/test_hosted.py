@@ -6,7 +6,7 @@ import pytest
 from mergeval.gates import snapshot
 from mergeval.policy import Stop
 
-from .fake import HEAD, Fake
+from .fake import BASE, HEAD, Fake
 from .test_policy import policy
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -68,6 +68,13 @@ def gate(case):
             if row["commit"] == HEAD
         ),
     ]
+    target = case.get("target", dict(merge_base=VALUES["$BASE"]))
+    fork = target["merge_base"]
+    branch = f"/compare/{BASE}...{HEAD}?per_page=1"
+    api.paths[branch] = dict(merge_base_commit=dict(sha=fork))
+    if "relation" in target:
+        span = f"/compare/{VALUES['$BASE']}...{fork}?per_page=1"
+        api.paths[span] = dict(status=target["relation"])
     api.paths["/issues/1/comments?per_page=100"] = [
         dict(user=dict(login=row["author"]), body=row["body"])
         for row in case["comments"]

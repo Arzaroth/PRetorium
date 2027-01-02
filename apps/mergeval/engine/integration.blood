@@ -78,7 +78,7 @@ priv fn snapshot(p: Policy, n: u64, head: str) -> Snapshot needs { std.sys.Stdio
     require(text(workflow, "type")? == "file" && text(workflow, "sha")? == p.workflow_blob, "Target workflow changed, audit before enrolling")?
     checks(p, head)?
     let tree = sha(text(get(commit, "tree")?, "sha")?)?
-    Snapshot { base: refs.base.clone(), candidate: refs.candidate.clone(), tree, feedback: feedback(p, n, head)? }
+    Snapshot { base: refs.base.clone(), candidate: refs.candidate.clone(), tree, feedback: feedback(p, n, refs.base, head)? }
 }
 
 priv fn validated(p: Policy, row: std.json.Value) -> bool needs { std.sys.Stdio } fails { Fault } {

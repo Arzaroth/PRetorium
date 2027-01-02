@@ -7,7 +7,10 @@
       "full-review-last-attempt",
       "delta-review",
       "delta-review-findings",
-      "replayed-event"
+      "replayed-event",
+      "record-full",
+      "record-delta",
+      "record-base-advanced"
     ],
     "reviewer_names": ["sOCRates"],
     "effect": "blocks",
@@ -70,7 +73,11 @@
   },
   {
     "program": "mergeval",
-    "cases": ["follow-up-without-supported-files", "follow-up-without-supported-files-unspent"],
+    "cases": [
+      "follow-up-without-supported-files",
+      "follow-up-without-supported-files-unspent",
+      "record-empty-follow-up"
+    ],
     "reviewer_names": ["sOCRates", "Open Code Review"],
     "effect": "blocks",
     "why": "The engine refuses every report with a skip notice, even when an earlier full review covers the rest of the PR.",
@@ -78,10 +85,48 @@
   },
   {
     "program": "skills",
-    "cases": ["follow-up-without-supported-files", "follow-up-without-supported-files-unspent"],
+    "cases": [
+      "follow-up-without-supported-files",
+      "follow-up-without-supported-files-unspent",
+      "record-empty-follow-up"
+    ],
     "reviewer_names": ["sOCRates", "Open Code Review"],
     "effect": "blocks",
     "why": "The reader treats a report without reviewed files as incomplete.",
     "change": "Accept an empty follow-up that starts from a full review."
+  },
+  {
+    "program": "mergeval",
+    "cases": [
+      "record-retargeted",
+      "record-namesake",
+      "record-another-forge",
+      "record-unknown-version",
+      "record-contradicts-report",
+      "record-hides-delta",
+      "record-broken-chain",
+      "record-repeated"
+    ],
+    "reviewer_names": ["Open Code Review"],
+    "effect": "accepts",
+    "why": "The record did not exist when this reader was written, so it ignores every contradiction in it.",
+    "change": "Read the record when there is one. Compare it with the report, the subject and the current base."
+  },
+  {
+    "program": "skills",
+    "cases": [
+      "record-retargeted",
+      "record-namesake",
+      "record-another-forge",
+      "record-unknown-version",
+      "record-contradicts-report",
+      "record-hides-delta",
+      "record-broken-chain",
+      "record-repeated"
+    ],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "accepts",
+    "why": "The record did not exist when this reader was written, so it ignores every contradiction in it.",
+    "change": "Read the record when there is one. Compare it with the report, the subject and the current base."
   }
 ]

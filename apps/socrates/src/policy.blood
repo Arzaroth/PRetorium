@@ -72,6 +72,31 @@ fn reserve(state: str, pending: str, head: str) -> str {
     change(change(change(state,"worker_502",""),"budget_stop",""),"attempted",array(turns))
 }
 
+/// The commits the published reviews cover, oldest first. Empty if an older ledger cannot tell.
+fn ranges(state: str, result: str, head: str) -> Vec<str> {
+    let previous = text(result,"previous")
+    let fork = text(result,"fork")
+    if previous == "" { return if sha(fork) { [array([q(fork),q(head)])] } else { [] } }
+    let history = list(state,"history")
+    if history.is_empty() { return [] }
+    let known = list(history[history.len()-1],"ranges")
+    if known.is_empty() || rows(known[known.len()-1]).len() != 2 || rows(known[known.len()-1])[1] != q(previous) { return [] }
+    known.push(array([q(previous),q(head)]))
+    known
+}
+
+/// Where the published reviews start. Empty if an older ledger cannot tell.
+fn origin(state: str) -> str {
+    let history = list(state,"history")
+    if history.is_empty() { return "" }
+    let known = list(history[history.len()-1],"ranges")
+    if known.is_empty() { return "" }
+    let first = rows(known[0])
+    let last = rows(known[known.len()-1])
+    if first.len() != 2 || last.len() != 2 || last[1] != get(history[history.len()-1],"head") { return "" }
+    std.json.decode<str>(first[0]) ?? ""
+}
+
 fn complete(result: str, ok: bool, budget: u64) -> str {
     let manifest = get(result,"manifest")
     let cov = get(manifest,"coverage")
