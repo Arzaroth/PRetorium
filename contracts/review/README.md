@@ -17,7 +17,8 @@ evidence is genuine, current and complete. `eligible` asks whether it
 satisfies the review requirement once every other merge gate has passed.
 Findings do not change either answer. Open discussions, consent and CI are
 separate gates. `attempts_used` counts model executions, including failures.
-Values such as `$HEAD` resolve from the `values` table. Statuses are
+A case with `producer` set to `workspace` holds text that only the publisher in this
+repository writes. Values such as `$HEAD` resolve from the `values` table. Statuses are
 listed newest first, as GitHub returns them.
 
 Run `mise run replay` to fetch the frozen revisions into a temporary directory
@@ -36,6 +37,8 @@ commit it starts from. The caller has to fetch that commit's statuses and ask
 `published` whether they show a full review. Mergeval does both before a merge.
 [One test](../../tests/contracts/test_reader.py) gives every case to the reader and
 [another](../../apps/mergeval/tests/test_hosted.py) sends them through Mergeval's merge gate.
+[A third](../../tests/contracts/test_producer.py) checks that the sOCRates in this repository
+writes the reports they expect.
 
 ## Limits
 

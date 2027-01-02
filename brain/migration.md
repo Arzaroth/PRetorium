@@ -45,6 +45,7 @@ The [publisher](https://github.com/Arzaroth/sOCRates/blob/83f67f09a50b48e7fba602
 | Successful current report with either heading, correct issuer, marker and trusted status | Recognize the review. Evaluate all other gates independently. |
 | Heading inside quoted or untrusted text, wrong author, repo, PR or head, malformed marker | Reject as evidence. |
 | Skipped, missing, failed, incomplete, conflicting or baseline-only result | Block a required review. A failed execution consumes an attempt. |
+| No reviewable file in the range | Spend no attempt and record no reviewed commit. Block a first review. Accept a follow-up that starts from a full review. |
 | Replayed event, delayed result for a previous head, new push during evaluation | Deduplicate by execution ID. Re-read the current head. Never apply stale approval. |
 | First execution failed without publishing a review, then a legitimate full review on the last attempt | Count both attempts. Recognize the full scope and no remaining follow-up. |
 | Corrective push after a published first review | Require evidence of the exact delta from the reviewed ancestor. Never count that as a fresh review of earlier findings. |

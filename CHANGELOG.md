@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- sOCRates no longer spends a review attempt when a range has no reviewable file. A documentation commit after a full review keeps the PR mergeable.
 - Mergeval reads the complete hosted review under both published names. Truncated, contradictory, quoted and outdated reports no longer count. The live service is unchanged.
 - Imported the Mergeval service and dashboard with their history. The PR comparison measures the programs a change touches. The merge workflows stay with the live service.
 - Imported the sOCRates service and dashboard with their history. Root CI runs their complete check. The live service still deploys from its own repository.
