@@ -339,7 +339,7 @@ class Watch(State):
         self.answers["graphql"] = {"fail": "HTTP 401"}
         self.assertEqual(self.watch("--interval", "0", code=2), "verdict=giveup reason=forge_error error='gh failed: HTTP 401' repo=github.com/owner/name\n")
         self.assertEqual(self.watch("--timeout", "0", code=3), "verdict=still_waiting elapsed=0s repo=github.com/owner/name\n")
-        self.answers["graphql"] = {"turns": [{"ok": pull(baseRef={"target": {"oid": tip}})} for tip in (TIP, OTHER)]}
+        self.answers["graphql"] = {"turns": [{"ok": pull(baseRef={"target": {"oid": tip}})} for tip in (TIP, OTHER, TIP)]}
         self.assertIn("still_waiting", self.watch("--timeout", "1", "--interval", "0", code=3))
 
     def test_refusals(self):

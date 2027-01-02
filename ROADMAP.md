@@ -32,7 +32,7 @@ for the source ledger, parity cases, cutover sequence and rollback.
 ## M3 - Complete the Blood implementation
 
 - [x] Replace the Mergeval adapter with tested system interfaces. Demonstrate equivalent persistence, authentication, credential isolation and recovery under deterministic failure schedules.
-- [ ] Verify all four programs build cleanly, work with existing CI and run without production Python. Qualify proposed checkers against trusted references, including the [missing-test case](brain/architecture/platform.md#how-pretorium-checks-itself).
+- [x] Verify all four programs build cleanly, work with existing CI and run without production Python. Qualify proposed checkers against trusted references, including the [missing-test case](brain/architecture/platform.md#how-pretorium-checks-itself).
 
 ## M4 - Rehearse the complete cutover
 
