@@ -8,7 +8,7 @@
 
 **When** 2027-01-02
 
-**What** sOCRates reads approved baselines from `SOCRATES_PINS`, next to the two built-in profiles. Each one names every managed file with its mode and Git object, and the files that must be absent. `SOCRATES_BASELINES` still assigns a profile to each repository. Publisher and worker get the same value, and the worker uses only the paths.
+**What** sOCRates reads approved baselines from `SOCRATES_PINS`, next to the two built-in profiles. Each one names every managed file with its mode and Git object, and the files that must be absent. `SOCRATES_BASELINES` still assigns a profile to each repository. Publisher and worker get the same value, and the worker uses only the paths. A file that must be absent passes only if the worker reports that it looked for it.
 
 **Why** The approved objects were compiled into the program. A project on the pinned tools would have failed `OCR / baseline` until someone rebuilt and deployed sOCRates, and the objects contain the digests of the released tools, so they cannot be known in advance.
 

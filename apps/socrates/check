@@ -11,7 +11,7 @@ blood build --frozen --dev --symbols -o target/measured
 blood build socrates.fixture.main --dev --frozen -o target/fixture
 blood build socrates.integration.main --dev --frozen -o target/integration
 blood build socrates.replay.main --dev --frozen -o target/replay
-tests/run target/measured target/fixture target/integration target/replay
+FORMER='' tests/run target/measured target/fixture target/integration target/replay
 FORMER=target/socrates tests/run target/measured target/fixture target/integration target/replay
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build

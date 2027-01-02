@@ -11,13 +11,19 @@ fn keys(doc: str) -> Vec<str> {
     }
 }
 fn baseline(home: str, head: str) -> str needs { std.sys.Env, std.sys.Process } fails { Problem } {
-    let args: Vec<str> = ["--literal-pathspecs","ls-tree",head.clone(),"--"]
-    for path in managed(setting("PINS")) { args.push(path.clone()) }
+    let args: Vec<str> = ["--literal-pathspecs","ls-tree","-z",head.clone(),"--"]
+    let asked = managed(setting("PINS"))
+    for path in keys(pins()) { args.push(path.clone()) }
+    for path in asked { args.push(path.clone()) }
     let entries: Vec<str> = []
-    for row in git(home,args)?.lines() {
-        let cols = row.split("\t")
-        if cols.len() == 2 { entries.push(kv(cols[1],cols[0])) }
+    let found: Vec<str> = []
+    for row in git(home,args)?.split("\0") {
+        let end = row.find("\t") catch { std.NotFound => continue }
+        let path = row[end+1..row.len()].clone()
+        entries.push(kv(path,row[0..end]))
+        found.push(path)
     }
+    for path in asked { if !has(found,path) { entries.push(kv(path,"")) } }
     obj(entries)
 }
 fn patch(home: str, base: str, head: str, path: str, context: str) -> str needs { std.sys.Process } fails { Problem } {

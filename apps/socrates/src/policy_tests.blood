@@ -25,13 +25,17 @@ test "the operator can approve more baselines" {
     let profile = obj([kv(".repo/baseline.json","100644 blob ${object}"),kv("mise-tasks/scan","100755 blob ${object}"),kv(".repo/scan","")])
     let approved = approved_pins(obj([pair("pinned",profile)]))?
     let scope: Vec<str> = ["demo","sample"]
-    assert approved_pins("")? == "{}" && managed("") == keys(pins())
+    assert approved_pins("")? == "{}" && managed("").is_empty()
     assert repository_pins("demo",scope,"demo=pinned,sample=grouped",approved)? == profile
     assert repository_pins("sample",scope,"demo=pinned,sample=grouped",approved)? == repository_pins("sample",scope,"sample=grouped","")?
     assert (repository_pins("demo",scope,"demo=pinned","") ?? "refused") == "refused"
     let paths = managed(approved)
-    assert paths.len() == keys(pins()).len()+1 && paths[paths.len()-1] == "mise-tasks/scan"
-    for (from,to) in [("pinned","grouped"),("pinned","a b"),(".repo/baseline.json","other"),(object,"short"),("100755","120000"),("mise-tasks/scan","--help"),("\"\"}","null}"),("}}","}")] {
+    assert paths == keys(profile)
+    assert (repository_pins("demo",scope,"demo=pinned,demo=standard",approved) ?? "refused") == "refused"
+    assert unapproved(profile,profile).is_empty() && unapproved(profile,"{}") == keys(profile)
+    assert unapproved(profile,change(profile,".repo/scan",q("100755 blob ${object}"))) == [".repo/scan"]
+    assert unapproved(profile,profile.replace("\".repo/scan\"","\"other\"")) == [".repo/scan"]
+    for (from,to) in [("pinned","grouped"),("pinned","a b"),(".repo/baseline.json","other"),("mise-tasks/scan",".repo/scan"),(object,"short"),("100755","120000"),("\"\"}","null}"),("}}","}")] {
         assert (approved_pins(approved.replace(from,to)) ?? "refused") == "refused"
     }
     for bad in ["[]","1",join(["{",pair("a",profile),",",pair("a",profile),"}"]),"{\"a\":1}"] { assert (approved_pins(bad) ?? "refused") == "refused" }

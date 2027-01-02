@@ -11,10 +11,12 @@ fn approved_pins(doc: str) -> str fails { Problem } {
         let profile = get(doc,name)
         let paths = keys(profile)
         if !component(name) || built_in(name) || has(names,name) || !profile.starts_with("{") || text(profile,".repo/baseline.json").is_empty() { fail problem("Invalid SOCRATES_PINS") }
+        let seen: Vec<str> = []
         for path in paths {
             let pin = text(profile,path)
             let object = after_mode(pin)
-            if path.is_empty() || path.starts_with("-") || (get(profile,path) != "\"\"" && !sha(object)) { fail problem("Invalid SOCRATES_PINS") }
+            if path.is_empty() || has(seen,path) || (get(profile,path) != "\"\"" && !sha(object)) { fail problem("Invalid SOCRATES_PINS") }
+            seen.push(path.clone())
         }
         names.push(name.clone())
     }
@@ -23,10 +25,16 @@ fn approved_pins(doc: str) -> str fails { Problem } {
 fn after_mode(pin: str) -> str {
     if pin.starts_with("100644 blob ") || pin.starts_with("100755 blob ") { pin[12..pin.len()].clone() } else { "" }
 }
+/// The paths of the operator's own profiles.
 fn managed(approved: str) -> Vec<str> {
-    let paths = keys(pins())
+    let paths: Vec<str> = []
     for name in keys(approved) { for path in keys(get(approved,name)) { if !has(paths,path) { paths.push(path.clone()) } } }
     paths
+}
+/// The paths that differ. A file that must be absent counts only if the worker looked for it.
+fn unapproved(expected: str, entries: str) -> Vec<str> {
+    let reported = keys(entries)
+    keys(expected).filter({ path => text(expected,path) != text(entries,path) || (text(expected,path).is_empty() && !has(reported,path)) })
 }
 fn repository_pins(repo: str, scope: Vec<str>, settings: str, approved: str) -> str fails { Problem } {
     let expected = pins()
@@ -39,7 +47,7 @@ fn repository_pins(repo: str, scope: Vec<str>, settings: str, approved: str) -> 
         }
         seen.push(fields[0].clone())
         if fields[0] != repo { continue }
-        if !built_in(fields[1]) { return get(approved,fields[1]) }
+        if !built_in(fields[1]) { expected = get(approved,fields[1]); continue }
         let grouped = fields[1] == "grouped"
         let checks = if grouped { "945e3db5441d423e4ed637fd2af1d481961907c5" } else { "014bfe19a7d30b5b41dd9b794f630b3b2e0182af" }
         let evidence = if grouped { "23adfbde7723c4f1adae27a39b65d2e587fb4fbf" } else { "fa8b19eea5e7c330e7edaaee2a466e386a19f860" }
