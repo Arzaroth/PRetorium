@@ -1,0 +1,122 @@
+namespace gitruvius
+
+priv struct Problem { message: str }
+
+priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
+
+priv fn require(condition: bool, message: str) fails { Problem } {
+    if !condition { fail problem(message) }
+}
+
+priv fn run(program: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Problem } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.timeout_ns = 300000000000
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("$program is unavailable") }
+    if out.timed_out { fail problem("$program did not finish") }
+    out
+}
+
+priv fn git(args: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    let out = run("git", args)?
+    if out.status != (.Code { code: 0 }) { fail problem("git ${args[0]} failed: ${out.stderr.trim()}") }
+    out.stdout
+}
+
+priv fn split(listing: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for name in listing.split("\0") { if !name.is_empty() { names.push(name.clone()) } }
+    names
+}
+
+priv fn listed(args: Vec<str>) -> Set<str> needs { std.sys.Process } fails { Problem } {
+    let names: Set<str> = Set.new()
+    for name in split(git(args)?) { let _ = names.insert(name.clone()) }
+    names
+}
+
+priv fn sorted(names: Set<str>) -> Vec<str> {
+    let out = names.items()
+    out.sort()
+    out
+}
+
+priv fn kind(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let info = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
+    .Some(info.kind)
+}
+
+/// Whether the path is a regular file that no symbolic link leads to.
+priv fn direct(path: str) -> bool needs { std.sys.Fs } {
+    unlinked(path) && kind(path) == .Some(.File)
+}
+
+priv fn unlinked(path: str) -> bool needs { std.sys.Fs } {
+    let at = ""
+    for part in path.split("/") {
+        if part.is_empty() || part == "." || part == ".." { return false }
+        at = if at.is_empty() { part.clone() } else { "$at/$part" }
+        if kind(at) == .Some(.Symlink) { return false }
+    }
+    true
+}
+
+/// Whether the path leads to a regular file, directly or through links.
+priv fn regular(path: str) -> bool needs { std.sys.Fs } {
+    let target = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }
+    kind(target) == .Some(.File)
+}
+
+priv fn lossy(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
+    std.text.from_utf8_lossy(data)
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let text = std.sys.Fs.read_text(path) catch { _ => fail problem("Cannot read $path") }
+    text.replace("\r\n", "\n").replace("\r", "\n")
+}
+
+priv fn lettered(c: std.text.Char) -> bool { c == '_' || std.text.is_alphanumeric(c) }
+
+/// Whether the character that starts here belongs to a word.
+priv fn word(text: str, at: u64) -> bool { at < text.len() && lettered(std.text.decode_char(text, at).c) }
+
+priv fn inside(text: str, at: u64) -> bool { at > 0 && word(text, text.floor_char_boundary(at - 1)) }
+
+priv fn fold(text: str) -> str {
+    let out = ""
+    for c in text.chars() { std.text.push_char(mut out, std.text.fold_char(c)) }
+    out.replace("ß", "ss")
+}
+
+/// The text between quotes, as the frozen helpers print it.
+priv fn quoted(text: str) -> str {
+    let mark = if text.contains("'") && !text.contains("\"") { "\"" } else { "'" }
+    let body = ""
+    for c in text.chars() {
+        if c == '\\' || (c == '\'' && mark == "'") { body.push("\\") }
+        if c == '\n' { body.push("\\n") } else if c == '\r' { body.push("\\r") } else if c == '\t' { body.push("\\t") }
+        else if c < 32 || c == 127 { body.push("\\x${std.text.to_hex([c.to_u8()])}") }
+        else { std.text.push_char(mut body, c) }
+    }
+    "$mark$body$mark"
+}
+
+priv fn digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }
+
+priv fn digits(text: str) -> bool {
+    for i in 0..text.len() { if !digit(text.byte(i)) { return false } }
+    !text.is_empty()
+}
+
+priv fn blank(byte: u8) -> bool { byte == ' ' || byte == '\t' }
+
+priv fn after(text: str, start: str) -> Option<str> {
+    if text.starts_with(start) { .Some(text[start.len()..].clone()) } else { .None }
+}
+
+priv fn position(text: str, part: str, start: u64) -> Option<u64> {
+    let at = text.find_from(part, start) catch { NotFound { .. } => return .None }
+    .Some(at)
+}

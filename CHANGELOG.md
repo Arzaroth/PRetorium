@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Gitruvius with the commands for decision records, reviewer limits and baseline integrity. They answer like the scripts they will replace.
 - sOCRates posts a lost review status again on its next scan. Mergeval's dashboard shows a merge that GitHub has not confirmed.
 - Mergeval and sOCRates can record their decisions. A replay compares another version on the same input without network access. Recording is off by default.
 - `mise run package` builds one program from its own sources and prints its version and digest.

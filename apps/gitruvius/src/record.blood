@@ -1,0 +1,164 @@
+namespace gitruvius
+
+priv const ROOT: str = "brain/decisions"
+priv const GUIDE: str = "$ROOT/README.md"
+priv const RETIRED: str = "$ROOT/INDEX.md"
+priv const LEGACY: str = "$ROOT.md"
+
+priv struct Record {
+    key: str
+    title: str
+    path: str
+    text: str
+    fields: Map<str, str>
+    covers: Set<str>
+}
+
+priv fn field(row: Record, name: str) -> str { row.fields.get_cloned(name) ?? "" }
+
+priv fn active(row: Record) -> bool { field(row, "Status") == "active" }
+
+priv fn fields() -> Vec<str> { ["Kind", "Status", "Who", "When", "What", "Why", "Where", "Tests", "Evidence", "Revisit"] }
+
+priv fn dated(key: str) -> bool {
+    let .Some(rest) = after(key, "DEC-") else { return false }
+    let parts = rest.split("-")
+    if parts.len() != 2 || parts[0].len() != 8 || !digits(parts[0]) || parts[1].len() != 6 { return false }
+    for i in 0..6 {
+        let c = parts[1].byte(i)
+        if !digit(c) && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+priv fn identifier(key: str) -> bool {
+    if dated(key) { return true }
+    let .Some(number) = after(key, "DEC-") else { return false }
+    number.len() >= 4 && digits(number)
+}
+
+priv fn slug(text: str) -> bool {
+    for part in text.split("-") {
+        if part.is_empty() { return false }
+        for i in 0..part.len() {
+            let c = part.byte(i)
+            if !digit(c) && !(c >= 'a' && c <= 'z') { return false }
+        }
+    }
+    true
+}
+
+priv fn calendar(year: str, month: str, day: str) -> bool {
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 || !digits("$year$month$day") { return false }
+    let y = std.num.parse_u64(year) ?? 0
+    let m = std.num.parse_u64(month) ?? 0
+    let d = std.num.parse_u64(day) ?? 0
+    if y == 0 || m == 0 || m > 12 || d == 0 { return false }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+    let days: Vec<u64> = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    d <= days[m - 1]
+}
+
+priv fn iso(date: str) -> bool {
+    let parts = date.split("-")
+    parts.len() == 3 && calendar(parts[0], parts[1], parts[2])
+}
+
+/// The name and value of a `**Name** value` line.
+priv fn labelled(line: str) -> Option<(str, str)> {
+    let .Some(rest) = after(line, "**") else { return .None }
+    let .Some(end) = position(rest, "**", 0) else { return .None }
+    let name = rest[0..end].clone()
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { return .None }
+    }
+    let value = rest[end + 2..].clone()
+    if name.is_empty() || value.len() < 2 || !blank(value.byte(0)) { return .None }
+    .Some((name, value.trim().clone()))
+}
+
+priv fn read_fields(path: str, text: str) -> Map<str, str> fails { Problem } {
+    let found: Map<str, str> = Map.new()
+    for line in text.split("\n") {
+        let .Some((name, value)) = labelled(line) else { continue }
+        require(!found.contains(name), "$path: duplicate $name")?
+        for reserved in ["path", "text", "title", "covers"] { require(name != reserved, "$path: reserved field $name")? }
+        found.insert(name, value)
+    }
+    found
+}
+
+priv fn filename(key: str, path: str) -> bool {
+    let .Some(rest) = after(path, "$ROOT/$key-") else { return false }
+    if !rest.ends_with(".md") || rest.len() < 4 || rest.byte(0) == '-' { return false }
+    for i in 0..rest.len() - 3 {
+        let c = rest.byte(i)
+        if c != '-' && !digit(c) && !(c >= 'a' && c <= 'z') { return false }
+    }
+    true
+}
+
+priv fn parse_record(path: str) -> Record needs { std.sys.Fs } fails { Problem } {
+    let text = read(path)?
+    let words = text.split("\n")[0].split(" ")
+    let key = if words.len() > 2 && words[0] == "#" && !words[2].trim_start().is_empty() && words[2].trim_start() == words[2] { words[1].clone() } else { "" }
+    require(identifier(key) && filename(key, path), "$path: expected # DEC-<id> Title matching filename")?
+    if dated(key) { require(calendar(key[4..8].clone(), key[8..10].clone(), key[10..12].clone()), "$path: invalid date in $key")? }
+    let found = read_fields(path, text)?
+    let required = fields()
+    if found.get_cloned("Kind") == .Some("ADR") { required.push("Alternatives"); required.push("Consequences") }
+    for name in required {
+        let value = std.text.lower(found.get_cloned(name) ?? "")
+        for gap in ["", "todo", "tbd", "?", "-"] { require(value != gap, "$path: missing $name")? }
+    }
+    let kind = found.get_cloned("Kind") ?? ""
+    require(kind == "ADR" || kind == "Rule", "$path: expected ADR or Rule")?
+    let status = found.get_cloned("Status") ?? ""
+    require(status == "active" || status == "superseded", "$path: invalid status")?
+    let when = found.get_cloned("When") ?? ""
+    if when == "unknown" { require(std.text.lower(found.get_cloned("Evidence") ?? "") != "unknown", "$path: cite historical evidence")? }
+    else { require(iso(when), "$path: invalid date $when, expected YYYY-MM-DD")? }
+    let title = text.split("\n")[0][key.len() + 3..].clone()
+    Record { key, title, path: path.clone(), text, fields: found, covers: Set.new() }
+}
+
+priv struct Reference { name: str, symbol: str }
+
+priv fn references(value: str) -> Vec<Reference> fails { Problem } {
+    let found: Vec<Reference> = []
+    let at: u64 = 0
+    loop {
+        let .Some(start) = position(value, "`", at) else { return found }
+        let .Some(end) = position(value, "`", start + 1) else { return found }
+        at = end
+        if end == start + 1 { continue }
+        let item = value[start + 1..end].clone()
+        let hash = position(item, "#", 0) ?? item.len()
+        let symbol = if hash < item.len() { item[hash + 1..].clone() } else { "" }
+        require(symbol.is_empty() || symbolic(symbol), "Invalid symbol in `$item`")?
+        found.push(Reference { name: item[0..hash].clone(), symbol })
+        at = end + 1
+    }
+}
+
+priv fn names(symbol: str) -> Vec<str> { symbol.replace("::", ".").split(".") }
+
+priv fn symbolic(symbol: str) -> bool {
+    for part in names(symbol) {
+        if part.is_empty() || digit(part.byte(0)) || part.byte(0) >= 128 { return false }
+        for c in part.chars() { if !lettered(c) { return false } }
+    }
+    true
+}
+
+/// Whether the text contains the word with no word character on either side.
+priv fn mentions(text: str, name: str) -> bool {
+    let at: u64 = 0
+    loop {
+        let .Some(start) = position(text, name, at) else { return false }
+        let end = start + name.len()
+        if !inside(text, start) && !word(text, end) { return true }
+        at = start + 1
+    }
+}

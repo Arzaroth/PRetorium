@@ -6,6 +6,7 @@
   "brain/socrates/reviews.md": ["apps/socrates/src/*.blood", "apps/socrates/testkit/*.blood", ".repo/scenario.py", ".opencodereview/rule.json"],
   "apps/socrates/README.md": ["apps/socrates/check"],
   "apps/tarsci/README.md": ["apps/tarsci/src/*", "apps/tarsci/package.blood", "apps/tarsci/check"],
+  "apps/gitruvius/README.md": ["apps/gitruvius/src/*", "apps/gitruvius/package.blood", "apps/gitruvius/check"],
   "brain/architecture/platform.md": ["workspace.blood", "mise-tasks/package", "tests/packages/*"],
   "brain/mergeval/architecture.md": ["apps/mergeval/mergeval/**", "apps/mergeval/engine/**"],
   "brain/mergeval/dashboard.md": ["apps/mergeval/dashboard/**", "apps/mergeval/mergeval/queue.py", "apps/mergeval/mergeval/recovery.py", "apps/mergeval/mergeval/capacity.py"],

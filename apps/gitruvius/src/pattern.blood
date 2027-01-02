@@ -1,0 +1,49 @@
+namespace gitruvius
+
+priv fn wildcard(name: str) -> bool { name.contains("*") || name.contains("?") }
+
+priv fn check_pattern(name: str) fails { Problem } {
+    let segments = name.split("/")
+    let named = false
+    for c in segments[0].chars() { if c == '-' || lettered(c) { named = true } }
+    require(named && !segments[0].contains("**"), "Pattern `$name` must start with a named file or directory")?
+    for segment in segments { require(segment == "**" || !segment.contains("**"), "Use ** as a whole path segment in `$name`")? }
+}
+
+priv fn fits(pattern: str, name: str) -> bool {
+    if !wildcard(pattern) { return pattern == name }
+    let rule = points(pattern)
+    let text = points(name)
+    let reached = Vec.filled<bool>(text.len() + 1, false)
+    reached[0] = true
+    for c in rule {
+        let before = reached.clone()
+        for j in 0..text.len() + 1 {
+            reached[j] = if c == '*' { before[j] || (j > 0 && reached[j - 1]) }
+            else { j > 0 && before[j - 1] && (c == '?' || c == text[j - 1]) }
+        }
+    }
+    reached[text.len()]
+}
+
+priv fn points(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in text.chars() { out.push(c) }
+    out
+}
+
+/// Whether the path matches, where `**` stands for any number of directories.
+priv fn covers(pattern: str, path: str) -> bool {
+    let rules = pattern.split("/")
+    let parts = path.split("/")
+    let reached = Vec.filled<bool>(parts.len() + 1, false)
+    reached[0] = true
+    for i in 0..rules.len() {
+        let before = reached.clone()
+        for j in 0..parts.len() + 1 {
+            reached[j] = if rules[i] != "**" { j > 0 && before[j - 1] && fits(rules[i], parts[j - 1]) }
+            else { (before[j] && i + 1 < rules.len()) || (j > 0 && (before[j - 1] || reached[j - 1])) }
+        }
+    }
+    reached[parts.len()]
+}

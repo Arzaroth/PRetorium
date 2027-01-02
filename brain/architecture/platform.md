@@ -17,7 +17,7 @@ the programs separate where they act on the world.
 | Location | Contents |
 | --- | --- |
 | Repository root | One baseline, toolchain pins, dependency resolution, task entry points, CI, security policy, handbook, roadmap and decision history |
-| `apps/socrates/`, `apps/mergeval/`, `apps/tarsci/`, `cmd/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
+| `apps/socrates/`, `apps/mergeval/`, `apps/tarsci/`, `apps/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
 | `libs/` | Shared implementations where callers agree on semantics, such as stable forge IDs, evidence decoding and pure policy checks |
 | `contracts/` | Versioned schemas and shared examples with independently defined expected results |
 | `assets/baseline/` | Templates Gitruvius distributes to managed repositories |

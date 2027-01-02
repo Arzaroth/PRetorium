@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def cases(suite):
+    for item in suite:
+        yield from cases(item) if isinstance(item, unittest.TestSuite) else [item.id()]
+
+
+def run(job):
+    number, name = job
+    env = {**os.environ, "GITRUVIUS_TRACE": str(work / f"trace{number}")}
+    test = [sys.executable, "-B", "-m", "unittest", name]
+    return name, subprocess.run(test, cwd=HERE, env=env, capture_output=True, text=True)
+
+
+with tempfile.TemporaryDirectory() as directory:
+    work = Path(directory)
+    os.environ.update(GITRUVIUS=str(work / "gitruvius"), GITRUVIUS_TRACE="")
+    build = ["blood", "build", "--frozen", "gitruvius.main", "--dev", "--symbols", "-o", work / "gitruvius"]
+    subprocess.run(build, cwd=HERE.parents[2], check=True, stdout=sys.stderr)
+    names = sorted(cases(unittest.defaultTestLoader.discover(str(HERE))))
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(run, enumerate(names)))
+    failures = [f"{name}\n{result.stderr}" for name, result in results if result.returncode]
+    if failures:
+        raise SystemExit("\n".join(failures))
+    subprocess.run(["kcov", "--merge", work / "merged", *work.glob("trace*")], check=True, stdout=subprocess.DEVNULL)
+    (path,) = work.glob("merged/*/coverage.json")
+    report = json.loads(path.read_text())
+    lines = {Path(row["file"]).name: float(row["percent_covered"]) for row in report["files"]}
+    print(f"{len(names)} Gitruvius tests passed, line coverage {report['percent_covered']}", lines)
+    if not names or float(report["percent_covered"]) < 98:
+        raise SystemExit("Gitruvius needs 98% line coverage")

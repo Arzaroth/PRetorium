@@ -15,6 +15,7 @@ package = module_from_spec(spec_from_loader("package", LOADER))
 LOADER.exec_module(package)
 
 ANSWERS = {
+    "gitruvius": ([], [], 2, "Usage: gitruvius"),
     "mergeval": ([sys.executable], ["--help"], 0, "usage: mergeval"),
     "socrates": ([], [], 1, "expected worker, scan, smoke or draft-evidence"),
     "tarsci": ([], [], 2, "Usage: tarsci plan"),
@@ -51,7 +52,7 @@ class Packages(unittest.TestCase):
     def test_an_unknown_program_builds_nothing(self):
         result = subprocess.run([ROOT / "mise-tasks/package", "other", "dist"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Programs: mergeval, socrates, tarsci", result.stderr)
+        self.assertIn("Programs: gitruvius, mergeval, socrates, tarsci", result.stderr)
 
     def test_another_platform_builds_nothing(self):
         for host in (("Darwin", "arm64"), ("Linux", "aarch64")):

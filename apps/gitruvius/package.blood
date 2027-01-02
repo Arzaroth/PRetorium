@@ -1,0 +1,1 @@
+Package { name: "gitruvius", version: "0.1.0", entry: "gitruvius.main", caps: [.Stdio, .Process, .Fs, .Env, .Clock, .Random] }

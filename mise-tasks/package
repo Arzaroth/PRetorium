@@ -18,6 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BLOOD = ("package.blood", "src")
 PROGRAMS = {
+    "gitruvius": {
+        "sources": [f"apps/gitruvius/{name}" for name in BLOOD],
+        "version": "apps/gitruvius/package.blood",
+        "build": ["blood", "build", "--frozen", "-o"],
+    },
     "mergeval": {
         "sources": [f"apps/mergeval/{name}" for name in (".repo", "engine", "mergeval", "mise-tasks", "pyproject.toml")]
         + ["libs/review"],

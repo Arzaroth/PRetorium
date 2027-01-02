@@ -1,0 +1,24 @@
+namespace gitruvius
+
+@derive(std.Json)
+priv struct Manifest { version: u64, files: Map<str, str>, executable: Vec<str> }
+
+priv fn baseline_check() needs { std.sys.Fs } fails { Problem } {
+    let path = ".repo/baseline.json"
+    require(direct(path), "Unsafe baseline manifest")?
+    let manifest = std.json.decode<Manifest>(read(path)?) catch { _ => fail problem("Unreadable baseline manifest") }
+    require(manifest.version == 2 && manifest.files.contains(".repo/stack.py"), "Refresh the baseline using new-repo")?
+    for name in manifest.executable { require(manifest.files.contains(name), "Unknown executable in baseline")? }
+    for name in manifest.files.keys_view() {
+        require(intact(name, manifest.files.get_cloned(name) ?? "", manifest.executable.contains(name)),
+            "Managed file drift: $name. Update the new-repo template and sync.")?
+    }
+}
+
+priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {
+    if !direct(name) { return false }
+    let info = std.sys.Fs.lstat(name) catch { std.sys.IoError { .. } => return false }
+    if ((info.mode & 0o111) != 0) != executable { return false }
+    let data = std.sys.Fs.read(name) catch { std.sys.IoError { .. } => return false }
+    std.text.to_hex(std.crypto.sha256(data).to_vec()) == digest
+}
