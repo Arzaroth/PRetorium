@@ -11,11 +11,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tests/contracts"), str(Path(__file__).resolve().parent)]
+from test_compare import Compare, unreached
 from test_scan import Scan
 from test_verification import apply, commit, git, history, load
 
 
-class TarsCI(Scan, unittest.TestCase):
+class TarsCI(Compare, Scan, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.work = tempfile.TemporaryDirectory()
@@ -38,6 +39,8 @@ class TarsCI(Scan, unittest.TestCase):
         print("TarsCI line coverage", report["percent_covered"], lines)
         if float(report["percent_covered"]) < 98:
             raise AssertionError("TarsCI needs 98% line coverage")
+        if missed := unreached(work):
+            raise AssertionError(f"The scenario host has untested lines: {missed}")
 
     def run_program(self, *args, text="", cwd=ROOT, **options):
         trace = tempfile.mkdtemp(prefix="trace", dir=self.work.name)

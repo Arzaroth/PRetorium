@@ -11,7 +11,7 @@ priv struct Version { version: u64 }
 @derive(std.Json)
 priv struct Candidate { reference: Reference, trial: Trial }
 
-priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify | tarsci scan [BASE]\naccept and qualify read one JSON document from standard input."
+priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify | tarsci scan [BASE] | tarsci scope BASE HEAD | tarsci compare BASE HEAD\naccept and qualify read one JSON document from standard input."
 
 priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
 
@@ -81,7 +81,7 @@ priv fn qualified(text: str) -> str fails { Problem } {
     objection(candidate.reference, candidate.trial)
 }
 
-priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, Rusage } fails { Problem } {
     if args.len() == 4 && args[0] == "plan" {
         let plan = planned(args)?
         return (std.json.encode(plan), if plan.plan != "refuse" { 0 } else { 1 })
@@ -90,6 +90,9 @@ priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs,
         let scan = scanned(if args.len() == 2 { args[1] } else { "" })?
         return (std.json.encode(scan).replace("##[", "\\u0023#["), if scan.scan == "clean" { 0 } else if scan.scan == "findings" { 1 } else { 2 })
     }
+    if args.len() == 3 && args[0] == "scope" { return (std.json.encode(needed(args[1], args[2])?.0), 0) }
+    if args.len() == 3 && args[0] == "compare" { return (std.json.encode(compared(args[1], args[2])?), 0) }
+    if args.len() > 2 && args[0] == "sample" { return (sample(args)?, 0) }
     if args == ["accept"] {
         return match accepted(input()?)? {
             .Fresh => ("{\"accepted\":true,\"as\":\"fresh\"}", 0)
@@ -106,7 +109,7 @@ priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs,
 
 /// Exits with 0 for an answer that lets work continue, 1 for a refusal and 2 without an answer.
 pub fn main() -> u8 {
-    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs } {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live, Rusage } {
         let (text, status) = answer(std.os.args()) catch {
             Problem { message } => { std.sys.Stdio.eprintln(message); return 2 }
         }

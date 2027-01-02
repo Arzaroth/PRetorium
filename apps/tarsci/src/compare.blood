@@ -1,0 +1,182 @@
+namespace tarsci
+
+priv const SAMPLES: u64 = 11
+priv const SAMPLE_LIMIT: u64 = 60000000000
+priv const HARNESS: [str; 4] = [".repo/evidence.py", ".repo/scenario.py", ".repo/scenes/", ".github/workflows/evidence.yml"]
+
+/// `base` is the commit to measure, where the head left the other branch.
+@derive(std.Json)
+priv struct Scope { version: u64 = 1, run: bool = false, base: str = "", head: str = "", @std.Json(omit_empty) node_version: str = "" }
+
+@derive(std.Json)
+priv struct Scenario { paths: Vec<str>, node: bool, rust: Vec<str>, pin: str }
+
+@derive(std.Json)
+priv struct Prepared { commands: Vec<Vec<str>>, workload: str, scene: str, settings: Vec<Vec<str>>, pixels: Option<u64> = .None, changed: Option<u64> = .None, images: Vec<str> = [] }
+
+/// The median and the 95th percentile in milliseconds, then the highest memory use in MiB.
+@derive(std.Json)
+priv struct Comparison {
+    version: u64 = 1
+    base: str
+    head: str
+    workload: str
+    samples: u64 = SAMPLES
+    @std.Json(omit_empty) scene: str
+    @std.Json(omit_empty) pixels: Option<u64>
+    @std.Json(omit_empty) changed: Option<u64>
+    @std.Json(omit_empty) images: Vec<str>
+    metrics: Vec<Vec<f64>>
+    measured_base: str
+}
+
+@derive(std.Json, Copy)
+priv struct Sample { ns: u64, kib: u64 }
+
+@repr(C)
+priv struct Usage { times: [i64; 4], maxrss: i64, rest: [i64; 13] }
+
+priv extern service Rusage { fn getrusage(who: i32, mut usage: Usage) -> i32 = "getrusage" }
+
+priv fn commit(name: str) -> str needs { std.sys.Process } fails { Problem } {
+    if name.starts_with("-") { fail problem(USAGE) }
+    let id = git(["rev-parse", "--verify", "--quiet", "${name}^{commit}"]) catch { _ => fail problem("Unknown commit $name") }
+    id.trim()
+}
+
+/// A new folder for one command. The name is resolved, because scenarios compare paths.
+priv fn workspace() -> str needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let made = tool("mktemp", ["-d"], "")?
+    if made.code != 0 { fail problem("Cannot create a temporary folder") }
+    std.sys.Fs.resolve(made.text.trim()) catch { _ => fail problem("Cannot create a temporary folder") }
+}
+
+priv fn clean(work: str) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.remove_tree(work) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("Cannot delete $work") }
+}
+
+/// The scenario's answer. Everything that it and its builds print goes to standard error.
+priv fn ask(work: str, args: Vec<str>, settings: Vec<Vec<str>>) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    save("$work/evidence.py", std.bytes.of_str(HOST))?
+    let command = std.sys.command("python3")
+    command.args = ["-B", "$work/evidence.py", "$work/answer"]
+    for arg in args { command.args.push(arg.clone()) }
+    command.env = .Some(environment(settings))
+    command.stdout = .Null
+    command.stderr = .Inherit
+    command.timeout_ns = 1800000000000
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("python3 is unavailable") }
+    if out.timed_out { fail problem("The scenario did not finish") }
+    if out.status != (.Code { code: 0 }) { fail problem("The scenario failed") }
+    std.sys.Fs.read_text("$work/answer") catch { _ => fail problem("The scenario gave no answer") }
+}
+
+priv fn environment(settings: Vec<Vec<str>>) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for known in std.sys.Env.vars() {
+        if !settings.any({ pair => pair[0] == known.0 }) { out.push("${known.0}=${known.1}") }
+    }
+    for pair in settings { out.push("${pair[0]}=${pair[1]}") }
+    out
+}
+
+priv fn touches(changed: Vec<str>, prefixes: Vec<str>) -> bool { changed.any({ path => prefixes.any({ prefix => path.starts_with(prefix) }) }) }
+
+/// Whether the change needs a comparison and which kind the scenario offers for it.
+priv fn needed(first: str, second: str) -> (Scope, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem } {
+    let (base, head) = (commit(first)?, commit(second)?)
+    let found = delta(base, head)?
+    if !found.refusal.is_empty() { fail problem("Cannot compare: ${found.refusal}") }
+    let out = Scope { base: found.start.clone(), head }
+    if !(std.sys.Fs.exists(".repo/scenario.py") catch { _ => fail problem("Cannot read .repo") }) { return (out, "") }
+    let work = workspace()?
+    let told = try ask(work, ["describe"], [])
+    clean(work)
+    let text = told?
+    let scenario = std.json.decode<Scenario>(text) catch { std.json.Bad { .. } => fail problem("The scenario is not valid") }
+    let rust = touches(found.changed, scenario.rust) && !touches(found.changed, scenario.paths)
+    let paths = if rust { scenario.rust } else { scenario.paths }
+    for path in HARNESS { paths.push(path.clone()) }
+    out.run = touches(found.changed, paths)
+    if out.run && (rust || scenario.node) {
+        if scenario.pin.is_empty() { fail problem("Expected a numeric Node version in the mise configuration") }
+        out.node_version = scenario.pin
+    }
+    (out, if rust { "rust" } else { "project" })
+}
+
+priv fn snapshot(commit: str, root: str) needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    folder(root)?
+    if tool("git", ["--no-replace-objects", "archive", "--format=tar", "--output=$root.tar", commit.clone()], "")?.code != 0 { fail problem("git archive failed") }
+    if tool("tar", ["-xf", "$root.tar", "-C", root.clone()], "")?.code != 0 { fail problem("tar failed") }
+}
+
+/// Runs a command once and reports its time in nanoseconds and its highest memory use in KiB. This is a process of its own, because Linux
+/// only reports the highest use of all children. Nothing that the command started survives it.
+priv fn sample(args: Vec<str>) -> str needs { std.sys.Process, std.sys.Clock, Rusage } fails { Problem } {
+    let limit = std.num.parse_u64(args[1]) catch { _ => fail problem(USAGE) }
+    let command = std.sys.command(args[2])
+    command.args = args.slice(3, args.len())
+    let start = std.sys.Clock.now()
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: true, reset_sigpipe: true }) catch { _ => fail problem("Cannot run ${args[2]}") }
+    let ended = child.wait_within(limit) catch { std.sys.IoError { .. } => .None }
+    let ns = std.sys.Clock.now() - start
+    child.abort()
+    let .Some(status) = ended else { fail problem("The workload did not finish") }
+    if status != (.Code { code: 0 }) { fail problem("The workload failed") }
+    let usage = Usage { times: [0, 0, 0, 0], maxrss: 0, rest: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+    if Rusage.getrusage(-1, mut usage) != 0 { fail problem("Cannot read the memory use") }
+    std.json.encode(Sample { ns, kib: usage.maxrss.to_u64() })
+}
+
+priv fn measured(root: str, command: Vec<str>, settings: Vec<str>) -> Sample needs { std.sys.Process } fails { Problem } {
+    let run = std.sys.command("/proc/self/exe")
+    run.args = ["sample", "$SAMPLE_LIMIT"]
+    for part in command { run.args.push(part.clone()) }
+    run.cwd = root.clone()
+    run.env = .Some(settings.clone())
+    run.stderr = .Inherit
+    let out = std.sys.Process.run_status(run) catch { _ => fail problem("Cannot start a measurement") }
+    std.json.decode<Sample>(out.stdout) catch { _ => fail problem("A measurement failed") }
+}
+
+priv fn rounded(value: f64) -> f64 { (value * 1000.0 + 0.5).floor() / 1000.0 }
+
+priv fn metrics(samples: Vec<Sample>) -> Vec<f64> {
+    let times = samples.map({ sample => sample.ns })
+    times.sort()
+    let peak: u64 = 0
+    for sample in samples { peak = std.num.max(peak, sample.kib) }
+    let late = (95 * times.len() + 99) / 100 - 1
+    [rounded(times[times.len() / 2].to_f64() / 1000000.0), rounded(times[late].to_f64() / 1000000.0), rounded(peak.to_f64() / 1024.0)]
+}
+
+priv fn measure(work: str, kind: str, plan: Scope, base: str) -> Comparison needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let roots: Vec<str> = ["$work/base", "$work/head"]
+    snapshot(plan.base, roots[0])?
+    snapshot(plan.head, roots[1])?
+    let told = ask(work, [kind.clone(), roots[0].clone(), roots[1].clone()], [["BASE", base.clone()], ["HEAD", plan.head.clone()]])?
+    let ready = std.json.decode<Prepared>(told) catch { std.json.Bad { .. } => fail problem("The scenario is not valid") }
+    let settings = environment(ready.settings)
+    let samples: Vec<Vec<Sample>> = [[], []]
+    for i in 0..SAMPLES + 1 {
+        for j in [i % 2, 1 - i % 2] {
+            let one = measured(roots[j], ready.commands[j], settings)?
+            if i > 0 { samples[j].push(one) }
+        }
+    }
+    Comparison {
+        base: base.clone(), head: plan.head.clone(), measured_base: plan.base.clone(), scene: ready.scene, pixels: ready.pixels, changed: ready.changed, images: ready.images,
+        workload: if plan.base == base { ready.workload } else { "Measured from ${plan.base[..12]}. ${ready.workload}" }, metrics: [metrics(samples[0]), metrics(samples[1])],
+    }
+}
+
+/// Builds the workload of both commits and measures them in turns, after one run each to warm up.
+priv fn compared(first: str, second: str) -> Comparison needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem } {
+    let (plan, kind) = needed(first, second)?
+    if kind.is_empty() { fail problem("The project has no .repo/scenario.py") }
+    let work = workspace()?
+    let out = try measure(work, kind, plan, commit(first)?)
+    clean(work)
+    out?
+}
