@@ -29,6 +29,10 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]` | Waits until the release exists, a workflow fails or nothing started. |
 | `gitruvius forge show [--repo REPOSITORY]` | Prints the forge, the address and whether its tool is logged in. |
 | `gitruvius forge credentials [--repo REPOSITORY]` | Lists the other accounts for that host, without their tokens. |
+| `gitruvius forge squash show --repo REPOSITORY` | Prints how a GitLab project squashes and merges. |
+| `gitruvius forge squash set --repo REPOSITORY --value VALUE` | Sets it to `never`, `always`, `default_on` or `default_off` and remembers the first value. |
+| `gitruvius forge squash restore [--repo REPOSITORY]` | Puts every changed project back, or the named one. |
+| `gitruvius forge squash pending` | Lists the projects to put back and fails if there are any. |
 | `gitruvius pr find BRANCH [--repo REPOSITORY]` | Prints the number of the open PR for a branch. |
 | `gitruvius pr show NUMBER --repo REPOSITORY` | Prints the state, head, checks and thread counts as `key=value` lines. |
 | `gitruvius pr threads NUMBER --repo REPOSITORY [--unresolved]` | Prints each review thread as one JSON line. |
@@ -37,6 +41,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr approvals NUMBER --repo REPOSITORY` | Prints the approvals and requested changes as JSON lines. |
 | `gitruvius pr body NUMBER --repo REPOSITORY` | Prints the description. |
 | `gitruvius pr review-status NUMBER --repo REPOSITORY` | Tells whether CodeRabbit is reviewing the head now. |
+| `gitruvius pr claim NUMBER --repo REPOSITORY --head COMMIT --goal TEXT` | Reserves one head of a PR for the session that fixes it. Fails if another session has it. |
+| `gitruvius pr watch NUMBER --repo REPOSITORY [--expect-branch BRANCH] [--reviewers NAMES] [--after TIME] [--ignore NAMES] [--timeout S] [--interval S]` | Waits until a PR needs somebody and prints one verdict. |
 | `gitruvius pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]` | Opens a PR and prints its number. |
 | `gitruvius pr set-body NUMBER TEXT --repo REPOSITORY [--drop-bot-sections]` | Replaces the description and keeps what CodeRabbit wrote in it. |
 | `gitruvius pr comment NUMBER TEXT --repo REPOSITORY` | Posts a comment. |
@@ -50,9 +56,10 @@ Repositories keep using their own copies of the scripts until the cutover.
 
 Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
 commands, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
-The ten commands from `pr create` to `pr refresh-diff` change a PR. The others only read. The exit status is 0 for
-success, 1 for a refusal or an empty result and 2 for a command Gitruvius does not know. An incomplete repository
-address ends with 64. The release commands also use 2 when the tag starts nothing and 3 when time runs out.
+The ten commands from `pr create` to `pr refresh-diff` change a PR, and `forge squash set` and `restore` change a
+project. The others only read the forge. The exit status is 0 for success, 1 for a refusal or an empty result and 2
+for a command Gitruvius does not know. An incomplete repository address ends with 64. The release commands also use
+2 when the tag starts nothing and 3 when time runs out.
 
 Output and exit codes match the frozen helpers. Only the wording differs when a date, a
 JSON file or a Git call is invalid, or when a file cannot be read.
@@ -100,6 +107,24 @@ standard input, or `--body-file FILE` in its place. Gitruvius refuses a lone pat
 and ends with 3 for text that asks a reviewer to spend credits.
 
 `pr merge` keeps the branch when it has newer commits or belongs to a fork.
+
+`pr claim`, `pr watch` and `forge squash` remember things in `~/.local/state/gitruvius`, or in the
+folder `GITRUVIUS_STATE` names. `forge squash set` writes the first value down before it changes the
+project, so `restore` still works after a crash. A change the forge refused leaves nothing to restore.
+
+`pr watch` never posts and never changes the account. It ends with one line such as `verdict=review_done`:
+
+| Verdict | Exit status |
+| --- | --- |
+| `merged`, `closed`, `conflict`, `ci_failed`, `base_moved`, `human_activity`, `new_threads`, `approved`, `review_done`, `review_skipped`, `review_unread` | 0 |
+| `giveup`, after five failed reads or on a PR from another branch than `--expect-branch` | 2 |
+| `still_waiting`, when the time runs out | 3 |
+| `rate_limited`, with the time CodeRabbit gave | 4 |
+| `review_failed` | 5 |
+
+`--reviewers` takes `coderabbit`, `human` for an approval, or `none`. `--after` is the time of the last push. Without
+it, a verdict carries `stale_risk=1` unless it names the head. `--timeout 0` looks once. A failed check counts once
+for each head, and a moved base only if it touches files of the PR.
 
 ## Check
 
