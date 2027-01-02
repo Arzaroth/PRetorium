@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Adopted the black and ivory Paradox mark for TarsCI.
 - Added TarsCI as the fourth planned program. Defined how it will run checks, report evidence and qualify results for reuse while Gitruvius keeps the operator commands.
 - Added plans for paired demonstrations, checks against the original task, quota reserves for urgent work and measurement of human interruptions.
 - Planned task recaps with video evidence, ready-to-use test scenarios and a human acceptance check before GitHub Release publication.
