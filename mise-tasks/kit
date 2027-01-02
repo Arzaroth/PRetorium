@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+#MISE description="Assemble the baseline that pins Gitruvius and TarsCI, from a commit"
+"""Usage: kit TARGET_DIRECTORY [REVISION] [RELEASES_URL]"""
+
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ("gitruvius", "tarsci")
+RELEASES = "https://github.com/Arzaroth/PRetorium/releases/download"
+ACTIONS = "pr-test.yml.in"
+
+
+def packager():
+    sys.dont_write_bytecode = True
+    loader = SourceFileLoader("package", str(ROOT / "mise-tasks/package"))
+    module = module_from_spec(spec_from_loader("package", loader))
+    loader.exec_module(module)
+    return module
+
+
+def pinned(made, releases):
+    """The mise configuration that installs exactly these builds."""
+    lines = ["[tools]"]
+    for tool in made:
+        name, version = tool["program"], tool["version"]
+        url = f"{releases}/{name}-v{version}/{Path(tool['artifact']).name}"
+        fields = {"version": version, "url": url, "checksum": f"sha256:{tool['sha256']}", "bin": name}
+        options = ", ".join(f"{key} = {json.dumps(value)}" for key, value in fields.items())
+        lines.append(f'"http:{name}" = {{ {options}, os = ["linux/x64"] }}')
+    return "\n".join(lines) + "\n"
+
+
+def kit(target, revision="HEAD", releases=RELEASES):
+    target = Path(target).resolve()
+    if target.exists():
+        raise SystemExit(f"{target} exists already")
+    commit = subprocess.check_output(["git", "rev-parse", f"{revision}^{{commit}}"], cwd=ROOT, text=True).strip()
+    archive = subprocess.check_output(["git", "archive", commit, "--", "assets", ".repo/decisions.py"], cwd=ROOT)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        sources, out = Path(temp, "sources"), Path(temp, "kit")
+        with tarfile.open(fileobj=io.BytesIO(archive)) as source:
+            source.extractall(sources, filter="data")
+        assets = sources / "assets"
+        shutil.copytree(assets / "baseline", out / "previous/baseline")
+        shutil.copytree(assets / "baseline", out / "baseline", ignore=lambda folder, names: [name for name in names if name == "scan" or name.endswith(".py")])
+        shutil.copytree(assets / "pinned", out / "baseline", dirs_exist_ok=True)
+        for folder in (out, out / "previous"):
+            shutil.copy(assets / ACTIONS, folder)
+        package = packager().package
+        made = []
+        for name in TOOLS:
+            tool = package(name, out / "releases", commit)
+            folder = out / "releases" / f"{name}-v{tool['version']}"
+            folder.mkdir()
+            made.append(tool | {"artifact": shutil.move(tool["artifact"], folder)})
+        config = out / "baseline/.config/mise/conf.d/baseline.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(pinned(made, releases.rstrip("/")))
+        pins = {tool["program"]: {"version": tool["version"], "digest": f"sha256:{tool['sha256']}"} for tool in made}
+        (out / "tools.json").write_text(json.dumps(pins, indent=2) + "\n")
+        out.rename(target)
+    return {"commit": commit, "kit": str(target), "tools": pins}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3, 4):
+        raise SystemExit(__doc__)
+    print(json.dumps(kit(*sys.argv[1:])))

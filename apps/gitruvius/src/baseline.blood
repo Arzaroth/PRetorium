@@ -210,11 +210,31 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
         for old in retired {
             let module = (after(old, ".repo/") ?? "").replace(".py", "")
             let offered = name == ".repo/scenario.py" && module == "evidence"
-            let used = text.contains(old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }) && (near || !provided(names, old, module)))
+            let used = text.contains(old) || braced(text, old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }) && (near || !provided(names, old, module)))
             if used { out.push("$name uses $old"); break }
         }
     }
     out
+}
+
+priv fn named(c: u8) -> bool { c == '.' || c == '_' || c == '-' || c == '/' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+/// Whether a shell list such as `.repo/{lint,scan}` or `.repo/{brain,stack}.py` names the file.
+priv fn braced(text: str, old: str) -> bool {
+    let inside = folder(old)
+    let name = old[inside.len()..]
+    let parts = text.split("$inside{")
+    for i in 1..parts.len() {
+        let end = parts[i].find("}") catch { NotFound => continue }
+        let items = parts[i][0..end].clone()
+        let rest = parts[i][end + 1..].clone()
+        let stop: u64 = 0
+        while stop < rest.len() && named(rest.byte(stop)) { stop += 1 }
+        while stop > 0 && rest.byte(stop - 1) == '.' { stop -= 1 }
+        let ending = rest[0..stop].clone()
+        for item in items.split(",") { if "${item.trim()}$ending" == name { return true } }
+    }
+    false
 }
 
 /// Whether the project has a module of its own with the name of a retired one.

@@ -20,7 +20,7 @@ the programs separate where they act on the world.
 | `apps/socrates/`, `apps/mergeval/`, `apps/tarsci/`, `apps/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
 | `libs/` | Shared implementations where callers agree on semantics, such as stable forge IDs, evidence decoding and pure policy checks |
 | `contracts/` | Versioned schemas and shared examples with independently defined expected results |
-| `assets/baseline/` | Templates Gitruvius distributes to managed repositories |
+| `assets/baseline/`, `assets/pinned/` | Templates Gitruvius distributes to managed repositories. The second folder holds what changes once they pin its builds |
 | `tests/` | Cross-program integration, parity, migration and evaluation cases |
 
 [The Blood workspace](../../workspace.blood) lists the packages that share a
@@ -44,6 +44,10 @@ all suites. A fast local selection cannot narrow the trusted CI requirements.
 sources of the others, and prints its version and digest. [The rule](../decisions/DEC-20270102-74a57e-program-packages.md)
 gives each program its own tags. The dashboards are not packaged yet. No program needs Python to run. TarsCI starts
 it only for a project whose own workload script is written in Python.
+
+`mise run kit DIRECTORY` builds the Gitruvius and TarsCI of a commit and adds the templates that pin them, and the
+previous templates for the way back. A managed project then installs both with mise, by URL and checksum, and needs no
+network afterwards. [The kit](../decisions/DEC-20270102-6b2d8e-baseline-kit.md) is what an approved baseline consists of.
 
 Give each program a version namespace, artifact digest, release history and
 rollback build. Test the supported combinations of released producers and

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The checks on GitHub download 25 MB less before they start, and a slow runner no longer stops the run on `master` at the last minute.
+- The help text of Gitruvius lists `--drop-bot-sections` for `pr set-body`.
+- `mise run kit` builds Gitruvius and TarsCI and hands them out with the baseline templates that pin them. A project installs both with mise and can go back to the copied scripts.
+- `baseline sync` also finds scripts that a project names in a shell list, such as `.repo/{lint,scan}`. It used to remove them and break that project's lint.
 - `mise run qualify` judges a proposed TarsCI and Gitruvius with the tests and examples of an approved commit. Removing a test or replacing a checker no longer makes a change look green.
 - Mergeval is one Blood program without Python. It continues the queue of the previous service, and the previous service can continue its queue. `mergeval compare` checks that an upgrade kept every job.
 - The Mergeval tests cover every review rule, GitHub's rate limits and damaged state. They can let two builds take turns on the same queue, to prove an upgrade and the way back.

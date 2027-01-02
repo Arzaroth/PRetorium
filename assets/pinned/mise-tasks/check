@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+gitruvius baseline check
+gitruvius decisions check
+gitruvius brain check
+gitruvius review limits
+.repo/lint
