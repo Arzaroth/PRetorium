@@ -134,6 +134,7 @@ fn observe(mut row: Revision, file: str, draft: bool) needs { std.sys.Fs } {
     read_turns(mut row,state,pending)
     if has(row.published,row.head) { return }
     if text(pending,"head") == row.head && text(pending,"base") == row.base { row.review = "cached" }
+    else if list(state,"empty") == [q(row.head),q(row.base)] { row.review = "empty" }
     else if text(state,"worker_502") == row.head { row.review = "retry" }
     else if text(state,"skipped") == row.head { row.review = "skipped" }
     else if list(state,"too_large") == [q(row.head),q(row.base)] { row.review = "large" }

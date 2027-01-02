@@ -1382,6 +1382,148 @@
         "absent": [],
         "skipped": true
       }
+    },
+    {
+      "id": "follow-up-without-supported-files",
+      "why": "Nothing after the reviewed commit can be reviewed, so the full review still covers the PR.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No supported files · 0 reviewed · 4 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · No supported files",
+            "`$HEAD12` · 0 reviewed · 4 excluded",
+            "Review skipped. No supported files.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "empty",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 0,
+        "excluded": 4,
+        "comments": [],
+        "absent": [],
+        "skipped": true,
+        "previous": "$PREVIOUS"
+      }
+    },
+    {
+      "id": "no-supported-files-unspent",
+      "why": "The same empty selection, reported without claiming that an attempt was used.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No supported files · 0 reviewed · 4 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "No review attempt was used. New commits are checked again.",
+            "### $REVIEWER · No supported files",
+            "`$HEAD12` · 0 reviewed · 4 excluded",
+            "Review skipped. No supported files.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "empty",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      },
+      "report": {
+        "files": 0,
+        "excluded": 4,
+        "comments": [],
+        "absent": [],
+        "skipped": true
+      },
+      "producer": "workspace"
+    },
+    {
+      "id": "follow-up-without-supported-files-unspent",
+      "why": "The same empty follow-up, reported without claiming that an attempt was used.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No supported files · 0 reviewed · 4 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Follow-up · $PREVIOUS12..$HEAD12 only. No review attempt was used.",
+            "### $REVIEWER · No supported files",
+            "`$HEAD12` · 0 reviewed · 4 excluded",
+            "Review skipped. No supported files.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "empty",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 0,
+        "excluded": 4,
+        "comments": [],
+        "absent": [],
+        "skipped": true,
+        "previous": "$PREVIOUS"
+      },
+      "producer": "workspace"
     }
   ]
 }

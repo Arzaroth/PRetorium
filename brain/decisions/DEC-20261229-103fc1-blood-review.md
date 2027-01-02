@@ -12,7 +12,7 @@
 
 **Why** OCR excludes Blood by default. Preview and review must agree on which files count toward the limit and which findings can be published.
 
-**Where** `apps/socrates/src/worker.blood`, `apps/socrates/testkit/fixture.blood`, `apps/socrates/testkit/integration.blood`
+**Where** `apps/socrates/src/worker.blood`, `apps/socrates/testkit/fixture.blood`, `apps/socrates/testkit/integration.blood` and `.opencodereview/rule.json` for local reviews of this repository.
 
 **Tests** `apps/socrates/testkit/fixture.blood` checks the rule on both invocations. The smoke test in `apps/socrates/testkit/integration.blood` accepts a finding on an added line in a synthetic Blood file.
 

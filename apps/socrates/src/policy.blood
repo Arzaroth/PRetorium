@@ -58,7 +58,7 @@ fn plan(state: str, pending: str, head: str, base: str, skip: bool) -> Plan {
     let retry = turns == [q(head)] && text(state,"worker_502") == head && history.is_empty() && !yes(state,"blocked")
     let stopped = text(state,"budget_stop")
     let smaller = stopped != "" && turns == [q(stopped)] && history.is_empty() && !yes(state,"blocked")
-    if text(state,"baseline_head") == head || list(state,"too_large") == [q(head),q(base)] || (has(turns,q(head)) && !retry) { return .Done }
+    if text(state,"baseline_head") == head || list(state,"too_large") == [q(head),q(base)] || list(state,"empty") == [q(head),q(base)] || (has(turns,q(head)) && !retry) { return .Done }
     if turns.len() >= 2 || (!turns.is_empty() && history.is_empty() && !retry && !smaller) || yes(state,"blocked") { return .Baseline }
     if history.is_empty() { return .Initial }
     let previous = text(history[history.len()-1],"head")

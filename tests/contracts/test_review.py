@@ -20,6 +20,9 @@ class Labels(unittest.TestCase):
                     continue
                 published = [r for r in runs.values() if r["outcome"] == "published"]
                 start, head = expect["range"]
+                if expect["outcome"] == "empty":
+                    self.assertEqual([(r["scope"], r["commit"]) for r in published], [("full", start)])
+                    continue
                 self.assertIn(
                     (expect["scope"], start, head),
                     [(r["scope"], r.get("start"), r["commit"]) for r in published],
