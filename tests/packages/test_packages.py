@@ -42,6 +42,13 @@ class Packages(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertIn(text, result.stdout + result.stderr)
 
+    def test_an_older_commit_without_a_lock_file_still_builds(self):
+        commit = "4e7d60e2"
+        with tempfile.TemporaryDirectory() as temp:
+            command = [ROOT / "mise-tasks/package", "gitruvius", temp, commit]
+            made = json.loads(subprocess.check_output(command, text=True, stderr=subprocess.PIPE))
+            self.assertTrue(made["commit"].startswith(commit))
+
     def test_programs_share_only_libraries(self):
         for name, program in package.PROGRAMS.items():
             for source in program["sources"]:

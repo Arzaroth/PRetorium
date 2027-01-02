@@ -48,7 +48,9 @@ def package(name, target, revision="HEAD"):
         raise SystemExit("Packages are built on Linux x86-64 only")
     program = PROGRAMS[name]
     commit = subprocess.check_output(["git", "rev-parse", f"{revision}^{{commit}}"], cwd=ROOT, text=True).strip()
-    archive = subprocess.check_output(["git", "archive", commit, "--", *program["sources"]], cwd=ROOT)
+    listed = ["git", "ls-tree", "--name-only", "-z", commit, "--", *program["sources"]]
+    sources = subprocess.check_output(listed, cwd=ROOT, text=True).rstrip("\0").split("\0")
+    archive = subprocess.check_output(["git", "archive", commit, "--", *sources], cwd=ROOT)
     (ROOT / "dist").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "dist") as temp:
         with tarfile.open(fileobj=io.BytesIO(archive)) as source:
@@ -61,7 +63,7 @@ def package(name, target, revision="HEAD"):
         artifact = Path(target).resolve() / f"{name}-{found[1]}-linux-x86_64"
         artifact.parent.mkdir(parents=True, exist_ok=True)
         built = Path(temp) / artifact.name
-        if f"apps/{name}/package.lock" in program["sources"]:
+        if (Path(temp) / "apps" / name / "package.lock").exists():
             subprocess.run(["blood", "pkg", "fetch"], cwd=Path(temp) / "apps" / name, stdout=sys.stderr, check=True)
         subprocess.run(
             [*program["build"], built],
