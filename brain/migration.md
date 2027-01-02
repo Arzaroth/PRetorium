@@ -139,6 +139,18 @@ behind and brought all of them back. Three things outside that repository change
 - The owner's private agent instructions name `claim_fix.py`.
 - Reservations and squash settings to restore live in new folders. Finish both before the switch.
 
+[The export](../tests/cutover/history.py) saves what the old repositories hold and restores it. Keep the result with the private
+recovery copies:
+
+```sh
+python3 tests/cutover/history.py RECOVERY Arzaroth/sOCRates Arzaroth/Mergeval
+```
+
+[The record](decisions/DEC-20270102-d9f43a-retired-history.md) has the results. The imported code builds and runs without the old addresses. `mise run replay`
+and `mise run rehearse-import` still read them unless you name a restored copy with `--socrates` and `--mergeval`. About 20 links in
+this handbook point at old revisions. Replace each with the imported file before a deletion. One private deployment repository
+also names the old addresses.
+
 ## M5 - Coordinated cutover
 
 Use a single planned window. Reviewed PRs across forges can complete at
