@@ -166,7 +166,7 @@ def replay(sources, work):
 
     contract = load("evidence")
     subject, publisher = contract["subject"], contract["values"]["$PUBLISHER"]
-    current = [c for c in evidence("sOCRates") if "report" in c]
+    current = [c for c in evidence("sOCRates") if "report" in c and "producer" not in c]
     made = producer(work / "probe", contract, current)
     for case, report in zip(current, made["reports"], strict=True):
         same = (report["body"], report["description"]) == (

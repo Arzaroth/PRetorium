@@ -15,6 +15,8 @@ pub struct Review { pub start: str, pub files: u64, pub findings: u64 }
 /// A delta counts only if `published` confirms the commit it starts from.
 pub enum Verdict { Full(Review), Delta(Review), Rejected(str) }
 
+priv const FOLLOWUP: str = "Final review (2/2) · "
+
 priv struct Claim { label: str, files: u64, excluded: u64, findings: u64 }
 
 priv enum Reading { Report(Review), Broken(str), Other(str), Unrelated }
@@ -64,20 +66,34 @@ priv fn inspect(subject: Subject, claim: Option<Claim>, comment: Comment) -> Rea
     }
     if lines[0] != marker || !comment.body.starts_with(marker) { return .Other(misplaced(subject, lines)) }
     let .Some(stated) = claim else { return .Broken("missing") }
-    if stated.files == 0 { return .Broken("empty") }
+    if stated.files == 0 { return nothing(subject.head, stated, lines) }
     report(subject.head, stated, lines)
 }
+
+/// An empty follow-up leaves the earlier review complete. An empty first review proves nothing.
+priv fn nothing(head: str, claim: Claim, lines: Vec<str>) -> Reading {
+    if lines.len() < 5 { return .Broken("empty") }
+    let short = head[0..12].clone()
+    let replaced = started(lines[1], FOLLOWUP, "..$short only. Earlier findings were not rechecked.")
+    let start = if replaced.is_empty() { started(lines[1], "Follow-up · ", "..$short only. No review attempt was used.") } else { replaced }
+    let agrees = claim.label == "No supported files" && claim.findings == 0 && titled(lines[2]) == claim.label &&
+        lines[3] == covered(short, claim) && lines[4] == "Review skipped. No supported files."
+    if start.is_empty() || !agrees { return .Broken("empty") }
+    .Report(Review { start, files: 0, findings: 0 })
+}
+
+priv fn covered(short: str, claim: Claim) -> str { "\x60$short\x60 · ${claim.files} reviewed · ${claim.excluded} excluded" }
 
 priv fn report(head: str, claim: Claim, lines: Vec<str>) -> Reading {
     if lines.len() < 3 { return .Broken("malformed-report") }
     let short = head[0..12].clone()
     let first = lines[1] == "Initial review · One follow-up available on new commits." ||
         lines[1] == "Initial review · No follow-up remains for this PR."
-    let start = if first { "" } else { started(lines[1], short) }
+    let start = if first { "" } else { started(lines[1], FOLLOWUP, "..$short only. Earlier findings were not rechecked.") }
     let label = titled(lines[2])
     if (!first && start.is_empty()) || label.is_empty() { return .Broken("malformed-report") }
     if lines.len() < 5 { return .Broken("incomplete") }
-    if lines[3] != "\x60$short\x60 · ${claim.files} reviewed · ${claim.excluded} excluded" { return .Broken("conflicting") }
+    if lines[3] != covered(short, claim) { return .Broken("conflicting") }
     let counts = lines[4].split(" · ")
     if counts.len() != 3 { return .Broken("incomplete") }
     let .Some(fresh) = counted(counts[0], " new") else { return .Broken("incomplete") }
@@ -124,9 +140,7 @@ priv fn counted(text: str, suffix: str) -> Option<u64> {
     if "$n" == digits { .Some(n) } else { .None }
 }
 
-priv fn started(line: str, short: str) -> str {
-    let opening = "Final review (2/2) · "
-    let closing = "..$short only. Earlier findings were not rechecked."
+priv fn started(line: str, opening: str, closing: str) -> str {
     if line.len() != opening.len() + 12 + closing.len() || !line.starts_with(opening) || !line.ends_with(closing) { return "" }
     let start = line[opening.len()..opening.len() + 12].clone()
     for c in start.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return "" } }

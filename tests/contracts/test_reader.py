@@ -19,8 +19,7 @@ def request(case):
     subject = load("evidence")["subject"]
     publisher = load("evidence")["values"]["$PUBLISHER"]
     head = case.get("head_after_read", subject["head"])
-    start = (case["executions"] or [{}])[-1].get("start")
-    earlier = [run for run in case["executions"] if run["commit"] == start]
+    earlier = [run for run in case["executions"] if run["commit"] != head]
     ancestor = [
         {
             "creator": publisher,
@@ -136,6 +135,17 @@ class Reader(unittest.TestCase):
         copied = original["comments"][0] | {"author": "example-contributor"}
         rows = [original | {"comments": [*talk, note, copied, *original["comments"], *talk]}]
         self.assertEqual(self.read(rows), ["full 0"])
+
+    def test_an_empty_follow_up_has_to_be_complete_too(self):
+        for name in ("follow-up-without-supported-files", "follow-up-without-supported-files-unspent"):
+            original = self.case(name)
+            lines = original["comments"][0]["body"].split("\n\n")[:5]
+            damaged = [lines[:number] + [line + "x"] + lines[number + 1 :] for number, line in enumerate(lines)]
+            bodies = ["\n\n".join(rows) for rows in [*damaged, lines[:4], lines[:1]]]
+            rows = [original | {"comments": [original["comments"][0] | {"body": body}]} for body in bodies]
+            for number, answer in enumerate(self.read(rows)):
+                with self.subTest(name, number=number):
+                    self.assertNotRegex(answer, "^(full|delta) ")
 
     def test_a_delta_needs_a_full_review_of_its_first_commit(self):
         original = self.case("delta-review")

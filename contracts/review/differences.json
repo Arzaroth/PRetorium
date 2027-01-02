@@ -67,5 +67,21 @@
     "effect": "spends an attempt",
     "why": "The publisher records a selection with no supported files as a review and offers a delta from it.",
     "change": "Report zero work without spending an attempt or creating a reviewed ancestor."
+  },
+  {
+    "program": "mergeval",
+    "cases": ["follow-up-without-supported-files", "follow-up-without-supported-files-unspent"],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "blocks",
+    "why": "The engine refuses every report with a skip notice, even when an earlier full review covers the rest of the PR.",
+    "change": "Accept an empty follow-up that starts from a full review."
+  },
+  {
+    "program": "skills",
+    "cases": ["follow-up-without-supported-files", "follow-up-without-supported-files-unspent"],
+    "reviewer_names": ["sOCRates", "Open Code Review"],
+    "effect": "blocks",
+    "why": "The reader treats a report without reviewed files as incomplete.",
+    "change": "Accept an empty follow-up that starts from a full review."
   }
 ]
