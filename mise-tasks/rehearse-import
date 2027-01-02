@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Import the frozen sources into a disposable clone and run their tests"
+set -euo pipefail
+exec python3 -B tests/migration/rehearse.py "$@"
