@@ -275,10 +275,32 @@ priv fn attempts(h: History) needs { std.sys.Host } fails { socrates.Problem, st
     reset(followup)?
     assert socrates.text(scan("patch",h.pr,true)?[0],"previous") == h.middle
     assert !events("/comments/126")?.is_empty() && events("/reviews")?.is_empty()
+    nothing(h,followup)?
     reset("")?
     socrates.save(PENDING,"{\"head\":\"${h.head}\",\"base\":\"${h.base}\",\"attempts\":2,\"result\":${h.result}}")?
     assert scan("normal",h.pr,true)?.is_empty()
     assert socrates.list(socrates.load(LEDGER)?,"attempted") == twice
+}
+
+priv fn nothing(h: History, followup: str) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {
+    reset("")?
+    assert initial(scan("empty",h.pr,true)?,h)
+    let first = socrates.load(LEDGER)?
+    assert socrates.get(first,"attempted") == "[]" && socrates.list(first,"history").is_empty()
+    let body = socrates.text(events("/comments")?[0],"body")
+    assert body.contains("No review attempt was used. New commits are checked again.")
+    let row = socrates.list(socrates.load("reviews.json")?,"revisions")
+    assert socrates.text(row[row.len()-1],"review") == "empty" && socrates.list(row[row.len()-1],"attempts").is_empty()
+    assert scan("normal",h.pr,true)?.is_empty()
+    let next = scan("patch",h.pr.replace(h.head,h.middle),true)?
+    assert next.len() == 1 && socrates.keys(next[0]).len() == 3 && socrates.text(next[0],"head") == h.middle
+    reset(followup)?
+    assert socrates.text(scan("empty",h.pr,true)?[0],"previous") == h.middle
+    let second = socrates.load(LEDGER)?
+    assert socrates.list(second,"attempted") == [socrates.q(h.middle)] && socrates.list(second,"history").len() == 1
+    assert socrates.text(events("/comments")?[0],"body").contains("only. No review attempt was used.")
+    assert scan("normal",h.pr,true)?.is_empty()
+    socrates.remove("reviews.json")?
 }
 
 priv fn permissions(h: History) needs { std.sys.Host } fails { socrates.Problem, std.sys.IoError } {

@@ -48,6 +48,12 @@ test "attempt ledger and delta" {
     assert plan("",pending,a,b,true) == Plan.Baseline
     assert plan(change(first,"skipped",q(a)),"",a,b,true) == Plan.Done
     assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,a,false) == Plan.Done
+    let empty = change("{}","empty",array([q(b),q(a)]))
+    assert plan(empty,"",b,a,false) == Plan.Done
+    assert plan(empty,"",a,b,false) == Plan.Initial
+    let after = change(published,"empty",array([q(b),q(a)]))
+    assert plan(after,"",b,a,false) == Plan.Done
+    assert plan(after,"",a.replace("a","c"),a,false) == (Plan.Followup { previous: a.clone() })
     assert plan(change("{}","too_large",array([q(b),q(a)])),"",b,b,false) == Plan.Initial
 }
 test "only standalone commands and eligible humans" {

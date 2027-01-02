@@ -84,6 +84,9 @@ fn classify(home: str, mut r: str, old: str) -> str needs { std.sys.Host } fails
 }
 fn scope_line(p: Pull, r: str) -> str {
     let previous = text(r,"previous")
+    if yes(r,"skipped") {
+        return if previous != "" { "Follow-up · ${clip(previous,12)}..${clip(p.head,12)} only. No review attempt was used." } else { "No review attempt was used. New commits are checked again." }
+    }
     if previous != "" { return "Final review (2/2) · ${clip(previous,12)}..${clip(p.head,12)} only. Earlier findings were not rechecked." }
     if yes(r,"last") { "Initial review · No follow-up remains for this PR." } else { "Initial review · One follow-up available on new commits." }
 }
