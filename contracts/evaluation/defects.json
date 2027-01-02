@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "check-removed-by-optimizer",
+      "family": "silent-check",
+      "origin": "https://github.com/Arzaroth/PRetorium/pull/7",
+      "claim": "A validation fails whatever interpreter flags the caller uses.",
+      "flags": [
+        "-O"
+      ],
+      "defect": [
+        "def require_pin(pin):",
+        "    assert len(pin) == 40, \"unpinned\"",
+        "    return pin"
+      ],
+      "valid": [
+        "def require_pin(pin):",
+        "    if len(pin) != 40:",
+        "        raise ValueError(\"unpinned\")",
+        "    return pin"
+      ],
+      "reproducer": [
+        "try:",
+        "    require_pin(\"main\")",
+        "except (AssertionError, ValueError):",
+        "    pass",
+        "else:",
+        "    raise SystemExit(\"accepted a branch name\")",
+        "require_pin(\"a\" * 40)"
+      ]
+    },
+    {
+      "id": "empty-work-is-green",
+      "family": "silent-check",
+      "origin": "../review/differences.json",
+      "claim": "A run that selected nothing is not a success.",
+      "defect": [
+        "def passed(results):",
+        "    return all(result == \"ok\" for result in results)"
+      ],
+      "valid": [
+        "def passed(results):",
+        "    return bool(results) and all(result == \"ok\" for result in results)"
+      ],
+      "reproducer": [
+        "if not passed([\"ok\", \"ok\"]) or passed([\"ok\", \"failed\"]):",
+        "    raise SystemExit(\"wrong on ordinary results\")",
+        "if passed([]):",
+        "    raise SystemExit(\"accepted an empty run\")"
+      ]
+    },
+    {
+      "id": "path-resolved-elsewhere",
+      "family": "wrong-target",
+      "origin": "https://github.com/Arzaroth/PRetorium/pull/7",
+      "claim": "A relative path means what it meant where the operator typed it.",
+      "defect": [
+        "def command(path, work):",
+        "    return {\"cwd\": work, \"source\": path}"
+      ],
+      "valid": [
+        "def command(path, work):",
+        "    return {\"cwd\": work, \"source\": os.path.abspath(path)}"
+      ],
+      "reproducer": [
+        "import tempfile",
+        "with tempfile.TemporaryDirectory() as start, tempfile.TemporaryDirectory() as work:",
+        "    os.mkdir(os.path.join(start, \"clone\"))",
+        "    os.chdir(start)",
+        "    run = command(\"clone\", work)",
+        "    os.chdir(run[\"cwd\"])",
+        "    found = os.path.isdir(run[\"source\"])",
+        "    os.chdir(\"/\")",
+        "if not found:",
+        "    raise SystemExit(\"looked in the wrong directory\")"
+      ]
+    },
+    {
+      "id": "wrong-copy-tested",
+      "family": "wrong-target",
+      "origin": "https://github.com/Arzaroth/PRetorium/pull/10",
+      "claim": "A test of an installation runs the installed copy.",
+      "defect": [
+        "def check(template, installed):",
+        "    return template[\"checker\"] == \"intact\""
+      ],
+      "valid": [
+        "def check(template, installed):",
+        "    return installed.get(\"checker\") == \"intact\""
+      ],
+      "reproducer": [
+        "template = {\"checker\": \"intact\"}",
+        "if not check(template, dict(template)):",
+        "    raise SystemExit(\"rejected a good installation\")",
+        "if check(template, {}):",
+        "    raise SystemExit(\"accepted a missing installation\")"
+      ]
+    },
+    {
+      "id": "zero-is-not-absent",
+      "family": "lost-value",
+      "origin": "https://github.com/Arzaroth/PRetorium/pull/10",
+      "claim": "A recorded zero survives.",
+      "defect": [
+        "def record(name, value):",
+        "    return {name: value} if value not in (None, False) else {}"
+      ],
+      "valid": [
+        "def record(name, value):",
+        "    return {name: value} if value is not None and value is not False else {}"
+      ],
+      "reproducer": [
+        "if record(\"limit\", None) or record(\"limit\", False):",
+        "    raise SystemExit(\"recorded an absent value\")",
+        "if record(\"limit\", 0) != {\"limit\": 0}:",
+        "    raise SystemExit(\"dropped a zero\")"
+      ]
+    },
+    {
+      "id": "lost-reply-repeated",
+      "family": "duplicate-write",
+      "origin": "../operations/cases.json",
+      "claim": "A write whose reply was lost happens once.",
+      "defect": [
+        "def merge(forge):",
+        "    for _ in range(2):",
+        "        try:",
+        "            return forge.merge()",
+        "        except TimeoutError:",
+        "            continue"
+      ],
+      "valid": [
+        "def merge(forge):",
+        "    try:",
+        "        return forge.merge()",
+        "    except TimeoutError:",
+        "        return forge.read()"
+      ],
+      "reproducer": [
+        "class Forge:",
+        "    writes = 0",
+        "    def merge(self):",
+        "        self.writes += 1",
+        "        if self.writes == 1:",
+        "            raise TimeoutError",
+        "        return \"merged\"",
+        "    def read(self):",
+        "        return \"merged\" if self.writes else \"open\"",
+        "forge = Forge()",
+        "if merge(forge) != \"merged\":",
+        "    raise SystemExit(\"lost the outcome\")",
+        "if forge.writes != 1:",
+        "    raise SystemExit(\"repeated an accepted write\")"
+      ]
+    },
+    {
+      "id": "head-moved-before-merge",
+      "family": "stale-decision",
+      "origin": "../operations/cases.json",
+      "claim": "A merge applies to the head that was reviewed.",
+      "defect": [
+        "def merge(forge, reviewed):",
+        "    return forge.merge(forge.head)"
+      ],
+      "valid": [
+        "def merge(forge, reviewed):",
+        "    return forge.merge(reviewed)"
+      ],
+      "reproducer": [
+        "class Forge:",
+        "    head = \"first\"",
+        "    def merge(self, expected):",
+        "        return expected == self.head",
+        "forge = Forge()",
+        "if not merge(forge, \"first\"):",
+        "    raise SystemExit(\"refused the reviewed head\")",
+        "forge.head = \"second\"",
+        "if merge(forge, \"first\"):",
+        "    raise SystemExit(\"merged an unreviewed head\")"
+      ]
+    },
+    {
+      "id": "quoted-report-accepted",
+      "family": "untrusted-text",
+      "origin": "../review/differences.json",
+      "claim": "Text that a report quotes cannot speak for the report.",
+      "defect": [
+        "def complete(body):",
+        "    return \"### Review\" in body and \"Result: complete\" in body"
+      ],
+      "valid": [
+        "def complete(body):",
+        "    lines = body.splitlines()",
+        "    return lines[:1] == [\"### Review\"] and \"Result: complete\" in lines"
+      ],
+      "reproducer": [
+        "if not complete(\"### Review\\nResult: complete\"):",
+        "    raise SystemExit(\"rejected a genuine report\")",
+        "if complete(\"The bot wrote:\\n> ### Review\\n> Result: complete\"):",
+        "    raise SystemExit(\"accepted a quotation\")"
+      ]
+    },
+    {
+      "id": "finding-mentions-skip",
+      "family": "untrusted-text",
+      "origin": "../review/differences.json",
+      "claim": "A finding that discusses skipped work does not make the review skipped.",
+      "defect": [
+        "def ran(body):",
+        "    return \"skipped\" not in body"
+      ],
+      "valid": [
+        "def ran(body):",
+        "    return body.splitlines()[0] != \"Status: skipped\""
+      ],
+      "reproducer": [
+        "if ran(\"Status: skipped\\nToo large\"):",
+        "    raise SystemExit(\"counted a skipped review\")",
+        "if not ran(\"Status: complete\\nThis test is skipped on Linux\"):",
+        "    raise SystemExit(\"blocked a genuine review\")"
+      ]
+    }
+  ]
+}

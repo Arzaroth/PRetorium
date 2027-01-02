@@ -10,7 +10,7 @@
 - [Which cases must TarsCI get right?](../contracts/verification/README.md)
 - [Which results can TarsCI reuse and what must run again?](architecture/verification.md#reuse-a-result)
 - [What do I need to test or accept before a GitHub Release?](architecture/acceptance.md)
-- [How will we evaluate skills, reviewers and checks?](architecture/evaluations.md)
+- [How will we evaluate skills, reviewers and checks?](architecture/evaluations.md) The [first cases](../contracts/evaluation/README.md) are public regression examples.
 - [What moves, and how do we roll back?](migration.md) Start with the pinned sources and the review contract.
 - [Why Blood? What happens to Python and Lua?](languages.md)
 - [Which records belong outside this repository?](inventory.md)
