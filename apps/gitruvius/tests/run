@@ -32,7 +32,9 @@ with tempfile.TemporaryDirectory() as directory:
     os.environ.update(GITRUVIUS=str(work / "gitruvius"), GITRUVIUS_TRACE="")
     build = ["blood", "build", "--frozen", "gitruvius.main", "--dev", "--symbols", "-o", work / "gitruvius"]
     subprocess.run(build, cwd=HERE.parent, check=True, stdout=sys.stderr)
+    wanted = sys.argv[1:] or [""]
     names = sorted(cases(unittest.defaultTestLoader.discover(str(HERE))))
+    names = [name for name in names if any(part in name for part in wanted)]
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(run, enumerate(names)))
     failures = [f"{name}\n{result.stderr}" for name, result in results if result.returncode]
@@ -43,5 +45,5 @@ with tempfile.TemporaryDirectory() as directory:
     report = json.loads(path.read_text())
     lines = {Path(row["file"]).name: float(row["percent_covered"]) for row in report["files"]}
     print(f"{len(names)} Gitruvius tests passed, line coverage {report['percent_covered']}", lines)
-    if not names or float(report["percent_covered"]) < 98:
+    if not names or not sys.argv[1:] and float(report["percent_covered"]) < 98:
         raise SystemExit("Gitruvius needs 98% line coverage")
