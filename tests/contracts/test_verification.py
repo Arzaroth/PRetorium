@@ -34,22 +34,27 @@ def commit(root, files):
     return git(root, "rev-parse", "HEAD")
 
 
+def history(root, contract, case):
+    """Build the history of one selection case and return its base and head."""
+    git(root, "init", "--quiet", "--initial-branch=target")
+    selector = {".repo/evidence.py": (ROOT / ".repo/evidence.py").read_text()}
+    base = commit(root, contract["base"] | selector)
+    if case.get("history") == "criss-cross":
+        target = commit(root, {"target.txt": "target\n"})
+        git(root, "checkout", "--quiet", "-b", "candidate", base)
+        other = commit(root, {"candidate.txt": "candidate\n"})
+        git(root, "merge", "--quiet", "--no-edit", target)
+        git(root, "checkout", "--quiet", "target")
+        git(root, "merge", "--quiet", "--no-edit", other)
+        base = git(root, "rev-parse", "HEAD")
+        git(root, "checkout", "--quiet", "candidate")
+    return base, commit(root, case["change"])
+
+
 def frozen_selection(contract, case):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        git(root, "init", "--quiet", "--initial-branch=target")
-        selector = {".repo/evidence.py": (ROOT / ".repo/evidence.py").read_text()}
-        base = commit(root, contract["base"] | selector)
-        if case.get("history") == "criss-cross":
-            target = commit(root, {"target.txt": "target\n"})
-            git(root, "checkout", "--quiet", "-b", "candidate", base)
-            other = commit(root, {"candidate.txt": "candidate\n"})
-            git(root, "merge", "--quiet", "--no-edit", target)
-            git(root, "checkout", "--quiet", "target")
-            git(root, "merge", "--quiet", "--no-edit", other)
-            base = git(root, "rev-parse", "HEAD")
-            git(root, "checkout", "--quiet", "candidate")
-        head = commit(root, case["change"])
+        base, head = history(root, contract, case)
         result = subprocess.run(
             [sys.executable, "-B", ".repo/evidence.py", "scope"],
             cwd=root,
