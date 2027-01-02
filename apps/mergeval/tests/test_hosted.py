@@ -83,11 +83,18 @@ def test_the_gate_follows_the_review_contract(case):
         return
     with pytest.raises(Stop) as stopped:
         snapshot(api, 1, HEAD)
-    if case["statuses"] and "head_after_read" not in case:
-        reason = str(stopped.value)
-        assert reason.startswith(
-            ("Hosted review rejected: ", "Missing or unsuccessful status")
-        )
+    current = [row for row in case["statuses"] if row["commit"] == HEAD]
+    if "head_after_read" in case:
+        expected = "PR moved during review"
+    elif (
+        current
+        and current[0]["creator"] == PUBLISHER
+        and current[0]["state"] == "success"
+    ):
+        expected = f"Hosted review rejected: {case['expect']['reason']}"
+    else:
+        expected = "Missing or unsuccessful status: OCR / review"
+    assert str(stopped.value) == expected
 
 
 def test_a_delta_from_a_commit_outside_the_pull_request_is_rejected():

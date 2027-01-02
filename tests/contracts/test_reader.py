@@ -104,6 +104,31 @@ class Reader(unittest.TestCase):
             with self.subTest(row["comments"][0]["body"]):
                 self.assertNotRegex(answer, "^(full|delta) ")
 
+    def test_numbers_and_title_have_to_agree(self):
+        original = self.case("full-review-findings")
+        body = original["comments"][0]["body"]
+        count = int(original["statuses"][0]["description"].split(" · ")[3].split()[0])
+        line = next(row for row in body.split("\n\n") if " recurring · " in row)
+        rows = []
+        for fresh, recurring in ((count, 1), (count - 1, 0), (count + 1, 0)):
+            changed = f"{fresh} new · {recurring} recurring · 0 no longer reported"
+            rows.append(original | {"comments": [original["comments"][0] | {"body": body.replace(line, changed)}]})
+        for name, title in (("full-review-findings", "No findings reported"), ("full-review", "Findings to review")):
+            case = self.case(name)
+            old = case["statuses"][0]["description"].split(" · ")[0]
+            status = case["statuses"][0]
+            status = status | {"description": status["description"].replace(old, title)}
+            comment = case["comments"][0] | {"body": case["comments"][0]["body"].replace(old, title)}
+            rows.append(case | {"statuses": [status], "comments": [comment]})
+        self.assertEqual(self.read(rows), ["conflicting"] * len(rows))
+
+    def test_two_ranges_for_one_commit_conflict(self):
+        original = self.case("delta-review")
+        comment = original["comments"][0]
+        start = comment["body"].split("· ")[1].split("..")[0]
+        other = comment | {"body": comment["body"].replace(start, "0" * 12, 1)}
+        self.assertEqual(self.read([original | {"comments": [comment, other]}]), ["conflicting"])
+
     def test_other_comments_change_nothing(self):
         original = self.case("full-review")
         talk = [{"author": "example-contributor", "body": body} for body in ("", "\n", "Thanks!")]
