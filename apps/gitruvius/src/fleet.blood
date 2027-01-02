@@ -1,0 +1,201 @@
+namespace gitruvius
+
+/// The tool versions one repository should have.
+priv struct Member { slug: str, pins: Map<str, str> }
+
+priv fn member_of(slug: str, pins: std.json.Value) -> Member fails { Problem } {
+    let parts = slug.split("/")
+    let named = parts.len() == 2
+    for part in parts { if part.is_empty() || part == "." || part == ".." { named = false } }
+    let .Object { keys, values } = pins else { fail problem("Expected owner/repository mapped to tool pins") }
+    require(named, "Expected owner/repository mapped to tool pins")?
+    let out = Member { slug: slug.clone(), pins: Map.new() }
+    for i in 0..keys.len() { out.pins.insert(keys[i].clone(), written(values[i])) }
+    out
+}
+
+priv fn written(value: std.json.Value) -> str { value.as_str() ?? value.encode() }
+
+/// Every repository of the inventories. A private one never mixes with a public one.
+priv fn inventory(paths: Vec<str>, remote: bool) -> Vec<Member> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<Member> = []
+    let folders: Set<str> = Set.new()
+    for path in paths {
+        let projects = std.json.Value.parse(read(path)?) catch { _ => fail problem("$path is not valid JSON") }
+        let hidden = projects.get("private") ?? std.json.Value.Null
+        if hidden.is_object() {
+            require(!remote, "Private inventories require --root")?
+            require(projects.len() == 1, "Keep private projects in a separate inventory")?
+            projects = hidden
+        }
+        let .Object { keys, values } = projects else { fail problem("Expected a non-empty fleet inventory") }
+        require(keys.len() > 0, "Expected a non-empty fleet inventory")?
+        for i in 0..keys.len() {
+            let member = member_of(keys[i], values[i])?
+            let folder = if remote { member.slug.clone() } else { member.slug.split("/")[1].clone() }
+            require(folders.insert(folder), "Duplicate repository or local checkout in fleet inventories")?
+            out.push(member)
+        }
+    }
+    out
+}
+
+/// The content and mode of a file as Git identifies them.
+priv fn identity(data: [u8], executable: bool) -> str {
+    let all = std.bytes.of_str("blob ${data.len()}\0")
+    all.append_cloned(data.to_vec())
+    "${std.text.to_hex(std.crypto.sha1(all).to_vec())} $executable"
+}
+
+priv fn expected(source: str, grouped: bool) -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
+    let files = templates(source, grouped)?
+    let out: Map<str, str> = Map.new()
+    for file in files { out.insert(file.name.clone(), identity(std.bytes.of_str(file.data), file.executable)) }
+    out.insert(MANIFEST.clone(), identity(std.bytes.of_str(manifest_text(files, grouped)), false))
+    out
+}
+
+priv fn table(text: str) -> std.json.Value fails { Problem } {
+    let parsed = toml.parse(text) catch { _ => fail problem("Unreadable tool versions") }
+    std.json.Value.parse(toml.encode_json(parsed, false)) catch { _ => fail problem("Unreadable tool versions") }
+}
+
+/// The versions in `.mise.toml`, and the Rust toolchain when the project uses one.
+priv fn tools_of(config: Option<str>, toolchain: Option<str>) -> Map<str, str> fails { Problem } {
+    let out: Map<str, str> = Map.new()
+    let .Some(text) = config else { out.insert(".mise.toml", "missing"); return out }
+    let found = table(text)?.get("tools") ?? std.json.Value.Null
+    let .Object { keys, values } = found else { fail problem("There are no tools in .mise.toml") }
+    for i in 0..keys.len() { out.insert(keys[i].clone(), written(values[i].get("version") ?? values[i].clone())) }
+    if out.contains("rust") {
+        let channel = ""
+        if toolchain is .Some(rust) { channel = text_of(table(rust)?.get("toolchain") ?? .Null, "channel") }
+        out.insert("rust-toolchain", if channel.is_empty() { "missing" } else { channel })
+    }
+    out
+}
+
+priv struct State { files: Map<str, str>, tools: Map<str, str> }
+
+priv fn inside_checkout(root: str, name: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
+    let path = "$root/$name"
+    let home = std.sys.Fs.resolve(root) catch { _ => fail problem("Cannot read $root") }
+    if kind(path) is .None { return .None }
+    let real = std.sys.Fs.resolve(path) catch { _ => fail problem("Unsafe path $name") }
+    require(real == "$home/$name", "Unsafe path $name")?
+    if kind(path) == .Some(.File) { .Some(path) } else { .None }
+}
+
+priv fn optional(root: str, name: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
+    let path = inside_checkout(root, name)? ?? return .None
+    .Some(read(path)?)
+}
+
+priv fn local_state(root: str, names: Vec<str>) -> State needs { std.sys.Fs } fails { Problem } {
+    require(std.sys.Fs.exists(root) ?? false, "There is no checkout in $root")?
+    let files: Map<str, str> = Map.new()
+    for name in names {
+        let .Some(path) = inside_checkout(root, name)? else { continue }
+        let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $name") }
+        files.insert(name.clone(), identity(data, runnable(path)))
+    }
+    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)? }
+}
+
+priv fn remote_file(slug: str, files: Map<str, str>, name: str) -> Option<str> needs { std.sys.Process } fails { Problem } {
+    let .Some(found) = files.get_cloned(name) else { return .None }
+    let answer = forge("repos/$slug/git/blobs/${found.split(" ")[0]}")?
+    let data = std.enc.base64_decode_vec(std.bytes.of_str(text_of(answer, "content").replace("\n", "")), .Standard) catch { _ => fail problem("gh gave an unreadable answer") }
+    .Some(std.text.from_utf8_lossy(data))
+}
+
+priv fn remote_state(slug: str) -> State needs { std.sys.Process } fails { Problem } {
+    let answer = forge("repos/$slug/git/trees/HEAD?recursive=1")?
+    require((answer.get("truncated") ?? std.json.Value.Null).as_bool() != .Some(true), "Incomplete default branch tree")?
+    let files: Map<str, str> = Map.new()
+    let .List { items } = answer.get("tree") ?? std.json.Value.Null else { fail problem("gh gave an unreadable answer") }
+    for i in 0..items.len() {
+        let mode = text_of(items[i], "mode")
+        if mode == "100644" || mode == "100755" { files.insert(text_of(items[i], "path"), "${text_of(items[i], "sha")} ${mode == "100755"}") }
+    }
+    let tools = tools_of(remote_file(slug, files, ".mise.toml")?, remote_file(slug, files, "rust-toolchain.toml")?)?
+    State { files, tools }
+}
+
+priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let command = std.sys.command(std.sys.Fs.read_link("/proc/self/exe") catch { _ => fail problem("Cannot find the Gitruvius program") })
+    command.args = ["decisions", "audit"]
+    command.cwd = root.clone()
+    command.timeout_ns = 300000000000
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("Cannot audit the decisions") }
+    if out.status is .Signal { number } { fail problem("Gitruvius was stopped by signal $number") }
+    if out.status == (.Code { code: 0 }) { return [] }
+    let lines = "${out.stdout}${out.stderr}".trim().lines()
+    let start = if lines.len() > 3 { lines.len() - 3 } else { 0 }
+    ["decision audit: ${std.text.join(lines.slice(start, lines.len()), "; ")}"]
+}
+
+priv fn drift_of(member: Member, state: State, plain: Map<str, str>, grouped: Map<str, str>) -> Vec<str> {
+    let together = state.files.get_cloned(MANIFEST) == grouped.get_cloned(MANIFEST)
+    let wanted = if together { grouped } else { plain }
+    let out: Vec<str> = []
+    let names = wanted.keys_view().to_vec()
+    names.sort()
+    for name in names { if state.files.get_cloned(name) != wanted.get_cloned(name) { out.push(name.clone()) } }
+    if together && !state.files.contains(TEST_ACTION) { out.push(TEST_ACTION.clone()) }
+    out
+}
+
+priv fn pin_gaps(pins: Map<str, str>, found: Map<str, str>) -> Vec<str> {
+    if found.contains(".mise.toml") { return ["missing .mise.toml"] }
+    let names = pins.keys_view().to_vec()
+    for name in found.keys_view() { if !pins.contains(name) { names.push(name.clone()) } }
+    names.sort()
+    let out: Vec<str> = []
+    for name in names {
+        let wanted = pins.get_cloned(name) ?? "None"
+        let actual = found.get_cloned(name) ?? "None"
+        if wanted != actual { out.push("$name expected $wanted, found $actual") }
+    }
+    out
+}
+
+priv struct Fleet { root: str, worktree: str, plain: Map<str, str>, grouped: Map<str, str> }
+
+priv fn member_drift(member: Member, fleet: Fleet) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let name = member.slug.split("/")[1].clone()
+    let path = if fleet.worktree.is_empty() { "${fleet.root}/$name" } else { "${fleet.root}/$name.worktrees/${fleet.worktree}" }
+    let names = fleet.plain.keys_view().to_vec()
+    names.push(TEST_ACTION.clone())
+    let state = if fleet.root.is_empty() { remote_state(member.slug)? } else { local_state(path, names)? }
+    let out = drift_of(member, state, fleet.plain, fleet.grouped)
+    if !fleet.root.is_empty() { out.append_move(move decision_gaps(path)?) }
+    out.append_move(move pin_gaps(member.pins, state.tools))
+    out
+}
+
+/// Compares each repository with the templates and its tool pins. It changes nothing.
+priv fn fleet_audit(call: Call) -> Report needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let source = option(call, "--from")
+    let root = option(call, "--root")
+    let worktree = option(call, "--worktree")
+    let remote = call.options.contains("--remote")
+    require(!source.is_empty(), "Name the templates with --from DIRECTORY")?
+    require(remote || !root.is_empty(), "Choose the checkouts with --root DIRECTORY or use --remote")?
+    require(!worktree.starts_with("/") && !worktree.split("/").contains(".."), "--worktree needs a relative branch path")?
+    let members = inventory(call.more, remote)?
+    let fleet = Fleet { root, worktree, plain: expected(source, false)?, grouped: expected(source, true)? }
+    let out = ""
+    let good = true
+    for member in members {
+        let line = try member_drift(member, fleet)
+        match line {
+            .Ok(found) => {
+                if !found.is_empty() { good = false }
+                out.push("${member.slug} ${if found.is_empty() { "OK" } else { std.text.join(found, ", ") }}\n")
+            }
+            .Err(why) => { good = false; out.push("${member.slug} unverified ${why.message}\n") }
+        }
+    }
+    answered(out, good)
+}

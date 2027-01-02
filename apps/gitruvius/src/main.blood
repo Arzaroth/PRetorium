@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str>, optional: bool = false }
@@ -14,18 +14,20 @@ priv fn shape(name: str) -> Option<Shape> {
         "brain check" => .Some(Shape { words: 0, values: ["--base"], flags: ["--audit"] })
         "docs scope" | "docs impacted" => .Some(Shape { words: 0, values: ["--since"], flags: ["--full"] })
         "release watch" => .Some(Shape { words: 1, values: ["--repo", "--timeout", "--interval", "--grace"], flags: [] })
+        "baseline sync" => .Some(Shape { words: 0, values: ["--from"], flags: ["--apply", "--adopt", "--group-pr-checks", "--no-group-pr-checks"] })
+        "audit" => .Some(Shape { words: 1000, values: ["--from", "--root", "--worktree"], flags: ["--remote"] })
         "docs links" => .Some(Shape { words: 0, values: ["--docs"], flags: [] })
         "decisions index" | "decisions audit" | "baseline check" | "docs markers" | "version discover" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
     }
 }
 
-priv struct Call { name: str, word: str, options: Map<str, str>, help: bool }
+priv struct Call { name: str, word: str, more: Vec<str>, options: Map<str, str>, help: bool }
 
 priv fn option(call: Call, name: str) -> str { call.options.get_cloned(name) ?? "" }
 
 priv fn call(args: Vec<str>) -> Option<Call> {
-    let out = Call { name: "", word: "", options: Map.new(), help: false }
+    let out = Call { name: "", word: "", more: [], options: Map.new(), help: false }
     let words: Vec<str> = []
     let literal = false
     let allowed = Shape { words: 0, values: [], flags: [] }
@@ -36,9 +38,10 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         if !literal && (arg == "-h" || arg == "--help") { out.help = true; return .Some(out) }
         if !literal && arg == "--" { literal = true; continue }
         if literal || !arg.starts_with("-") || arg == "-" {
+            if !out.name.is_empty() { out.more.push(arg); continue }
             words.push(arg)
-            if words.len() == 2 { out.name = std.text.join(words, " "); allowed = shape(out.name) ?? return .None }
-            if words.len() == 3 { out.word = words[2].clone() }
+            let name = std.text.join(words, " ")
+            if shape(name) is .Some(found) { out.name = name; allowed = found } else if words.len() == 2 { return .None }
             continue
         }
         if allowed.flags.contains(arg) { out.options.insert(arg, "yes"); continue }
@@ -50,7 +53,12 @@ priv fn call(args: Vec<str>) -> Option<Call> {
         if value.starts_with("-") { return .None }
         out.options.insert(name, value)
     }
-    if out.name.is_empty() || words.len() > 2 + allowed.words || (allowed.words == 1 && !allowed.optional && out.word.is_empty()) || (out.options.contains("--since") && out.options.contains("--full")) { .None } else { .Some(out) }
+    if out.more.len() > allowed.words { return .None }
+    for (one, other) in [("--since", "--full"), ("--group-pr-checks", "--no-group-pr-checks"), ("--root", "--remote"), ("--worktree", "--remote")] {
+        if out.options.contains(one) && out.options.contains(other) { return .None }
+    }
+    out.word = out.more.get_cloned(0) ?? ""
+    if out.name.is_empty() || (allowed.words > 0 && !allowed.optional && out.word.is_empty()) { .None } else { .Some(out) }
 }
 
 /// What a command prints, why it refuses and its exit code.
@@ -94,6 +102,13 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.St
         "docs impacted" => docs_impacted(since, full)?
         "docs markers" => docs_markers()?
         "docs links" => docs_links(option(call, "--docs"))?
+        "baseline sync" => baseline_sync(Sync {
+            source: option(call, "--from")
+            apply: call.options.contains("--apply")
+            adopt: call.options.contains("--adopt")
+            group: if call.options.contains("--group-pr-checks") { .Some(true) } else if call.options.contains("--no-group-pr-checks") { .Some(false) } else { .None }
+        })?
+        "audit" => fleet_audit(call)?
         "version discover" => version_discover()?
         "version locations" => version_locations(call.word)?
         "version verify" => version_verify(call.word)?
