@@ -9,7 +9,8 @@ for the source ledger, parity cases, cutover sequence and rollback.
 - [x] Record the engineering direction, the four [program boundaries](brain/architecture/platform.md) and the [coordinated cutover decision](brain/decisions/DEC-20261231-f0a0a4-coordinated-cutover.md).
 - [ ] Define TarsCI's [verification contract](brain/architecture/verification.md). Specify workload inputs, executor trust, observed work and invalidation independently of candidate identity and consent.
 - [x] Confirm the [frozen revisions](brain/migration.md#source-ledger).
-- [ ] Inventory consumers, external references, tool contracts, permissions and baseline variants. Resolve source and artwork rights and rehearse history preservation.
+- [x] Resolve source and artwork rights. Rehearse [history preservation](brain/migration.md#m1---import-in-reviewable-parts).
+- [ ] Inventory consumers, external references, tool contracts, permissions and baseline variants.
 - [x] Capture [review fixtures](contracts/review/README.md) and expected authorization decisions. Reproduce the heading mismatch and the full review on the last attempt.
 - [ ] Capture sanitized examples of agent friction, missed defects and false alarms.
 

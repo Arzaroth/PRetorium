@@ -30,7 +30,9 @@ and [skills](https://github.com/Arzaroth/skills/tree/e81d8744efffed95d2347619cca
 snapshots, capture the review size limits and the full review that consumes
 the last attempt. Updating this ledger does not update the installed baseline.
 
-Preserve authors, original tags, issue and PR references and licence notices. Mergeval has an [MIT notice](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/LICENSE). No top-level licence was found in the sOCRates snapshot. Obtain a grant for the intended use before copying its code or assets. Check dependencies and history separately.
+Preserve authors, original tags, issue and PR references and licence notices. Mergeval has an [MIT notice](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/LICENSE). The sOCRates snapshot has no licence. Its owner [granted MIT](decisions/DEC-20270102-fe909d-source-grant.md) for the code and artwork.
+
+Neither repository has a tag or a release. Betterleaks found nothing in either full history on 2027-01-02.
 
 ## M0 - Freeze and capture
 
@@ -52,9 +54,18 @@ Record the frozen results and label intended differences independently. In M1 im
 
 ## M1 - Import in reviewable parts
 
-1. Rehearse a history-preserving subtree import into a component directory. Review the reachable history for rights and sensitive data first. If a whole history cannot travel, preserve a verified private recovery copy where permitted, import only cleared paths at a pinned revision and record the old-to-new commit and path mapping. Block retirement if preservation obligations remain unresolved. Decide this per upstream before pushing.
+1. Import each layer in [the manifest](../tests/migration/imports.json) with its [filtered history](decisions/DEC-20270102-2127bf-import-history.md). Run `mise run rehearse-import` first. Scan the imported commits again and record the old-to-new commit mapping. Keep a verified private copy of each complete source repository. Block retirement if preservation obligations remain unresolved.
 2. Keep a single root baseline. Compare nested workflows, skills, tests and tool pins explicitly. Port required checks into root jobs and keep publishing disabled. Carry no source deployment triggers or inherited credentials into PR jobs. Keep the first source layer mechanical. Change behaviour in later layers.
-3. The two full trees together exceed 149 paths. Split by independently testable subsystem and count the actual diff including new fixtures. Check the OCR reviewable count separately. Start with the shared fixtures and build harness, then review service and tests, its UI, merge engine and tests, adapter and recovery, then its UI. Fold a dependency into its consumer if a split would break the build.
+3. The two full trees together exceed 149 paths. The rehearsal on 2027-01-02 produced four layers that build and pass their upstream tests in place.
+
+   | Layer | Files | Commits | Checked with |
+   | --- | --- | --- | --- |
+   | sOCRates service | 58 | 128 | 8 Blood tests and the sandboxed integration run |
+   | sOCRates dashboard | 17 | 10 | Full upstream test script |
+   | Mergeval service | 65 | 77 | 2 Blood tests, 77 Python tests at 98.70% line coverage |
+   | Mergeval dashboard | 26 | 12 | Exporter test, 14 UI tests and build |
+
+   The Mergeval engine and adapter stay together because the Python suite drives both. The tests of its CI files stay behind.
 4. Build from a clean checkout at the pinned compiler version. Compare CLI output, status names, event ordering, retry behaviour, previous configuration compatibility and packaged entry points. Run upstream suites against the imported versions. Require at least 98% whole-project production line coverage from the first implementation. Report missing instrumentation as a gap. Add a real comparison workload with the first measurable change.
 5. Give each component a version namespace and pinned artifact digest. Test that changing only one leaves the others installable at their previous versions. Keep PRs against Mergeval on its existing authorized merge path. Enrolling PRetorium or enabling live merges for a new target requires a separate decision and dry run.
 
