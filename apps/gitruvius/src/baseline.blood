@@ -217,6 +217,8 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
     out
 }
 
+priv fn named(c: u8) -> bool { c == '.' || c == '_' || c == '-' || c == '/' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
 /// Whether a shell list such as `.repo/{lint,scan}` or `.repo/{brain,stack}.py` names the file.
 priv fn braced(text: str, old: str) -> bool {
     let inside = folder(old)
@@ -227,7 +229,8 @@ priv fn braced(text: str, old: str) -> bool {
         let items = parts[i][0..end].clone()
         let rest = parts[i][end + 1..].clone()
         let stop: u64 = 0
-        while stop < rest.len() && (rest.byte(stop) == '.' || (rest.byte(stop) >= 'a' && rest.byte(stop) <= 'z')) { stop += 1 }
+        while stop < rest.len() && named(rest.byte(stop)) { stop += 1 }
+        while stop > 0 && rest.byte(stop - 1) == '.' { stop -= 1 }
         let ending = rest[0..stop].clone()
         for item in items.split(",") { if "${item.trim()}$ending" == name { return true } }
     }
