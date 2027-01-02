@@ -6,7 +6,7 @@ A PR gets at most two model attempts. A worker 502 on the first attempt can use 
 
 Each report ends with a [record](../../contracts/review/README.md#the-record) of the repository, the head and every reviewed range. The ledger keeps the ranges with the history. If a PR moved to an older base, or its ledger predates the ranges, its next commit gets a full review with the remaining attempt instead of a delta.
 
-The publisher checks the current base, head and eligibility before posting. A cached result survives publication failure. New findings get at most 20 inline discussions. The summary remains available if GitHub rejects the artifact. The independent Git check uses reviewed object IDs and modes. The paired CI artifact has separate provenance, size, digest and image checks.
+The publisher checks the current base, head and eligibility before posting. A cached result survives publication failure. If GitHub gets the comment but not the status, a later scan [posts the status again](../decisions/DEC-20270102-065a92-lost-review-status.md) without a new review. New findings get at most 20 inline discussions. The summary remains available if GitHub rejects the artifact. The independent Git check uses reviewed object IDs and modes. The paired CI artifact has separate provenance, size, digest and image checks.
 
 The [dashboard](dashboard.md) reads a separate snapshot. Publishing and attempt reservation never depend on dashboard state. Unavailable revisions, skips, empty ranges and independent baseline checks remain separate from model results.
 

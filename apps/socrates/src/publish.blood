@@ -76,7 +76,8 @@ fn checks(home: str, p: Pull, mut r: str) needs { std.sys.Host } {
         r = change(r,"comparison",change(comparison,"ci",array(pairs)))
     }
 }
-fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str needs { std.sys.Host } fails { Problem } {
+struct Report { summary: str, link: str }
+fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> Report needs { std.sys.Host } fails { Problem } {
     let r = input.clone()
     checks(home,p,mut r)
     let entries = if list(r,"comments").is_empty() { Vec.new<str>() } else { inline_rows(mut r,pages(home,"${p.path}/files")?) }
@@ -89,7 +90,7 @@ fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str
     }
     let url = "https://github.com/${owner()}/${p.repo}/pull/${p.id}"
     let link = if number(info,"number") > 0 { "${url}/artifacts/${number(info,"number")}" } else { "" }
-    if yes(r,"evidence_only") { return link }
+    if yes(r,"evidence_only") { return Report { summary: "",link } }
     let inline = false
     if !entries.is_empty() {
         let marker = "<!-- ocr-inline-v1 ${p.head} -->"
@@ -104,9 +105,7 @@ fn publish(home: str, p: Pull, input: str, history: Vec<str>, skip: bool) -> str
             inline = posted != ""
         }
     }
-    let comments = latest(home,p,skip)?
-    upsert(home,p,comments,summary(p,r,link,inline),false,true)?
-    if link.is_empty() { url } else { link }
+    Report { summary: summary(p,r,link,inline),link: if link.is_empty() { url } else { link.clone() } }
 }
 fn decline(home: str, p: Pull, report: str, retry: bool) needs { std.sys.Host } fails { Problem } {
     let comments = latest(home,p,false)?

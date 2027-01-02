@@ -108,7 +108,7 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
         state = change(state,"too_large",array([q(p.head),q(p.base)]))
     } else if yes(result,"baseline_only") {
         if text(result,"reason") == "range" { decline(home,p,result,false)? }
-        if yes(result,"evidence_only") { let _ = publish(home,p,result,[],skip) ?? "" }
+        if yes(result,"evidence_only") { let _ = publish(home,p,result,[],skip) catch { Problem { .. } => Report { summary: "",link: "" } } }
         if skip {
             status(home,p,"success","Skipped by the PR description","",false)?
             upsert(home,p,comments,"\x60${clip(p.head,12)}\x60 · Model review skipped by the PR description.",true,false)?
@@ -133,19 +133,39 @@ fn finish(mut row: Revision, home: str, p: Pull, file: str, input: str, skip: bo
             history.push(obj([kv("head",p.head),num("count",n),kv("verdict",verdict(result)),pair("ranges",array(covered))]))
             state = change(change(state,"history",array(history)),"issues",issues)
         }
-        let link = publish(home,p,result,history,skip)?
-        save(path,state)?
-        remove(file)?
-        status(home,p,"success","${verdict(result)} · ${number(result,"files")} reviewed · ${number(result,"excluded")} excluded · ${n} findings",link,false)?
-        upsert(home,p,comments,"Superseded by the review of \x60${clip(p.head,12)}\x60.",true,false) catch { Problem { .. } => std.sys.Stdio.eprintln("Notice unavailable") }
+        let report = publish(home,p,result,history,skip)?
+        let description = "${verdict(result)} · ${number(result,"files")} reviewed · ${number(result,"excluded")} excluded · ${n} findings"
+        let settled = obj([pair("ledger",state),kv("description",description),kv("link",report.link)])
+        save(file,obj([kv("head",p.head),kv("base",p.base),pair("result",input),pair("settled",settled)]))?
+        upsert(home,p,latest(home,p,skip)?,report.summary,false,true)?
+        settle(home,p,file,settled,comments)?
         return
     }
     save(path,state)?
     remove(file)?
 }
+fn settle(home: str, p: Pull, file: str, settled: str, comments: Vec<str>) needs { std.sys.Host } fails { Problem } {
+    save("${file}.history",get(settled,"ledger"))?
+    status(home,p,"success",text(settled,"description"),text(settled,"link"),false)?
+    remove(file)?
+    upsert(home,p,comments,"Superseded by the review of \x60${clip(p.head,12)}\x60.",true,false) catch { Problem { .. } => std.sys.Stdio.eprintln("Notice unavailable") }
+}
+/// Finishes a review whose comment was posted before the publisher stopped.
+fn resume(home: str, p: Pull, file: str) needs { std.sys.Host } fails { Problem } {
+    let pending = state_file(file)?
+    let settled = get(pending,"settled")
+    let head = text(pending,"head")
+    if settled == "" || !sha(head) { return }
+    let comments = pages(home,"${p.root}/issues/${p.id}/comments")?
+    if !marked(comments,"${p.prefix}${head} -->") { return }
+    let reviewed = p.clone()
+    reviewed.head = head
+    settle(home,reviewed,file,settled,comments)?
+}
 fn process(mut board: Board, mut row: Revision, home: str, directory: str, p: Pull, item: str) needs { std.sys.Host } fails { Problem } {
     let file = "${directory}/${p.repo}-${p.id}"
     let path = "${file}.history"
+    resume(home,p,file)?
     let .Some(access) = eligible(home,p,item)? else { return }
     let pending = state_file(file)?
     let state = state_file(path)?

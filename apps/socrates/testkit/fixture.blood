@@ -49,7 +49,7 @@ priv fn ocr(args: Vec<str>, scenario: str) -> str {
     ])
 }
 
-priv fn comments(scenario: str, head: str) -> str {
+priv fn comments(scenario: str, head: str) -> str needs { std.sys.Fs } {
     let data: Vec<str> = []
     let bot = r#"{"id":10003,"login":"example-reviewer[bot]"}"#
     if socrates.has(["manual","override"],scenario) {
@@ -60,6 +60,12 @@ priv fn comments(scenario: str, head: str) -> str {
     }
     if socrates.has(["old","patch"],scenario) {
         data.push("{\"id\":126,\"user\":${bot},\"body\":\"<!-- ocr-v1 demo 7 old -->\"}")
+    }
+    if scenario == "posted" {
+        let history = socrates.list(socrates.load("/work/.ocr-pending/demo-7.history") ?? "","history")
+        let pending = socrates.text(socrates.load("/work/.ocr-pending/demo-7") ?? "","head")
+        let done = if !history.is_empty() { socrates.text(history[0],"head") } else if pending != "" { pending } else { head.clone() }
+        data.push("{\"id\":126,\"user\":${bot},\"body\":\"<!-- ocr-v1 demo 7 ${done} -->\"}")
     }
     socrates.array(data)
 }
@@ -144,6 +150,8 @@ priv fn github(scenario: str, url: str, body: str) -> str needs { std.sys.Host }
     } else if url.ends_with("/reviews") && scenario == "fallback" {
         status = 422
     } else if url.contains("/issues/comments/") && scenario == "notice" {
+        status = 503
+    } else if url.contains("/statuses/") && scenario == "unposted" && socrates.text(body,"context") == "OCR / review" && socrates.text(body,"state") == "success" {
         status = 503
     } else if url.contains("/statuses/") && scenario == "forbidden" {
         status = 403
