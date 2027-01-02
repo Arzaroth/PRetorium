@@ -87,13 +87,27 @@ priv fn forge_of(call: Call) -> Forge needs { std.sys.Process, std.sys.Fs, std.s
 
 priv fn forge_at(call: Call, place: (str, str)) -> Forge needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
     let (name, path) = (place.0.clone(), place.1.clone())
-    let parts = path.split("/")
-    let sound = plain_part(name.replace(":", "-")) && parts.len() >= 2
-    for part in parts { if !plain_part(part) { sound = false } }
-    if !sound { fail misuse("$path is not a repository on a forge") }
+    if !sound(place) { fail misuse("$path is not a repository on a forge") }
     let host = host_of(name, option(call, "--forge"))?
-    if host == .GitHub && parts.len() != 2 { fail misuse("$path is not a repository on a forge") }
-    let forge = Forge { host, name, path }
+    if host == .GitHub && path.split("/").len() != 2 { fail misuse("$path is not a repository on a forge") }
+    signed(call, Forge { host, name, path })?
+}
+
+/// The number of a PR, written in one way only because it is part of the names of state files.
+priv fn pull_number(call: Call) -> str fails { Problem } {
+    if !digits(call.word) || call.word.starts_with("0") { fail misuse("${call.word} is not a PR number") }
+    call.word.clone()
+}
+
+/// Whether both parts of an address are safe to put in a request.
+priv fn sound(place: (str, str)) -> bool {
+    let parts = place.1.split("/")
+    plain_part(place.0.replace(":", "-")) && parts.len() >= 2 && !parts.any({ part => !plain_part(part) })
+}
+
+/// The forge with the token of the account that `--as` names.
+priv fn signed(call: Call, given: Forge) -> Forge needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let forge = given.clone()
     let wanted = option(call, "--as")
     if !wanted.is_empty() {
         for (account, token) in accounts(forge.name)? { if account == wanted { forge.token = token.clone() } }
@@ -154,8 +168,8 @@ priv fn understood(forge: Forge, text: str) -> std.json.Value fails { Problem } 
 
 /// The path of this repository in the REST API, followed by `rest`.
 priv fn place_of(forge: Forge, rest: str) -> str {
-    if forge.host == .GitHub { return "repos/${forge.path}/$rest" }
-    "projects/${escaped(forge.path)}/$rest"
+    let end = if rest.is_empty() || rest.starts_with("?") { rest.clone() } else { "/$rest" }
+    if forge.host == .GitHub { "repos/${forge.path}$end" } else { "projects/${escaped(forge.path)}$end" }
 }
 
 priv fn escaped(text: str) -> str {

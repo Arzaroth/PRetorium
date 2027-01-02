@@ -262,7 +262,7 @@ priv fn fields_of(pairs: Vec<(str, str)>) -> Report {
 priv fn pull_read(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
     let action = call.name.split(" ")[1].clone()
     if action == "find" { return plain("${proposed(forge_of(call)?, call.word, "")?}\n") }
-    if !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    let _ = pull_number(call)?
     if option(call, "--repo").is_empty() { fail misuse("A number is not an address. Name the repository with --repo HOST/OWNER/NAME") }
     let forge = forge_of(call)?
     match action {

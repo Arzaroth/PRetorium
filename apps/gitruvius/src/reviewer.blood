@@ -2,9 +2,14 @@ namespace gitruvius
 
 priv struct Status { name: str, state: str, description: str, at: str }
 
+priv fn is_rabbit(login: str) -> bool {
+    let name = std.text.ascii_lower_str(login)
+    name == "coderabbitai" || name == "coderabbitai[bot]"
+}
+
 priv fn is_bot(login: str) -> bool {
     let name = std.text.ascii_lower_str(login)
-    name.ends_with("[bot]") || name.ends_with("-bot") || name.contains("coderabbit")
+    name.ends_with("[bot]") || name.ends_with("-bot") || is_rabbit(name)
 }
 
 /// Whether the whole comment is a short command to CodeRabbit.
@@ -22,7 +27,7 @@ priv fn moment(text: str) -> Option<std.time.Timestamp> {
 }
 
 /// The HTML tags reviewers use to lay out a comment.
-priv const MARKUP: str = "a b blockquote br code details div em h1 h2 h3 h4 hr i img kbd li ol p pre span strong sub summary sup table tbody td th thead tr ul"
+priv const MARKUP: str = "a b blockquote br code dd details div dl dt em h1 h2 h3 h4 hr i img kbd li ol p picture pre source span strong sub summary sup table tbody td th thead tr ul"
 
 priv const PATIENCE: i64 = 1800000000000
 
@@ -71,8 +76,8 @@ priv fn outside(remarks: Vec<std.json.Value>, since: str) -> Vec<std.json.Value>
     if !since.is_empty() { require(moment(since) is .Some(_), "--after needs a time such as 2027-01-02T10:00:00Z")? }
     let out: Vec<std.json.Value> = []
     for remark in remarks {
-        if !std.text.ascii_lower_str(text_of(remark, "author")).contains("coderabbit") { continue }
-        let text = outside_text(text_of(remark, "body"))
+        if !is_rabbit(text_of(remark, "author")) { continue }
+        let text = outside_text(text_of(remark, "body"))?
         let when = text_of(remark, "created_at")
         if text.is_empty() || (!since.is_empty() && !later(when, since)) { continue }
         out.push(record([("id", at(remark, "id")), ("created_at", at(remark, "created_at")), ("text", said(text))]))
@@ -98,8 +103,69 @@ priv fn outside_start(body: str) -> Option<u64> {
     .None
 }
 
+/// The section in the layout CodeRabbit uses since the end of 2026: a badge, the number and a folded list.
+priv fn outside_badge(body: str) -> Option<(u64, u64)> fails { Problem } {
+    let pattern = r"(?i)alt=\x22Outside diff\x22[^>]*>\s*(?:</picture>)?\s*(?:</sub>)?\s*·\s*(\d+)\s*</summary>"
+    let found = rule(pattern)?.captures(body) ?? return .None
+    let count = std.num.parse_u64(found.text(body, 1) ?? "") ?? return .None
+    let whole = found.text(body, 0) ?? return .None
+    let start = position(body, whole, 0) ?? return .None
+    .Some((count, start + whole.len()))
+}
+
+priv fn outside_count(body: str) -> u64 fails { Problem } {
+    if outside_badge(body)? is .Some(found) { return found.0 }
+    number_in(r"Outside diff range comments\W*\((\d+)\)", body)? ?? 0
+}
+
+/// The text up to the end of the folded section that is open at its start.
+priv fn folded(text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    let depth: u64 = 1
+    let at: u64 = 0
+    while depth > 0 {
+        let end = position(low, "</details>", at) ?? return text.clone()
+        let inner = position(low, "<details", at) ?? low.len()
+        if inner < end { depth += 1; at = inner + 8 } else { depth -= 1; at = end + 10 }
+    }
+    text[0..at - 10].clone()
+}
+
+priv fn unescaped(text: str) -> str {
+    let out = text.clone()
+    for (name, sign) in [("&nbsp;", " "), ("&apos;", "'"), ("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] { out = out.replace(name, sign) }
+    out
+}
+
+/// Joins what is left of a text with the lines without content between its paragraphs removed.
+priv fn tidy(text: str) -> str {
+    let out = ""
+    let blank = false
+    for line in text.trim().lines() {
+        let end = line.len()
+        while end > 0 && spaced(line.byte(end - 1)) { end -= 1 }
+        if end == 0 && blank { continue }
+        blank = end == 0
+        out.push("${line[0..end]}\n")
+    }
+    out.trim().clone()
+}
+
 /// The readable text of that section. Instructions to other agents repeat a finding and are left out.
-priv fn outside_text(body: str) -> str {
+priv fn outside_text(body: str) -> str fails { Problem } {
+    if outside_badge(body)? is .Some(found) {
+        let (count, from) = found
+        let rest = folded(body[from..].clone())
+        let text = ""
+        let start: u64 = 0
+        while position(rest, "<!-- ai-agent-prompt:start -->", start) is .Some(prompt) {
+            text.push(rest[start..prompt])
+            start = position(rest, "<!-- ai-agent-prompt:end -->", prompt) ?? rest.len()
+        }
+        text.push(rest[start..])
+        for tag in ["<br>", "<br/>", "<br />", "</dd>", "</div>", "</dt>", "</li>", "</p>", "</summary>"] { text = text.replace("$tag\n", tag).replace(tag, "$tag\n") }
+        return tidy("Outside diff range comments ($count)\n\n${unescaped(without_tags(text.replace("<code>", "`").replace("</code>", "`")))}")
+    }
     let .Some(start) = outside_start(body) else { return "" }
     let text = ""
     for line in body[start..].lines() {
@@ -110,16 +176,7 @@ priv fn outside_text(body: str) -> str {
         if rest.len() < line.len() && !rest.is_empty() && spaced(rest.byte(0)) { rest = rest[1..].clone() }
         text.push("$rest\n")
     }
-    let out = ""
-    let blank = false
-    for line in without_tags(without_prompts(text)).trim().lines() {
-        let end = line.len()
-        while end > 0 && spaced(line.byte(end - 1)) { end -= 1 }
-        if end == 0 && blank { continue }
-        blank = end == 0
-        out.push("${line[0..end]}\n")
-    }
-    out.trim().clone()
+    tidy(without_tags(without_prompts(text)))
 }
 
 priv fn without_prompts(text: str) -> str {

@@ -1,0 +1,110 @@
+namespace gitruvius
+
+priv const SQUASH: str = "squash_option"
+
+priv fn option_known(value: str) -> bool { value == "never" || value == "always" || value == "default_on" || value == "default_off" }
+
+/// What a project was set to before Gitruvius changed it.
+priv struct Original { file: str, host: str, path: str, value: str, given: str }
+
+priv fn originals() -> Vec<Original> needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let folder = state_folder("squash")?
+    let out: Vec<Original> = []
+    if kind(folder) is .None { return out }
+    for item in std.sys.Fs.list(folder) catch { _ => fail problem("Cannot list $folder") } {
+        let file = "$folder/${item.name}"
+        let found = std.json.Value.parse(read(file)?) ?? std.json.Value.Null
+        let (host, path, value) = (text_of(found, "host"), text_of(found, "path"), text_of(found, "original"))
+        require(sound((host.clone(), path.clone())) && option_known(value), "$file does not say what to restore. Set the project by hand and delete the file")?
+        out.push(Original { file, host, path, value, given: text_of(found, "set_to") })
+    }
+    out
+}
+
+priv fn forget(file: str) needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.remove(file) catch { _ => fail problem("Cannot delete $file") }
+}
+
+priv fn squash_option(forge: Forge) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let value = text_of(ask(forge, "")?, SQUASH)
+    require(option_known(value), "GitLab did not say how ${forge.path} squashes")?
+    value
+}
+
+priv fn squash_to(forge: Forge, value: str) -> Result<std.json.Value, Problem> needs { std.sys.Process, std.sys.Env } {
+    try act(forge, "PUT", "?$SQUASH=$value", [])
+}
+
+/// Reads the setting back. A lost reply counts only if the project now has the value.
+priv fn confirm(forge: Forge, value: str, sent: Result<std.json.Value, Problem>) needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let why = lost(sent)?
+    let now = squash_option(forge) catch { Problem { message } => fail problem(if why is .Some(first) { first.message } else { message }) }
+    require(now == value, "${forge.path} is set to $now, not to $value")?
+}
+
+priv fn squash_set(forge: Forge, value: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem } {
+    if !option_known(value) { fail misuse("--value must be never, always, default_on or default_off") }
+    let lock = locked("squash")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let path = state_path("squash", std.text.ascii_lower_str("${forge.name}/${forge.path}"))?
+    let before = squash_option(forge)?
+    let out = "repo=${forge.name}/${forge.path}\nsquash=$value\nwas=$before\nchanged=${before != value}\n"
+    let known = originals()?
+    if before == value {
+        if known.any({ row => row.file == path && row.value == value }) { forget(path)? }
+        return out
+    }
+    let text = record([("host", said(forge.name)), ("path", said(forge.path)), ("original", said(before)), ("set_to", said(value))]).encode()
+    let fresh = keep(path, "$text\n")?
+    let sent = squash_to(forge, value)
+    if sent is .Err(why) && why.code != UNKNOWN && fresh { forget(path)?; fail why.clone() }
+    confirm(forge, value, sent)?
+    for row in originals()? { if row.file == path && row.value == value { forget(path)? } }
+    out
+}
+
+/// Puts every changed project back, or the one that is named.
+priv fn squash_restore(call: Call) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem } {
+    let repo = option(call, "--repo")
+    let chosen = ""
+    if !repo.is_empty() {
+        let place = whole_address(repo)?
+        chosen = state_path("squash", std.text.ascii_lower_str("${place.0}/${place.1}"))?
+    }
+    let lock = locked("squash")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let out = ""
+    let good = true
+    for row in originals()? {
+        if !chosen.is_empty() && row.file != chosen { continue }
+        let done = try {
+            let forge = signed(call, Forge { host: .GitLab, name: row.host.clone(), path: row.path.clone() })?
+            confirm(forge, row.value, squash_to(forge, row.value))?
+            forget(row.file)?
+        }
+        if done is .Err(why) {
+            good = false
+            out.push("failed ${row.host}/${row.path}: ${why.message}\n")
+        } else { out.push("restored ${row.host}/${row.path} to ${row.value}\n") }
+    }
+    answered(if out.is_empty() { "nothing to restore\n" } else { out }, good)
+}
+
+/// Reads and changes how GitLab squashes. GitHub takes the method with each merge.
+priv fn squash(call: Call) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Problem } {
+    let action = call.name.split(" ")[2].clone()
+    if action == "pending" {
+        let out = ""
+        if kind(state_folder("squash")?) is .None { return answered(out, true) }
+        let lock = locked("squash")?
+        defer std.sys.Fs.Lock.release(move lock)
+        for row in originals()? { out.push("pending ${row.host}/${row.path} original=${row.value} set_to=${row.given}\n") }
+        return answered(out, out.is_empty())
+    }
+    if action == "restore" { return squash_restore(call)? }
+    let forge = forge_at(call, whole_address(option(call, "--repo"))?)?
+    require(forge.host == .GitLab, "GitHub has no such setting. Each merge names its method")?
+    if action == "set" { return plain(squash_set(forge, option(call, "--value"))?) }
+    let found = ask(forge, "")?
+    fields_of([("repo", "${forge.name}/${forge.path}"), ("squash", text_of(found, SQUASH)), ("merge_method", text_of(found, "merge_method")), ("default_branch", text_of(found, "default_branch"))])
+}

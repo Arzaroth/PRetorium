@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]\n  forge show | credentials [--repo REPOSITORY]\n  pr find BRANCH [--repo REPOSITORY]\n  pr show | reviews | approvals | body | review-status NUMBER --repo REPOSITORY\n  pr threads NUMBER --repo REPOSITORY [--unresolved]\n  pr outside NUMBER --repo REPOSITORY [--after TIME]\n  pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]\n  pr set-body | comment NUMBER (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr reply NUMBER THREAD (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr review-comment NUMBER (TEXT | - | --body-file FILE) --file FILE --line LINE --repo REPOSITORY\n  pr resolve NUMBER THREAD --repo REPOSITORY\n  pr trigger NUMBER [coderabbit | coderabbit-full] --repo REPOSITORY [--force]\n  pr merge NUMBER --head COMMIT --repo REPOSITORY [--squash] [--keep-branch]\n  pr rebase | refresh-diff NUMBER --repo REPOSITORY\nA forge or pr command also takes [--forge github | gitlab] [--as ACCOUNT]"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]\n  forge show | credentials [--repo REPOSITORY]\n  forge squash show --repo REPOSITORY\n  forge squash set --repo REPOSITORY --value never | always | default_on | default_off\n  forge squash restore [--repo REPOSITORY]\n  forge squash pending\n  pr find BRANCH [--repo REPOSITORY]\n  pr show | reviews | approvals | body | review-status NUMBER --repo REPOSITORY\n  pr threads NUMBER --repo REPOSITORY [--unresolved]\n  pr outside NUMBER --repo REPOSITORY [--after TIME]\n  pr claim NUMBER --repo REPOSITORY --head COMMIT --goal TEXT\n  pr watch NUMBER --repo REPOSITORY [--expect-branch BRANCH] [--reviewers coderabbit,human] [--after TIME] [--ignore NAME,NAME] [--timeout S] [--interval S]\n  pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]\n  pr set-body | comment NUMBER (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr reply NUMBER THREAD (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr review-comment NUMBER (TEXT | - | --body-file FILE) --file FILE --line LINE --repo REPOSITORY\n  pr resolve NUMBER THREAD --repo REPOSITORY\n  pr trigger NUMBER [coderabbit | coderabbit-full] --repo REPOSITORY [--force]\n  pr merge NUMBER --head COMMIT --repo REPOSITORY [--squash] [--keep-branch]\n  pr rebase | refresh-diff NUMBER --repo REPOSITORY\nA forge or pr command also takes [--forge github | gitlab] [--as ACCOUNT]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str>, optional: bool = false, least: u64 = 0 }
@@ -17,6 +17,11 @@ priv fn shape(name: str) -> Option<Shape> {
         "baseline sync" => .Some(Shape { words: 0, values: ["--from"], flags: ["--apply", "--adopt", "--group-pr-checks", "--no-group-pr-checks"] })
         "audit" => .Some(Shape { words: 1000, values: ["--from", "--root", "--worktree"], flags: ["--remote"] })
         "forge show" | "forge credentials" => .Some(Shape { words: 0, values: ["--repo", "--forge", "--as"], flags: [] })
+        "forge squash show" | "forge squash restore" => .Some(Shape { words: 0, values: ["--repo", "--forge", "--as"], flags: [] })
+        "forge squash set" => .Some(Shape { words: 0, values: ["--repo", "--forge", "--as", "--value"], flags: [] })
+        "forge squash pending" => .Some(Shape { words: 0, values: [], flags: [] })
+        "pr claim" => .Some(Shape { words: 1, values: ["--repo", "--head", "--goal"], flags: [] })
+        "pr watch" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as", "--expect-branch", "--reviewers", "--timeout", "--interval", "--after", "--ignore"], flags: [] })
         "pr threads" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: ["--unresolved"] })
         "pr outside" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as", "--after"], flags: [] })
         "pr find" | "pr show" | "pr reviews" | "pr approvals" | "pr body" | "pr review-status" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: [] })
@@ -54,7 +59,7 @@ priv fn call(args: Vec<str>) -> Option<Call> {
             if !out.name.is_empty() { out.more.push(arg); continue }
             words.push(arg)
             let name = std.text.join(words, " ")
-            if shape(name) is .Some(found) { out.name = name; allowed = found } else if words.len() == 2 { return .None }
+            if shape(name) is .Some(found) { out.name = name; allowed = found } else if words.len() == 3 || (words.len() == 2 && name != "forge squash") { return .None }
             continue
         }
         if allowed.flags.contains(arg) { out.options.insert(arg, "yes"); continue }
@@ -129,6 +134,9 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.St
         "release watch" => release_watch(call)?
         "forge show" => forge_show(call)?
         "forge credentials" => forge_credentials(call)?
+        "forge squash show" | "forge squash set" | "forge squash restore" | "forge squash pending" => squash(call)?
+        "pr claim" => pull_claim(call)?
+        "pr watch" => pull_watch(call)?
         "pr find" | "pr show" | "pr threads" | "pr reviews" | "pr outside" | "pr approvals" | "pr body" | "pr review-status" => pull_read(call)?
         "pr create" | "pr set-body" | "pr comment" | "pr reply" | "pr review-comment" | "pr resolve" | "pr trigger" | "pr merge" | "pr rebase" | "pr refresh-diff" => pull_change(call)?
         "baseline check" => { baseline_check()?; plain("") }
