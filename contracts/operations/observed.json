@@ -1,0 +1,710 @@
+{
+  "surface": {
+    "babysit-pr/scripts/claim_fix.py": {
+      "options": [
+        {
+          "name": "repo",
+          "required": true
+        },
+        {
+          "name": "pr",
+          "required": true
+        },
+        {
+          "name": "head",
+          "required": true
+        },
+        {
+          "name": "scope",
+          "required": true
+        }
+      ]
+    },
+    "babysit-pr/scripts/classify.py": null,
+    "babysit-pr/scripts/forge.py": null,
+    "babysit-pr/scripts/ocr.py": {
+      "options": [
+        {
+          "name": "repo",
+          "required": true
+        },
+        {
+          "name": "number",
+          "required": true
+        },
+        {
+          "name": "--publisher",
+          "required": true
+        }
+      ]
+    },
+    "babysit-pr/scripts/prctl.py": {
+      "options": [
+        {
+          "name": "--repo"
+        },
+        {
+          "name": "--as"
+        },
+        {
+          "name": "--rotate",
+          "flag": true
+        },
+        {
+          "name": "--allow-paid",
+          "flag": true
+        }
+      ],
+      "commands": {
+        "detect": [],
+        "creds": [],
+        "find": [
+          {
+            "name": "branch",
+            "required": true
+          }
+        ],
+        "create": [
+          {
+            "name": "--head",
+            "required": true
+          },
+          {
+            "name": "--base",
+            "required": true
+          },
+          {
+            "name": "--title",
+            "required": true
+          },
+          {
+            "name": "--body",
+            "default": ""
+          },
+          {
+            "name": "--body-file"
+          },
+          {
+            "name": "--draft",
+            "flag": true
+          }
+        ],
+        "state": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "threads": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "--unresolved",
+            "flag": true
+          }
+        ],
+        "reviews": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "outside": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "--after"
+          }
+        ],
+        "approvals": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "body": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "set-body": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "body"
+          },
+          {
+            "name": "--body-file"
+          },
+          {
+            "name": "--drop-bot-sections",
+            "flag": true
+          }
+        ],
+        "rebase": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "refresh-diff": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "reply": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "thread_id",
+            "required": true
+          },
+          {
+            "name": "body"
+          },
+          {
+            "name": "--body-file"
+          }
+        ],
+        "resolve": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "thread_id",
+            "required": true
+          }
+        ],
+        "comment": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "body"
+          },
+          {
+            "name": "--body-file"
+          }
+        ],
+        "trigger": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "reviewer",
+            "default": "coderabbit"
+          },
+          {
+            "name": "--force",
+            "flag": true
+          }
+        ],
+        "review-status": [
+          {
+            "name": "pr",
+            "required": true
+          }
+        ],
+        "review-comment": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "--file",
+            "required": true
+          },
+          {
+            "name": "--line",
+            "required": true
+          },
+          {
+            "name": "--body"
+          },
+          {
+            "name": "--body-file"
+          }
+        ],
+        "merge": [
+          {
+            "name": "pr",
+            "required": true
+          },
+          {
+            "name": "--squash",
+            "flag": true
+          },
+          {
+            "name": "--keep-branch",
+            "flag": true
+          }
+        ]
+      }
+    },
+    "babysit-pr/scripts/prwatch.py": {
+      "options": [
+        {
+          "name": "pr",
+          "required": true
+        },
+        {
+          "name": "--repo"
+        },
+        {
+          "name": "--expect-branch"
+        },
+        {
+          "name": "--reviewers",
+          "default": "coderabbit"
+        },
+        {
+          "name": "--timeout",
+          "default": 1740
+        },
+        {
+          "name": "--interval",
+          "default": 30
+        },
+        {
+          "name": "--after"
+        },
+        {
+          "name": "--max-triggers",
+          "default": 4
+        },
+        {
+          "name": "--trigger-after",
+          "default": 300
+        },
+        {
+          "name": "--trigger-gap",
+          "default": 180
+        },
+        {
+          "name": "--no-trigger",
+          "flag": true
+        },
+        {
+          "name": "--rotate",
+          "flag": true
+        },
+        {
+          "name": "--ignore",
+          "default": ""
+        }
+      ]
+    },
+    "docs-update/scripts/docscheck.py": {
+      "options": [
+        {
+          "name": "--dir",
+          "default": "."
+        }
+      ],
+      "commands": {
+        "scope": [
+          {
+            "name": "--since"
+          },
+          {
+            "name": "--full",
+            "flag": true
+          }
+        ],
+        "impacted": [
+          {
+            "name": "--since"
+          },
+          {
+            "name": "--full",
+            "flag": true
+          }
+        ],
+        "markers": [],
+        "links": [
+          {
+            "name": "--docs"
+          }
+        ]
+      }
+    },
+    "gh-release/scripts/relwatch.py": {
+      "options": [],
+      "commands": {
+        "preflight": [
+          {
+            "name": "tag",
+            "required": true
+          },
+          {
+            "name": "--dir",
+            "default": "."
+          }
+        ],
+        "watch": [
+          {
+            "name": "tag",
+            "required": true
+          },
+          {
+            "name": "--repo"
+          },
+          {
+            "name": "--timeout",
+            "default": 1800
+          },
+          {
+            "name": "--interval",
+            "default": 20
+          },
+          {
+            "name": "--grace",
+            "default": 90
+          }
+        ]
+      }
+    },
+    "gh-release/scripts/versiontool.py": {
+      "options": [
+        {
+          "name": "--dir",
+          "default": "."
+        }
+      ],
+      "commands": {
+        "discover": [],
+        "locations": [
+          {
+            "name": "version",
+            "required": true
+          }
+        ],
+        "verify": [
+          {
+            "name": "version",
+            "required": true
+          }
+        ]
+      }
+    },
+    "merge-stack/scripts/squashctl.py": {
+      "options": [],
+      "commands": {
+        "show": [
+          {
+            "name": "--repo",
+            "required": true
+          },
+          {
+            "name": "--host"
+          }
+        ],
+        "set": [
+          {
+            "name": "--repo",
+            "required": true
+          },
+          {
+            "name": "--host"
+          },
+          {
+            "name": "--value",
+            "required": true
+          }
+        ],
+        "restore": [
+          {
+            "name": "--repo"
+          },
+          {
+            "name": "--host"
+          }
+        ],
+        "pending": []
+      }
+    },
+    "new-repo/assets/baseline/.repo/brain.py": {
+      "options": [
+        {
+          "name": "--base"
+        },
+        {
+          "name": "--audit",
+          "flag": true
+        }
+      ]
+    },
+    "new-repo/assets/baseline/.repo/decisions.py": {
+      "options": [
+        {
+          "name": "action",
+          "required": true,
+          "choices": [
+            "new",
+            "index",
+            "why",
+            "check",
+            "audit"
+          ]
+        },
+        {
+          "name": "query"
+        },
+        {
+          "name": "--base"
+        },
+        {
+          "name": "--adr",
+          "flag": true
+        }
+      ]
+    },
+    "new-repo/assets/baseline/.repo/evidence.py": null,
+    "new-repo/assets/baseline/.repo/reviewers.py": {
+      "options": [
+        {
+          "name": "--base"
+        }
+      ]
+    },
+    "new-repo/assets/baseline/.repo/security.py": {
+      "options": [
+        {
+          "name": "--base"
+        }
+      ]
+    },
+    "new-repo/assets/baseline/.repo/stack.py": null,
+    "new-repo/scripts/baseline.py": {
+      "options": [
+        {
+          "name": "repo",
+          "required": true
+        },
+        {
+          "name": "--apply",
+          "flag": true
+        },
+        {
+          "name": "--adopt",
+          "flag": true
+        },
+        {
+          "name": "--group-pr-checks",
+          "flag": true
+        }
+      ]
+    },
+    "new-repo/scripts/fleet.py": {
+      "options": [
+        {
+          "name": "inventory",
+          "required": true
+        },
+        {
+          "name": "--root"
+        },
+        {
+          "name": "--remote",
+          "flag": true
+        },
+        {
+          "name": "--worktree"
+        },
+        {
+          "name": "--installed"
+        }
+      ]
+    }
+  },
+  "cases": {
+    "write-without-repository": [
+      {
+        "exit": 64,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "merge-without-expected-head": [
+      {
+        "exit": 0,
+        "calls": [
+          "QUERY graphql n=1 o=example-owner r=example",
+          "PUT repos/example-owner/example/pulls/1/merge",
+          "DELETE repos/example-owner/example/git/refs/heads/topic"
+        ],
+        "writes": [
+          "PUT repos/example-owner/example/pulls/1/merge",
+          "DELETE repos/example-owner/example/git/refs/heads/topic"
+        ],
+        "reads_back": false,
+        "changes": false
+      }
+    ],
+    "merge-reply-lost": [
+      {
+        "exit": 1,
+        "calls": [
+          "QUERY graphql n=1 o=example-owner r=example",
+          "PUT repos/example-owner/example/pulls/1/merge"
+        ],
+        "writes": [
+          "PUT repos/example-owner/example/pulls/1/merge"
+        ],
+        "reads_back": false,
+        "changes": false
+      }
+    ],
+    "write-refused-by-forge": [
+      {
+        "exit": 1,
+        "calls": [
+          "POST repos/example-owner/example/issues/1/comments"
+        ],
+        "writes": [
+          "POST repos/example-owner/example/issues/1/comments"
+        ],
+        "reads_back": false,
+        "changes": false
+      }
+    ],
+    "paid-request": [
+      {
+        "exit": 3,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "path-as-comment": [
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "second-claim": [
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      },
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      },
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "interrupted-setting-change": [
+      {
+        "exit": 1,
+        "calls": [
+          "GET projects/example-group%2Fexample",
+          "PUT projects/example-group%2Fexample?squash_option=never"
+        ],
+        "writes": [
+          "PUT projects/example-group%2Fexample?squash_option=never"
+        ],
+        "reads_back": false,
+        "changes": false
+      },
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      },
+      {
+        "exit": 0,
+        "calls": [
+          "PUT projects/example-group%2Fexample?squash_option=default_off",
+          "GET projects/example-group%2Fexample"
+        ],
+        "writes": [
+          "PUT projects/example-group%2Fexample?squash_option=default_off"
+        ],
+        "reads_back": true,
+        "changes": false
+      },
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "baseline-reports-first": [
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "offline-consumer": [
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": true
+      },
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "local-edit-survives": [
+      {
+        "exit": 0,
+        "calls": [],
+        "writes": [],
+        "changes": true
+      },
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      },
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ],
+    "old-version-remains": [
+      {
+        "exit": 1,
+        "calls": [],
+        "writes": [],
+        "changes": false
+      }
+    ]
+  }
+}

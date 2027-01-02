@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "manifest": {
+    "version": 3,
+    "tools": {
+      "gitruvius": {"version": "0.1.0", "digest": "sha256:example-gitruvius"},
+      "tarsci": {"version": "0.1.0", "digest": "sha256:example-tarsci"}
+    },
+    "files": {"CLAUDE.md": "sha256:example-file", "mise-tasks/gate": "sha256:example-gate"},
+    "executable": ["mise-tasks/gate"],
+    "retired": {".repo/stack.py": "sha256:example-last-copy"},
+    "group_pr_checks": true
+  },
+  "cases": [
+    {
+      "id": "upgrade-clean-copy",
+      "why": "Every retired file matches the last distributed copy.",
+      "given": {"manifest": 2, "retired_files": "unmodified"},
+      "expect": {"result": "upgraded", "writes": true, "detail": "Remove the retired copies and record them in the new manifest."}
+    },
+    {
+      "id": "upgrade-edited-copy",
+      "why": "A project changed its copy. Someone has to decide where that change belongs.",
+      "given": {"manifest": 2, "retired_files": "modified"},
+      "expect": {"result": "refused", "writes": false, "detail": "Name the edited files and leave every file in place."}
+    },
+    {
+      "id": "upgrade-imported-copy",
+      "why": "The project's own workload imports a file that would disappear.",
+      "given": {"manifest": 2, "retired_files": "unmodified", "project_imports_retired_file": true},
+      "expect": {"result": "refused", "writes": false, "detail": "Name the importing file."}
+    },
+    {
+      "id": "upgrade-interrupted",
+      "why": "The process stopped after some files were written.",
+      "given": {"manifest": 2, "retired_files": "unmodified", "interrupted": true},
+      "expect": {"result": "upgraded", "writes": true, "detail": "A second run reaches the same tree as an uninterrupted one."}
+    },
+    {
+      "id": "rollback",
+      "why": "The new pins do not work for this project.",
+      "given": {"manifest": 3, "target": 2},
+      "expect": {"result": "restored", "writes": true, "detail": "Recreate the retired copies with the recorded digests and modes."}
+    },
+    {
+      "id": "newer-manifest",
+      "why": "A newer release wrote this manifest.",
+      "given": {"manifest": 4},
+      "expect": {"result": "refused", "writes": false, "detail": "Ask for a newer Gitruvius."}
+    },
+    {
+      "id": "offline-with-tools",
+      "why": "The pinned tools are installed and the network is down.",
+      "given": {"manifest": 3, "network": false, "tools": "installed"},
+      "expect": {"result": "checked", "writes": false, "detail": "Every check works without a request."}
+    },
+    {
+      "id": "offline-without-tools",
+      "why": "A missing tool is a failed check, never a skipped one.",
+      "given": {"manifest": 3, "network": false, "tools": "missing"},
+      "expect": {"result": "failed", "writes": false, "detail": "Name the missing pin."}
+    },
+    {
+      "id": "wrong-digest",
+      "why": "The installed file is not the reviewed build.",
+      "given": {"manifest": 3, "tools": "digest-mismatch"},
+      "expect": {"result": "failed", "writes": false, "detail": "Do not execute it."}
+    },
+    {
+      "id": "incompatible-tarsci",
+      "why": "Gitruvius cannot read the result format of this TarsCI.",
+      "given": {"manifest": 3, "tools": "incompatible"},
+      "expect": {"result": "failed", "writes": false, "detail": "Name both versions. Do not translate a partial result."}
+    },
+    {
+      "id": "identity-before-remote",
+      "why": "A new project commits before it has a remote, so a rule matching the remote URL would miss that commit.",
+      "given": {"new_project": true, "remote": false, "identity": "resolved"},
+      "expect": {"result": "initialized", "writes": true, "detail": "Apply the author identity and attribution rule to the first commit."}
+    },
+    {
+      "id": "identity-ambiguous",
+      "why": "The forge alone does not say which identity applies.",
+      "given": {"new_project": true, "remote": false, "identity": "ambiguous"},
+      "expect": {"result": "refused", "writes": false, "detail": "Ask before the first commit."}
+    },
+    {
+      "id": "attribution-drift",
+      "why": "The local commit rule is missing in a linked worktree. The project has hooks of its own.",
+      "given": {"manifest": 3, "identity": "resolved", "commit_rule": "missing", "project_hooks": true},
+      "expect": {"result": "reported", "writes": false, "detail": "Show the repair. Applying it twice changes nothing more and keeps the other hooks."}
+    },
+    {
+      "id": "private-settings",
+      "why": "Identity and attribution preferences belong to the operator.",
+      "given": {"manifest": 3, "identity": "resolved"},
+      "expect": {"result": "checked", "writes": false, "detail": "No tracked file, output or CI log contains the private configuration."}
+    }
+  ]
+}

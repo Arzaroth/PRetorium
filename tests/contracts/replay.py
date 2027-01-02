@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the review fixtures through the pinned upstream programs."""
+"""Run the review and operator fixtures through the pinned upstream programs."""
 
 import argparse
 import json
@@ -11,6 +11,7 @@ import tempfile
 import types
 from pathlib import Path
 
+import operations
 from review import CONTRACT, attempts, evidence, load
 
 GH = """#!/usr/bin/env python3
@@ -205,12 +206,15 @@ def main():
         if clone := getattr(args, name):
             source["url"] = str(Path(clone).resolve())
     with tempfile.TemporaryDirectory() as work:
-        observed = replay(sources, Path(work))
-    path = CONTRACT / "observed.json"
-    if args.write:
-        path.write_text(json.dumps(observed, indent=2) + "\n")
-    elif observed != load("observed"):
-        raise SystemExit("The frozen programs no longer match observed.json.")
+        observed = {CONTRACT: replay(sources, Path(work))}
+        helpers = Path(work) / "skills"
+        observed[operations.CONTRACT] = operations.replay(helpers, Path(work) / "cases")
+    for contract, result in observed.items():
+        path = contract / "observed.json"
+        if args.write:
+            path.write_text(json.dumps(result, indent=2) + "\n")
+        elif result != json.loads(path.read_text()):
+            raise SystemExit(f"The frozen programs no longer match {path}.")
     print("Replayed the frozen programs.", file=sys.stderr)
 
 

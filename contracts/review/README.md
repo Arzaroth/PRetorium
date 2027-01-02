@@ -23,7 +23,8 @@ listed newest first, as GitHub returns them.
 Run `mise run replay` to fetch the frozen revisions into a temporary directory
 and repeat the comparison. It needs public network access and no credentials.
 The readers receive recorded forge responses. The publisher also has to
-reproduce the report text in the fixtures exactly. Add `--write` to record a
+reproduce the report text in the fixtures exactly. The same run covers the
+[operator cases](../operations/README.md). Add `--write` to record a
 change in observed.json, then explain any new difference.
 
 ## Limits

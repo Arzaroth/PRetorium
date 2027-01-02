@@ -1,6 +1,7 @@
 {
   "AGENTS.md": [".repo/lint", ".repo/test", ".repo/reviewers.json", ".github/actions/pr-test/action.yml", ".mise.toml"],
   "contracts/review/README.md": ["contracts/review/*.json", "tests/contracts/replay.py", "tests/contracts/review.py", "tests/contracts/probe.blood", "tests/contracts/test_review.py", "mise-tasks/replay"],
+  "contracts/operations/README.md": ["contracts/operations/*.json", "tests/contracts/operations.py", "tests/contracts/surface.py", "tests/contracts/test_operations.py"],
   "contracts/verification/README.md": ["contracts/verification/*.json", "tests/contracts/test_verification.py"],
   "brain/migration.md": ["tests/migration/**", "mise-tasks/rehearse-import"],
   "README.md": ["icon.png", "art/**", "LICENSE"]

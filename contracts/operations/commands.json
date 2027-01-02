@@ -1,0 +1,492 @@
+{
+  "version": 1,
+  "libraries": {
+    "babysit-pr/scripts/classify.py": "libs/review",
+    "babysit-pr/scripts/forge.py": "libs/forge"
+  },
+  "commands": [
+    {
+      "helper": "babysit-pr/scripts/ocr.py",
+      "command": "review evidence",
+      "authority": "read",
+      "exits": {
+        "0": "no findings in the stated scope",
+        "1": "findings",
+        "2": "incomplete evidence",
+        "3": "skipped by the author"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "detect",
+      "command": "forge show",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "creds",
+      "command": "forge credentials",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "find",
+      "command": "pr find",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "state",
+      "command": "pr show",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "threads",
+      "command": "pr threads",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "reviews",
+      "command": "pr reviews",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "outside",
+      "command": "pr outside",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "approvals",
+      "command": "pr approvals",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "body",
+      "command": "pr body",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "review-status",
+      "command": "pr review-status",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "create",
+      "command": "pr create",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "set-body",
+      "command": "pr set-body",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "rebase",
+      "command": "pr rebase",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "refresh-diff",
+      "command": "pr refresh-diff",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "reply",
+      "command": "pr reply",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "resolve",
+      "command": "pr resolve",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "comment",
+      "command": "pr comment",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "trigger",
+      "command": "pr trigger",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "review-comment",
+      "command": "pr review-comment",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prctl.py",
+      "subcommand": "merge",
+      "command": "pr merge",
+      "authority": "forge",
+      "exits": {
+        "1": "the forge refused or failed",
+        "3": "refused to spend money",
+        "64": "incomplete address or usage"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/prwatch.py",
+      "command": "pr watch",
+      "authority": "read",
+      "exits": {
+        "0": "a verdict was printed",
+        "1": "the watch ended without a verdict"
+      }
+    },
+    {
+      "helper": "babysit-pr/scripts/claim_fix.py",
+      "command": "pr claim",
+      "authority": "local",
+      "exits": {
+        "1": "already claimed or invalid"
+      }
+    },
+    {
+      "helper": "docs-update/scripts/docscheck.py",
+      "subcommand": "scope",
+      "command": "docs scope",
+      "authority": "read",
+      "exits": {
+        "1": "no changed files"
+      }
+    },
+    {
+      "helper": "docs-update/scripts/docscheck.py",
+      "subcommand": "impacted",
+      "command": "docs impacted",
+      "authority": "read",
+      "exits": {
+        "1": "no document names the changed files"
+      }
+    },
+    {
+      "helper": "docs-update/scripts/docscheck.py",
+      "subcommand": "markers",
+      "command": "docs markers",
+      "authority": "read",
+      "exits": {
+        "1": "no markers"
+      }
+    },
+    {
+      "helper": "docs-update/scripts/docscheck.py",
+      "subcommand": "links",
+      "command": "docs links",
+      "authority": "read",
+      "exits": {
+        "1": "broken links"
+      }
+    },
+    {
+      "helper": "merge-stack/scripts/squashctl.py",
+      "subcommand": "show",
+      "command": "forge squash show",
+      "authority": "read",
+      "exits": {
+        "1": "the forge refused or failed"
+      }
+    },
+    {
+      "helper": "merge-stack/scripts/squashctl.py",
+      "subcommand": "set",
+      "command": "forge squash set",
+      "authority": "admin",
+      "exits": {
+        "1": "the setting did not change or could not be confirmed"
+      }
+    },
+    {
+      "helper": "merge-stack/scripts/squashctl.py",
+      "subcommand": "restore",
+      "command": "forge squash restore",
+      "authority": "admin",
+      "exits": {
+        "1": "at least one project was not restored"
+      }
+    },
+    {
+      "helper": "merge-stack/scripts/squashctl.py",
+      "subcommand": "pending",
+      "command": "forge squash pending",
+      "authority": "read",
+      "exits": {
+        "1": "a restoration is pending"
+      }
+    },
+    {
+      "helper": "gh-release/scripts/versiontool.py",
+      "subcommand": "discover",
+      "command": "version discover",
+      "authority": "read",
+      "exits": {
+        "1": "no release machinery found"
+      }
+    },
+    {
+      "helper": "gh-release/scripts/versiontool.py",
+      "subcommand": "locations",
+      "command": "version locations",
+      "authority": "read",
+      "exits": {
+        "1": "the version does not appear"
+      }
+    },
+    {
+      "helper": "gh-release/scripts/versiontool.py",
+      "subcommand": "verify",
+      "command": "version verify",
+      "authority": "read",
+      "exits": {
+        "1": "the old version remains"
+      }
+    },
+    {
+      "helper": "gh-release/scripts/relwatch.py",
+      "subcommand": "preflight",
+      "command": "release preflight",
+      "authority": "read",
+      "exits": {
+        "1": "no workflow directory",
+        "2": "the tag would not create a release"
+      }
+    },
+    {
+      "helper": "gh-release/scripts/relwatch.py",
+      "subcommand": "watch",
+      "command": "release watch",
+      "authority": "read",
+      "exits": {
+        "1": "the workflow failed",
+        "2": "no run appeared",
+        "3": "still running at the timeout"
+      }
+    },
+    {
+      "helper": "new-repo/scripts/baseline.py",
+      "command": "baseline sync",
+      "authority": "local",
+      "exits": {
+        "1": "drift, conflict or refusal"
+      },
+      "note": "Reports drift without writing unless the caller passes --apply."
+    },
+    {
+      "helper": "new-repo/scripts/fleet.py",
+      "command": "audit",
+      "authority": "read",
+      "exits": {
+        "1": "drift or an unverified repository"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/stack.py",
+      "command": "baseline check",
+      "authority": "read",
+      "exits": {
+        "1": "drift or an unreadable manifest"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/brain.py",
+      "command": "brain check",
+      "authority": "read",
+      "exits": {
+        "1": "a page is stale or a link is broken"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/decisions.py",
+      "subcommand": "new",
+      "command": "decisions new",
+      "authority": "local",
+      "exits": {
+        "1": "refused or incomplete"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/decisions.py",
+      "subcommand": "index",
+      "command": "decisions index",
+      "authority": "read",
+      "exits": {
+        "1": "refused or incomplete"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/decisions.py",
+      "subcommand": "why",
+      "command": "decisions why",
+      "authority": "read",
+      "exits": {
+        "1": "refused or incomplete"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/decisions.py",
+      "subcommand": "check",
+      "command": "decisions check",
+      "authority": "read",
+      "exits": {
+        "1": "refused or incomplete"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/decisions.py",
+      "subcommand": "audit",
+      "command": "decisions audit",
+      "authority": "read",
+      "exits": {
+        "1": "refused or incomplete"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/reviewers.py",
+      "command": "review limits",
+      "authority": "read",
+      "exits": {
+        "1": "over a limit or not measurable"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/evidence.py",
+      "subcommand": "scope",
+      "command": "evidence scope",
+      "authority": "read",
+      "runs": "tarsci",
+      "exits": {
+        "1": "ambiguous base or unusable workload"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/evidence.py",
+      "subcommand": "compare",
+      "command": "evidence compare",
+      "authority": "execute",
+      "runs": "tarsci",
+      "exits": {
+        "1": "a build or measurement failed"
+      }
+    },
+    {
+      "helper": "new-repo/assets/baseline/.repo/security.py",
+      "command": "security scan",
+      "authority": "execute",
+      "runs": "tarsci",
+      "exits": {
+        "1": "new findings or a failed scanner"
+      }
+    }
+  ]
+}

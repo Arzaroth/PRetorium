@@ -18,7 +18,8 @@ That convenience has a cost. A change to one validator must be carried into many
 PRetorium takes over 18 production Python responsibilities. Twelve scripts
 live in skill directories and six validators ship inside the baseline assets.
 Import their regression cases with the behavior. A command can share code with
-other commands without preserving a one-script-per-command layout.
+other commands without preserving a one-script-per-command layout. The
+[operator contract](../contracts/operations/README.md) maps each subcommand.
 
 | Source in the [skills reference](https://github.com/Arzaroth/skills/tree/581f2b0a39523310922a89d705e79e8e61bff9ec/skills) | Helpers | Destination |
 | --- | --- | --- |
