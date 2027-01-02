@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** PRetorium maintainers
 

@@ -6,26 +6,29 @@ for the source ledger, parity cases, cutover sequence and rollback.
 
 ## M0 - Freeze and capture
 
-- [x] Record the engineering direction, the three [program boundaries](brain/architecture/platform.md) and the [coordinated cutover decision](brain/decisions/DEC-20261231-f0a0a4-coordinated-cutover.md).
+- [x] Record the engineering direction, the four [program boundaries](brain/architecture/platform.md) and the [coordinated cutover decision](brain/decisions/DEC-20261231-f0a0a4-coordinated-cutover.md).
+- [ ] Define TarsCI's [verification contract](brain/architecture/verification.md). Specify workload inputs, executor trust, observed work and invalidation independently of candidate identity and consent.
 - [ ] Confirm frozen revisions and inventory consumers, external references, tool contracts, permissions and baseline variants. Resolve source and artwork rights and rehearse history preservation.
 - [ ] Capture review fixtures, expected authorization decisions and sanitized examples of agent friction, missed defects and false alarms. Reproduce the heading mismatch and the full review on the last attempt.
 
 ## M1 - Establish the Blood workspace
 
 - [ ] Build each program from a clean checkout through one root toolchain and CI. Import the engines, adapters, dashboards and tests in independently reviewable parts.
+- [ ] Establish TarsCI in the workspace with its own packaging and shared fixtures. Check producer and consumer compatibility before wiring it into Gitruvius.
 - [ ] Implement the review compatibility fix inside PRetorium. Exercise producer, readers and merge gate against the same independently labelled fixtures.
 - [ ] Record candidate identity, evidence provenance, reviewed ranges and replayable events. Verify isolated packaging and compatible combinations of independently versioned programs.
 
-## M2 - Complete Gitruvius
+## M2 - Complete Gitruvius and TarsCI parity
 
 - [ ] Cover all [18 helper responsibilities](brain/languages.md#helper-inventory), baseline assets and associated regression tests. Compare GitHub and GitLab behavior with the frozen implementations.
+- [ ] Preserve Gitruvius commands while TarsCI runs comparisons and scans. Prove offline parity, including refusal of missing or incompatible results.
 - [ ] Give callers structured answers about required work, missing evidence and next permitted actions. Prove that observation cannot mutate a repository and unauthorized operations fail.
 - [ ] Produce the same audit classifications for a fixed private inventory. Exercise clean installation and offline use on disposable consumers.
 
 ## M3 - Complete the Blood implementation
 
 - [ ] Replace the Mergeval adapter with tested system interfaces. Demonstrate equivalent persistence, authentication, credential isolation and recovery under deterministic failure schedules.
-- [ ] Verify a clean build and operation of all three programs without production Python. Qualify proposed checkers against trusted references, including the [missing-test case](brain/architecture/platform.md#how-pretorium-checks-itself).
+- [ ] Verify all four programs build cleanly, work with existing CI and run without production Python. Qualify proposed checkers against trusted references, including the [missing-test case](brain/architecture/platform.md#how-pretorium-checks-itself).
 
 ## M4 - Rehearse the complete cutover
 
@@ -44,6 +47,7 @@ measured results. None is a prerequisite for M5.
 
 ### M6 - Enforce delivery rules
 
+- [ ] Have TarsCI explain what must run, where and why. Run the same workload locally and remotely. Distinguish trusted execution from author feedback. Compare proposed [result reuse](brain/architecture/verification.md#reuse-a-result) with fresh runs before allowing it to count.
 - [ ] Automate candidate submission, review budgets, slot allocation, evidence freshness and zero-work detection. Remove redundant procedure from skills once invalid actions are reliably refused.
 - [ ] Demonstrate the [agent workflow](brain/architecture/agents.md) with a human and different harnesses using the same operations.
 - [ ] Exercise repository protections in disposable copies with representative identities. Prove a builder cannot publish a trusted review, relax its own checks, write the protected branch or publish a release.
@@ -63,17 +67,20 @@ measured results. None is a prerequisite for M5.
 
 ### M7 - Detect defects earlier
 
+- [ ] Select tests by dependency and risk. Run mandatory checks before integration and schedule independent exhaustive runs to detect misses. Reproduce failures and route confirmed defects for correction.
 - [ ] Catch drift in scope, decisions and tests before task completion. Demonstrate that independent replay detects a regression when a later PR weakens the assertion. Distinguish an authorized change of requirements.
 - [ ] Expand mutation, property and replay tests. Investigate formal proofs for consent invalidation and recovery without duplicate writes.
 - [ ] Compare interleaved timing and memory measurements against known regressions and noise. Evaluate blocking thresholds per workload.
 
 ### M8 - Evaluate independent engineering
 
+- [ ] Let sOCRates submit a counterexample to TarsCI. Replay it in isolation on both builds and turn confirmed defects into regression cases.
 - [ ] Test blinded review and isolated reproductions. Compare independent builders and reviewers against one of each at equal total cost, by risk class.
 - [ ] Express domain rules as checks where possible. Give general reviewers the remaining domain context. Test whether a dedicated specialist adds enough verified findings to justify the cost.
 
 ### M9 - Evaluate and improve the rules
 
+- [ ] Measure selection misses, invalid cache hits, runner time saved, flakiness and unique defects caught. Compare test retirement proposals against known faults and mandatory invariants before changing the suite.
 - [ ] Build a [held-out corpus](brain/architecture/evaluations.md) of verified defects, meaningful surviving mutations, false alarms and valid changes. Run blinded skill comparisons, remove one rule at a time and measure its contribution.
 - [ ] Track human minutes, cost, misses, false blocks and recurrence over comparable work. Keep mandatory safety rules independent of experimental scores.
 - [ ] Measure interruptions, repeated decisions, time awaiting input and rework due to drift. Test whether an urgent task can start late in the quota window while background work still progresses.
@@ -81,6 +88,7 @@ measured results. None is a prerequisite for M5.
 
 ### M10 - Scale integration if the queue limits throughput
 
+- [ ] If verification dominates wait time, compare distributed TarsCI workers with local execution at equal cost. Account for transfer time, worker trust and urgent work before increasing parallelism.
 - [ ] Compare small adaptive batches and failure isolation with individual runs. Keep sensitive changes solo. Revalidate after splitting and measure the cost of speculation.
 - [ ] Research publication of the exact tested commit without a PR. Require a separate decision on consent, branch protection, atomic target updates and recovery before changing the approved merge path.
 

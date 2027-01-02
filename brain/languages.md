@@ -11,7 +11,7 @@ That convenience has a cost. A change to one validator must be carried into many
 | Keep copying scripts | Simple local edits and self-contained checks | Preserve compatibility while migrating. Avoid expanding the copied surface. |
 | Pin a Python wheel or bundle a Python executable | One distribution, fewer copies | A wheel experiment passed six reviewer tests and nine scenario imports. It still leaves packaging, version skew and imports in both directions. Skip this intermediate migration. |
 | Standalone Go CLI | Practical for an independent governance tool | Fallback if governance becomes independent. It would duplicate contracts and tooling already in Blood. |
-| Compiled Blood components | One language for the review service, merge engine and governance rules | Chosen. Cross-platform delivery is already available. Compare iteration time and correctness against existing implementations. |
+| Compiled Blood components | One language for review, integration, verification and governance | Chosen. Cross-platform delivery is already available. Compare iteration time and correctness against existing implementations. |
 
 ## Helper inventory
 
@@ -28,9 +28,12 @@ other commands without preserving a one-script-per-command layout.
 | merge-stack | `squashctl.py` | Explicit GitLab administration with crash-safe restoration |
 | gh-release | `versiontool.py`, `relwatch.py` | Version checks and release observation |
 | new-repo | `baseline.py`, `fleet.py` | Baseline management and repository audits |
-| new-repo baseline | `stack.py`, `brain.py`, `decisions.py`, `reviewers.py`, `evidence.py`, `security.py` | Integrity, knowledge, decisions, reviewer limits, comparison and scanning |
+| new-repo baseline | `stack.py`, `brain.py`, `decisions.py`, `reviewers.py` | Gitruvius rules for integrity, knowledge, decisions and reviewer limits |
+| new-repo baseline | `evidence.py`, `security.py` | TarsCI comparison and scan execution under the repository's policy |
 
-Gitruvius owns the operator commands. The review and merge services depend
+Gitruvius owns the operator commands and the remaining governance helpers.
+It invokes pinned TarsCI for verification workloads and translates results
+back to the existing interfaces. The review and merge services depend
 only on the libraries they need. The baseline templates, workflow definitions
 and scanner configuration move with their tests. Consumers use pinned binaries,
 thin task entry points and project-specific checks.

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 1000" width="1254" height="1254" role="img" aria-labelledby="name">
+  <title id="name">TarsCI, one sphere becomes two</title>
+  <rect width="1000" height="1000" fill="#211545"/>
+  <defs>
+    <g id="sphere">
+      <circle r="200" fill="#ffb512"/>
+      <path d="M-160 120 A200 200 0 0 1 160 -120 C66 -158 -107 -80 -160 120Z" fill="#fff2cf"/>
+      <path d="M160 -120 A200 200 0 0 1 -160 120 C-66 158 107 80 160 -120Z" fill="#fe5c38"/>
+      <g fill="none" stroke="#211545" stroke-width="23" stroke-linecap="round">
+        <path d="M-160 120 C-107 -80 66 -158 160 -120 C107 80 -66 158 -160 120Z"/>
+        <path d="M-120 -160 C-158 -66 -80 107 120 160 C158 66 80 -107 -120 -160Z"/>
+      </g>
+    </g>
+    <path id="ray" d="M-47 0 Q0 -11 0 -59 Q9 -10 47 0 Q9 10 0 59 Q-9 10 -47 0Z" fill="#fff2cf"/>
+  </defs>
+  <use xlink:href="#sphere" x="500" y="255"/>
+  <use xlink:href="#sphere" x="263" y="737"/>
+  <use xlink:href="#sphere" x="737" y="737"/>
+  <g fill="#ffb512">
+    <path id="fork" d="M224 208 Q123 295 149 417 L86 389 L182 514 L254 372 L198 410 Q174 308 224 208Z"/>
+    <use xlink:href="#fork" transform="translate(1000 0) scale(-1 1)"/>
+  </g>
+  <use xlink:href="#ray" x="500" y="543"/>
+</svg>

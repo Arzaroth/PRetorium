@@ -1,13 +1,14 @@
 # Component boundaries (planned)
 
-PRetorium is one repository with three independently shipped programs. A change
-that affects all three gets one diff, one review history and one set of checks.
-The [authority decision](../decisions/DEC-20261230-9218f0-boundaries.md) keeps
+PRetorium is one repository with four independently shipped programs. A change
+that affects several gets one diff, one review history and one set of checks.
+The [authority decision](../decisions/DEC-20270102-bff0c0-tarsci.md) keeps
 the programs separate where they act on the world.
 
 | Program | Responsibility | Authority |
 | --- | --- | --- |
-| Gitruvius | Prepare and inspect candidates, run checks, audit repositories and handle explicit PR, baseline, forge and release operations | Read by default. A mutation requires an explicit command, named scope and the caller's existing permissions. No service identity or independent merge power. |
+| Gitruvius | Manage baselines, audit repositories, explain requirements, request checks and handle PRs, task acceptance records and release operations | Read by default. A mutation requires an explicit command, named scope and the caller's existing permissions. No service identity or independent merge power. |
+| TarsCI | Plan verification under trusted policy, execute workloads, record observations and evaluate which results can be reused | Only an approved collector can attest to execution. Workers cannot change requirements, publish reviews, merge or release. |
 | sOCRates | Assess a particular change and publish evidence of scope, attempts and findings | Isolated workers assess. Only the publisher can post using the review App. |
 | Mergeval | Verify eligibility, serialize integration, reconcile writes and verify the result | Separate merge App, policy, approvals, queue and recovery ledger. Only an authorized operator can enqueue a reviewed head. |
 
@@ -16,7 +17,7 @@ the programs separate where they act on the world.
 | Planned location | Contents |
 | --- | --- |
 | Repository root | One baseline, toolchain pins, dependency resolution, task entry points, CI, security policy, handbook, roadmap and decision history |
-| `apps/socrates/`, `apps/mergeval/`, `cmd/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
+| `apps/socrates/`, `apps/mergeval/`, `apps/tarsci/`, `cmd/gitruvius/` | Program sources, local tests and fixtures, UI where applicable, packaging inputs and deployment manifests |
 | `libs/` | Shared implementations where callers agree on semantics, such as stable forge IDs, evidence decoding and pure policy checks |
 | `contracts/` | Versioned schemas and shared examples with independently defined expected results |
 | `assets/baseline/` | Templates Gitruvius distributes to managed repositories |
@@ -47,11 +48,11 @@ checker authority over the PR that introduces it.
 1. **Bootstrap.** Keep the existing reviewed root checks and normal forge
    review until separately approved builds exist. Use an independently
    controlled reference workflow, policy and fixtures to qualify the first
-   build. Record the approved revision and artifact digest outside candidate
-   control. No first build depends on an earlier Gitruvius binary.
+   builds of Gitruvius and TarsCI. Record approved revisions and artifact
+   digests outside candidate control. Neither program can approve itself.
 2. **Check a change.** Load the workflow, check entry points, selectors,
    fixtures and result collector from the approved reference. Run the
-   pinned Gitruvius against the candidate. Treat checkout-relative scripts,
+   pinned Gitruvius and TarsCI against the candidate. Treat checkout-relative scripts,
    build hooks and tests as candidate code. Isolate their execution and the
    proposed tools in disposable environments without production credentials
    or write access to trusted state. Compare observed work, decisions and

@@ -34,6 +34,12 @@ detected the defect and produced a false alarm. Record both outcomes.
 | Domain knowledge | Automate testable rules first. Give a general reviewer and a specialist the same checks, domain examples and budget. | Confirmed catches beyond the shared checks, false blocks and time spent verifying claims |
 | Competing builders | Independent implementations versus a single builder at equal total cost | Correctness on held-out tasks, rework and time to an acceptable result |
 | Mechanical check | Existing gate and proposed gate in parallel on recorded cases | Newly caught violations, valid changes blocked and added runtime |
+| TarsCI selection and reuse | Proposed plan versus a fresh full run of the same revision, bypassing selection and caches | Missed failures, stale hits, runner minutes saved and time to first useful failure |
+
+Before removing a slow or flaky test, check which faults only it detects.
+Replay confirmed failures and meaningful mutations without it. Preserve
+rare but mandatory protections even when no recent change triggered them.
+Distinguish fixing a flaky fixture from dropping the behavior it covers.
 
 Fix the task, tool versions, model settings and budget. Randomize order,
 blind the judge to the variant and repeat variable runs. Record sample size

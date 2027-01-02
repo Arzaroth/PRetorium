@@ -13,9 +13,9 @@ uncertain write. The agent should spend its time reasoning about recovery.
 It should be able to ask what proof is required, submit a candidate and see
 why it is blocked without reconstructing the delivery procedure from prose.
 
-Gitruvius identifies the affected behavior and the required checks. A test
-simulates a successful write followed by a lost response and a restart.
-An independent reviewer can show a trace of a second write. The author fixes
+Gitruvius explains which checks apply and why. TarsCI simulates a successful
+write followed by a lost response and a restart. sOCRates can use the trace
+to show the author exactly when a second write occurred. The author fixes
 the defect and keeps the trace as a regression case. Mergeval checks the
 authorized revision against the actual target before it lands. The next
 author gets the same protection even if they have never read the incident report.

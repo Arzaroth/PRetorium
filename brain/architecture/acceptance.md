@@ -60,8 +60,8 @@ step from its saved recipe. For a service or CLI, offer one action to start
 a disposable fixture paused before the operation. Let the reviewer change the inputs
 and inspect the result.
 
-The project supplies the scenario and runs it in isolation. Gitruvius
-checks the build and scenario identity and reports whether the trial is
+The project supplies the scenario. TarsCI checks the build and scenario
+identity and runs it in isolation. Gitruvius reports whether the trial is
 available. Give each reviewer a fresh session with synthetic data, limited
 access and automatic cleanup. Keep production credentials and live writes
 out. Recreate expired sessions on demand from the pinned recipe. If the
