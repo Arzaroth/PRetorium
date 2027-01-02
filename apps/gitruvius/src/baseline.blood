@@ -1,13 +1,16 @@
 namespace gitruvius
 
+priv const MANIFEST: str = ".repo/baseline.json"
+priv const LATEST: u64 = 2
+priv const TEST_ACTION: str = ".github/actions/pr-test/action.yml"
+
 @derive(std.Json)
 priv struct Manifest { version: u64, files: Map<str, str>, executable: Vec<str> }
 
 priv fn baseline_check() needs { std.sys.Fs } fails { Problem } {
-    let path = ".repo/baseline.json"
-    require(direct(path), "Unsafe baseline manifest")?
-    let manifest = std.json.decode<Manifest>(read(path)?) catch { _ => fail problem("Unreadable baseline manifest") }
-    require(manifest.version == 2 && manifest.files.contains(".repo/stack.py"), "Refresh the baseline using new-repo")?
+    require(direct(MANIFEST), "Unsafe baseline manifest")?
+    let manifest = std.json.decode<Manifest>(read(MANIFEST)?) catch { _ => fail problem("Unreadable baseline manifest") }
+    require(manifest.version == LATEST && manifest.files.contains(".repo/stack.py"), "Refresh the baseline using new-repo")?
     for name in manifest.executable { require(manifest.files.contains(name), "Unknown executable in baseline")? }
     for name in manifest.files.keys_view() {
         require(intact(name, manifest.files.get_cloned(name) ?? "", manifest.executable.contains(name)),
@@ -15,10 +18,175 @@ priv fn baseline_check() needs { std.sys.Fs } fails { Problem } {
     }
 }
 
-priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {
-    if !direct(name) { return false }
+priv fn sealed(data: [u8]) -> str { std.text.to_hex(std.crypto.sha256(data).to_vec()) }
+
+priv fn runnable(path: str) -> bool needs { std.sys.Fs } {
+    let info = std.sys.Fs.lstat(std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return false }) catch { std.sys.IoError { .. } => return false }
+    (info.mode & 0o100) != 0
+}
+
+/// Whether only the files that should run can run.
+priv fn moded(name: str, executable: bool) -> bool needs { std.sys.Fs } {
     let info = std.sys.Fs.lstat(name) catch { std.sys.IoError { .. } => return false }
-    if ((info.mode & 0o111) != 0) != executable { return false }
+    if executable { (info.mode & 0o100) != 0 } else { (info.mode & 0o111) == 0 }
+}
+
+/// Whether a file can be put there: no link on the way, and every parent is a directory or missing.
+priv fn placeable(name: str) -> bool needs { std.sys.Fs } {
+    if !unlinked(name) { return false }
+    let parts = name.split("/")
+    for i in 1..parts.len() {
+        let above = std.text.join(parts.slice(0, i), "/")
+        if kind(above) != .Some(.Dir) { return absent(above) }
+    }
+    kind(name) == .Some(.File) || absent(name)
+}
+
+priv fn absent(path: str) -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => return kind == .NotFound }
+    false
+}
+
+priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {
+    if !direct(name) || !moded(name, executable) { return false }
     let data = std.sys.Fs.read(name) catch { std.sys.IoError { .. } => return false }
-    std.text.to_hex(std.crypto.sha256(data).to_vec()) == digest
+    sealed(data) == digest
+}
+
+/// A file every managed repository gets, under the name it has there.
+priv struct Template { name: str, data: str, executable: bool }
+
+priv fn gather(root: str, folder: str, mut out: Vec<str>) needs { std.sys.Fs } fails { Problem } {
+    let found = std.sys.Fs.list(if folder.is_empty() { root.clone() } else { "$root/$folder" }) catch { _ => fail problem("Cannot read the templates in $root") }
+    for item in found {
+        if item.name == "__pycache__" || item.name == ".ruff_cache" || item.name == ".pytest_cache" { continue }
+        let name = if folder.is_empty() { item.name.clone() } else { "$folder/${item.name}" }
+        match item.kind {
+            .Dir => gather(root, name, mut out)?
+            .File => out.push(name)
+            _ => { require(regular("$root/$name"), "Unsafe template $name")?; out.push(name) }
+        }
+    }
+}
+
+priv fn once(text: str, part: str) -> bool { text.split(part).len() == 2 }
+
+/// Moves the checks of every PR into one workflow, next to the project's own test.
+priv fn group_checks(mut files: Vec<Template>, root: str) needs { std.sys.Fs } fails { Problem } {
+    let audit = files.find_index({ file => file.name == ".github/workflows/baseline.yml" })
+    let evidence = files.find_index({ file => file.name == ".github/workflows/evidence.yml" })
+    let (.Some(first), .Some(second)) = (audit, evidence) else { fail problem("The templates have no workflows to group") }
+    let trigger = "  pull_request:\n"
+    let checks = files[first].data.clone()
+    let comparison = files[second].data.clone()
+    require(once(checks, trigger) && once(checks, "\njobs:\n") && once(comparison, "name: PR evidence\n"), "Unexpected baseline workflow layout")?
+    files[first].data = checks.replace(trigger, "")
+    files[second].data = "${comparison.replace("name: PR evidence\n", "name: PR checks\n")}${checks.split("\njobs:\n")[1]}${read("$root/../pr-test.yml.in")?}"
+}
+
+/// The files of the baseline, ordered by directory as the manifest lists them.
+priv fn templates(root: str, grouped: bool) -> Vec<Template> needs { std.sys.Fs } fails { Problem } {
+    let names: Vec<str> = []
+    gather(root, "", mut names)?
+    names.sort_by { a, b => a.replace("/", "\0").cmp(b.replace("/", "\0")) }
+    let out: Vec<Template> = []
+    for name in names {
+        let data = std.sys.Fs.read_text("$root/$name") catch { _ => fail problem("Cannot read the template $name") }
+        out.push(Template { name: if name.ends_with(".in") { name[0..name.len() - 3].clone() } else { name.clone() }, data, executable: runnable("$root/$name") })
+    }
+    require(!out.is_empty(), "There are no templates in $root")?
+    if grouped { group_checks(mut out, root)? }
+    out
+}
+
+priv fn manifest_of(files: Vec<Template>, grouped: bool) -> std.json.Value {
+    let digests = std.json.object()
+    let executable: Vec<str> = []
+    for file in files {
+        digests.push(file.name, .Str { value: sealed(std.bytes.of_str(file.data)) })
+        if file.executable { executable.push(file.name.clone()) }
+    }
+    let out = std.json.object()
+    out.push("version", std.json.Value.from_u64(LATEST))
+    out.push("files", digests.finish())
+    out.push("executable", std.json.decode<std.json.Value>(std.json.encode(executable)) ?? .Null)
+    if grouped { out.push("group_pr_checks", .Bool { value: true }) }
+    out.finish()
+}
+
+priv fn manifest_text(files: Vec<Template>, grouped: bool) -> str { "${std.json.encode_pretty(manifest_of(files, grouped))}\n" }
+
+/// Writes a file next to its place, then moves it there, so that no reader sees half of it.
+priv fn place(name: str, data: str, executable: bool) needs { std.sys.Fs, std.sys.Random } fails { Problem } {
+    let folder = folder(name)
+    let noise = std.sys.Random.bytes(6) catch { _ => fail problem("No random numbers") }
+    let part = "$folder.gitruvius-${std.text.to_hex(noise)}"
+    place_part(name, part, data, executable) catch {
+        _ => {
+            std.sys.Fs.remove(part) catch { std.sys.IoError { .. } => fail problem("Cannot write $name. Look for a leftover $part") }
+            fail problem("Cannot write $name")
+        }
+    }
+}
+
+priv fn place_part(name: str, part: str, data: str, executable: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = folder(name)
+    if !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, if executable { 0o755 } else { 0o644 })?
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(data))
+    std.sys.Fs.close(move file)?
+    written?
+    std.sys.Fs.rename(part, name)?
+}
+
+priv struct Sync { source: str, apply: bool, adopt: bool, group: Option<bool> }
+
+/// Compares the managed files with the templates and replaces them when asked to.
+priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Random } fails { Problem } {
+    require(!wanted.source.is_empty(), "Name the templates with --from DIRECTORY")?
+    require(placeable(MANIFEST), "Unsafe baseline manifest")?
+    let old = std.json.Value.Null
+    if kind(MANIFEST) is .Some(_) { old = std.json.Value.parse(read(MANIFEST)?) catch { _ => fail problem("Unreadable baseline manifest") } }
+    let version = (old.get("version") ?? std.json.Value.from_u64(0)).as_u64() ?? fail problem("Unreadable baseline manifest")
+    require(version <= LATEST, "This repository has a newer baseline. Update Gitruvius first")?
+    let grouped = wanted.group ?? match old.get("group_pr_checks") ?? std.json.Value.Null {
+        .Null => false
+        .Bool { value } => value
+        _ => fail problem("Invalid group_pr_checks setting")
+    }
+    require(!grouped || direct(TEST_ACTION), "Provide a project test action at $TEST_ACTION before grouping PR checks")?
+    let files = templates(wanted.source, grouped)?
+    let recorded: Map<str, str> = Map.new()
+    let listing = old.get("files") ?? std.json.Value.Null
+    if listing is .Object { keys, values } {
+        for i in 0..keys.len() { recorded.insert(keys[i].clone(), values[i].as_str() ?? "") }
+    }
+    let changed: Vec<Template> = []
+    let conflicts: Vec<str> = []
+    for file in files {
+        require(placeable(file.name), "Unsafe destination ${file.name}")?
+        if kind(file.name) is .Some(_) {
+            let current = sealed(std.sys.Fs.read(file.name) catch { _ => fail problem("Cannot read ${file.name}") })
+            if current == sealed(std.bytes.of_str(file.data)) && moded(file.name, file.executable) { continue }
+            if recorded.get_cloned(file.name) != .Some(current) && !wanted.adopt { conflicts.push(file.name.clone()) }
+        }
+        changed.push(file.clone())
+    }
+    let retired: Vec<str> = []
+    for name in recorded.keys_view() {
+        if files.any({ file => file.name == name }) { continue }
+        require(unlinked(name), "Unsafe retired path $name")?
+        if kind(name) is .Some(_) { retired.push(name.clone()) }
+    }
+    retired.sort()
+    require(retired.is_empty(), "Review retired baseline files and move or remove them: ${std.text.join(retired, ", ")}")?
+    require(conflicts.is_empty(), "Local edits or unmanaged files: ${std.text.join(conflicts, ", ")}")?
+    let text = manifest_text(files, grouped)
+    if !intact(MANIFEST, sealed(std.bytes.of_str(text)), false) { changed.push(Template { name: MANIFEST.clone(), data: text, executable: false }) }
+    let out = ""
+    for file in changed {
+        out.push("${file.name}\n")
+        if wanted.apply { place(file.name, file.data, file.executable)? }
+    }
+    answered(out, wanted.apply || changed.is_empty())
 }

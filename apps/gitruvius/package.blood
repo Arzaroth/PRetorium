@@ -1,1 +1,1 @@
-Package { name: "gitruvius", version: "0.1.0", entry: "gitruvius.main", caps: [.Stdio, .Process, .Fs, .Env, .Clock, .Random], deps: [Dep { name: "md", source: .Blood }, Dep { name: "regex", source: .Blood }, Dep { name: "yaml", source: .Blood }] }
+Package { name: "gitruvius", version: "0.1.0", entry: "gitruvius.main", caps: [.Stdio, .Process, .Fs, .Env, .Clock, .Random], deps: [Dep { name: "md", source: .Blood }, Dep { name: "regex", source: .Blood }, Dep { name: "yaml", source: .Blood }, Dep { name: "toml", source: .Blood }] }

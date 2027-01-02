@@ -15,6 +15,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius decisions check [--base REF]` | Fails on the same gaps. With a base, every changed file also needs an updated record or a commit trailer. |
 | `gitruvius review limits [--base REF]` | Checks the reviewers file, then the size of the branch. |
 | `gitruvius baseline check` | Fails if a managed file differs from the baseline manifest. |
+| `gitruvius baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks \| --no-group-pr-checks]` | Lists the managed files that differ from the templates. `--apply` writes them, and `--adopt` also replaces local edits. |
+| `gitruvius audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] \| --remote)` | Compares every repository of an inventory with the templates and its tool pins. |
 | `gitruvius brain check [--base REF] [--audit]` | Fails on a broken link, an unreachable page or a feature page without sources. With a base, a change also needs its mapped pages updated or a commit trailer. `--audit` lists the pages to read again. |
 | `gitruvius docs scope [--since REF \| --full]` | Lists the files of the last merged branch, the last commit or the given range. |
 | `gitruvius docs impacted [--since REF \| --full]` | Lists the documents that name a changed file. |
@@ -26,8 +28,8 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius release preflight TAG` | Tells whether pushing the tag starts a workflow that creates a release. |
 | `gitruvius release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]` | Waits until the release exists, a workflow fails or nothing started. |
 
-Only `decisions new` writes to the checkout. Only `release watch` contacts a forge. It reads
-through the GitHub CLI, `gh`, and its login. The exit status is 0 for success, 1 for a refusal
+Only `decisions new` and `baseline sync --apply` write to the checkout. Only `release watch`
+and `audit --remote` contact a forge. They read through the GitHub CLI, `gh`, and its login. The exit status is 0 for success, 1 for a refusal
 or an empty result and 2 for a command Gitruvius does not know. The release commands also use 2
 when the tag starts nothing and 3 when time runs out.
 
@@ -50,6 +52,12 @@ an action or a command of a job counts as a release step, not a comment.
 other run is in progress, and a skipped workflow is no failure. It gives up after three
 failed requests in a row. `version` commands skip binary files, and `stage` is no longer
 taken for `tag`.
+
+`baseline sync` and `audit` compare with the templates in the directory `--from` names, here
+[`assets/baseline`](../../assets/baseline). `baseline sync` checks every path before it writes
+the first file. It refuses local edits, unmanaged files, symbolic links and a manifest from a
+newer version. `audit` changes nothing. An inventory of private repositories must be a separate
+file with a `private` key, and works only with `--root`.
 
 ## Check
 
