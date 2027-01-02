@@ -1,0 +1,100 @@
+namespace engine
+
+priv fn read(path: str) -> std.json.Value needs { std.sys.Stdio } fails { Fault } { call("read", "[${std.json.encode(path)}]")? }
+
+priv fn digest(value: str) -> str needs { std.sys.Stdio } fails { Fault } {
+    let .Some(s) = call("digest", "[$value]")?.as_str() else { fail stop("Missing digest") }
+    s
+}
+
+priv fn checks(p: Policy, head: str) needs { std.sys.Stdio } fails { Fault } {
+    let data = read("/commits/$head/check-runs?per_page=100")?
+    let runs = items(get(data, "check_runs")?)?
+    require(number(data, "total_count")? == runs.len(), "Incomplete checks")?
+    for name in p.checks.keys_view() {
+        let found = false
+        let reason = "Missing, ambiguous or unsuccessful check: $name"
+        for run in runs {
+            if text(run, "name")? != name { continue }
+            require(!found && p.checks.lookup(name) == .Some(number(get(run, "app")?, "id")?) &&
+                text(run, "head_sha")? == head && text(run, "status")? == "completed" &&
+                text(run, "conclusion")? == "success", reason)?
+            found = true
+        }
+        require(found, reason)?
+    }
+    let statuses = items(read("/commits/$head/statuses?per_page=100")?)?
+    for name in p.statuses.keys_view() {
+        let found = false
+        for status in statuses {
+            if text(status, "context")? != name { continue }
+            found = p.statuses.lookup(name) == .Some(text(get(status, "creator")?, "login")?) && text(status, "state")? == "success"
+            break
+        }
+        require(found, "Missing or unsuccessful status: $name")?
+    }
+}
+
+priv fn identity(p: Policy, pr: std.json.Value, head: str) fails { Fault } {
+    let base = get(pr, "base")?
+    let repo = get(base, "repo")?
+    require(number(repo, "id")? == p.repository_id && text(repo, "full_name")? == p.repo &&
+        text(base, "ref")? == p.branch && text(get(pr, "head")?, "sha")? == head,
+        "Repository, branch or reviewed head changed")?
+}
+
+priv struct Tips { base: str, candidate: str }
+
+priv fn tips(p: Policy, n: u64, head: str) -> Tips needs { std.sys.Stdio } fails { Fault } {
+    let pr = read("/pulls/$n")?
+    identity(p, pr, head)?
+    require(text(pr, "state")? == "open" && !flag(pr, "draft")? && get(pr, "auto_merge")?.is_null(), "PR closed, draft or auto-merge enabled")?
+    let state = text(pr, "mergeable_state")?
+    if get(pr, "mergeable")?.is_null() || state == "unknown" {
+        fail Fault { kind: "retry", reason: "Waiting for GitHub mergeability" }
+    }
+    require(flag(pr, "mergeable")? && state == "clean", "PR blocked or conflicting: $state")?
+    let candidate = sha(text(get(read("/git/ref/pull/$n/merge")?, "object")?, "sha")?)?
+    let base = sha(text(get(read("/git/ref/heads/${p.branch}")?, "object")?, "sha")?)?
+    require(base == text(get(pr, "base")?, "sha")?, "Target moved, inspect again")?
+    Tips { base, candidate }
+}
+
+priv fn parents(commit: std.json.Value, base: str, head: str, squash: bool) -> bool fails { Fault } {
+    let ps = items(get(commit, "parents")?)?
+    if squash { return ps.len() == 1 && text(ps[0], "sha")? == base }
+    ps.len() == 2 && text(ps[0], "sha")? == base && text(ps[1], "sha")? == head
+}
+
+@derive(std.Json)
+priv struct Snapshot { base: str, candidate: str, tree: str, feedback: str }
+
+priv fn snapshot(p: Policy, n: u64, head: str) -> Snapshot needs { std.sys.Stdio } fails { Fault } {
+    let _ = sha(head)?
+    let refs = tips(p, n, head)?
+    let commit = read("/git/commits/${refs.candidate}")?
+    require(parents(commit, refs.base, head, false)?, "Stale test merge parents")?
+    let workflow = read("/contents/.github/workflows/mergeval.yml?ref=${refs.base}")?
+    require(text(workflow, "type")? == "file" && text(workflow, "sha")? == p.workflow_blob, "Target workflow changed, audit before enrolling")?
+    checks(p, head)?
+    let tree = sha(text(get(commit, "tree")?, "sha")?)?
+    Snapshot { base: refs.base.clone(), candidate: refs.candidate.clone(), tree, feedback: feedback(p, n, head)? }
+}
+
+priv fn validated(p: Policy, row: std.json.Value) -> bool needs { std.sys.Stdio } fails { Fault } {
+    let id = number(row, "run")?
+    let path = "/actions/runs/$id"
+    let run = read(path)?
+    require(number(run, "id")? == id && text(run, "event")? == "workflow_dispatch" &&
+        number(run, "run_attempt")? == 1 && text(run, "head_sha")? == text(row, "base")? &&
+        text(run, "head_branch")? == p.branch && text(run, "path")? == ".github/workflows/mergeval.yml" &&
+        text(run, "display_title")? == "Mergeval ${text(row, "candidate")?}", "Wrong CI run, attempt or target")?
+    if text(run, "status")? != "completed" { return false }
+    let conclusion = text(run, "conclusion")?
+    require(conclusion == "success", "Integration CI $conclusion, inspect run $id")?
+    let data = read("$path/jobs?per_page=100")?
+    let jobs = items(get(data, "jobs")?)?
+    require(number(data, "total_count")? == 1 && jobs.len() == 1 && text(jobs[0], "name")? == "validate" &&
+        text(jobs[0], "conclusion")? == "success" && number(jobs[0], "run_attempt")? == 1, "Missing or skipped validation job")?
+    true
+}

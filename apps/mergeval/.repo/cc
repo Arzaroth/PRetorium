@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+for arg in "$@"; do
+    case "$arg" in
+        --|-Wl,--push-state|-Wl,--pop-state|-Wl,-z,pack-relative-relocs) continue ;;
+    esac
+    arg=${arg/x86-64-v3/x86_64_v3}
+    args+=("${arg/x86_64-unknown-linux-gnu/x86_64-linux-gnu.2.31}")
+done
+exec uvx --from ziglang==0.15.2 python-zig cc "${args[@]}"
