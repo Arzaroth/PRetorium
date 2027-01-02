@@ -12,11 +12,11 @@
 
 **Why** The merge gate looked for the old heading anywhere in the comment. It blocked genuine reports under the new name and accepted truncated, contradictory and quoted ones under the old. Gitruvius will need the same answer, and two parsers would drift apart again.
 
-**Where** `libs/review/reader.blood`, `libs/review/package.blood`, `workspace.blood` and `.repo/scenario.py`.
+**Where** `libs/review/reader.blood`, `libs/review/package.blood`, `workspace.blood`, `apps/mergeval/engine/review.blood`, `apps/mergeval/engine/package.blood` and `.repo/scenario.py`.
 
-**Tests** `tests/contracts/test_reader.py` and its driver `tests/contracts/reader/main.blood`, declared in `tests/contracts/reader/package.blood`, run every labelled case, damaged reports and weak ancestors with a 98% line floor. `tests/contracts/test_comparison.py` checks that a library change measures Mergeval.
+**Tests** `tests/contracts/test_reader.py` and its driver `tests/contracts/reader/main.blood`, declared in `tests/contracts/reader/package.blood`, run every labelled case, damaged reports and weak ancestors with a 98% line floor. `apps/mergeval/tests/test_hosted.py` sends the same cases through the merge gate. `apps/mergeval/tests/test_github.py` uses a complete report. `tests/contracts/test_comparison.py` checks that a library change measures Mergeval.
 
-**Evidence** `contracts/review/differences.json` lists what the frozen gate got wrong. The library agrees with every label under both names.
+**Evidence** `contracts/review/differences.json` lists what the frozen gate got wrong. The new gate agrees with every label under both names.
 
 **Revisit** When the versioned evidence record replaces the comment, Gitruvius adopts the reader or the publisher changes its report text.
 
