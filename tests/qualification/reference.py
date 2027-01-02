@@ -28,7 +28,7 @@ SUITES = [
         "check": "gitruvius-tests",
         "tests": "apps/gitruvius/tests",
         "inputs": ["apps/gitruvius"],
-        "env": {"GITRUVIUS": "{programs}/gitruvius", "GITRUVIUS_TRACE": "{folder}/trace"},
+        "env": {"GITRUVIUS": "{programs}/gitruvius", "GITRUVIUS_TRACE": ""},
     },
     {
         "check": "tarsci-tests",
