@@ -1,0 +1,138 @@
+namespace tarsci
+
+/// Runs the project's scenario, which is Python. The scenario imports this program as `evidence`.
+priv const HOST: str = r##"import base64
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run(*cmd, cwd=None, timeout=600):
+    subprocess.run(cmd, check=True, cwd=cwd, timeout=timeout)
+
+
+def node_install(root):
+    manager = json.loads((root / "package.json").read_text())["packageManager"].split("+")[0]
+    run("npx", "--yes", manager, "install", "--frozen-lockfile", cwd=root)
+
+
+def install_qt():
+    run("sudo", "apt-get", "update", "-qq")
+    run("sudo", "apt-get", "install", "-y", "qml-qt6", "^qml6-module-qtqml", "^qml6-module-qtquick")
+
+
+def qml_scene(root, scene, gl=False):
+    qml = shutil.which("qml6") or "/usr/lib/qt6/bin/qml"
+    shutil.copyfile(scene, root / "Scene.qml")
+    platform = ["env", "QT_QPA_PLATFORM=offscreen", "QT_QUICK_BACKEND=software"]
+    if gl:
+        platform = ["xvfb-run", "-a", "env", "QT_QPA_PLATFORM=xcb", "LIBGL_ALWAYS_SOFTWARE=1"]
+    settings = ["QML_XHR_ALLOW_FILE_READ=1", "QT_FORCE_STDERR_LOGGING=1", "TZ=UTC"]
+    run(*platform, *settings, qml, "-I", "tests/qml/stubs", "Scene.qml", cwd=root, timeout=30)
+    return root / "scene.png"
+
+
+def rust_example(root, source):
+    (root / "examples").mkdir(exist_ok=True)
+    shutil.copyfile(source, root / "examples/measurement.rs")
+    run("cargo", "build", "--locked", "--release", "--example", "measurement", cwd=root)
+    return ["./target/release/examples/measurement"]
+
+
+class RustTest:
+    NODE = True
+    SCENE = None
+
+    def __init__(self, paths, binary, test, title):
+        self.PATHS, self.binary, self.test, self.WORKLOAD = paths, binary, test, title
+
+    def install(self):
+        pass
+
+    def prepare(self, root):
+        if (root / "web/package.json").is_file():
+            node_install(root / "web")
+        build = ["cargo", "test", "--locked", "--bin", self.binary, "--no-run", "--message-format=json"]
+        rows = map(json.loads, subprocess.check_output(build, cwd=root, text=True).splitlines())
+        (exe,) = [row["executable"] for row in rows if row.get("executable") and row["target"]["name"] == self.binary]
+        cases = subprocess.check_output([exe, "--list", "--format=terse"], cwd=root, text=True).splitlines()
+        (name,) = [case.removesuffix(": test") for case in cases if case.endswith(f"::{self.test}: test")]
+        return [exe, "--exact", name]
+
+
+def node_version():
+    import tomllib
+
+    for path in (Path(".mise.toml"), Path("mise.toml")):
+        if path.is_file():
+            version = tomllib.loads(path.read_text(encoding="utf-8")).get("tools", {}).get("node", "22")
+            if isinstance(version, dict):
+                version = version.get("version")
+            return version if isinstance(version, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", version) else ""
+    return "22"
+
+
+def visual(before, after):
+    from PIL import Image, ImageChops
+
+    def load(path):
+        with Image.open(path, formats=["PNG"]) as image:
+            if image.width * image.height > 4_000_000:
+                raise ValueError("Oversized scene")
+            return image.convert("RGB")
+
+    def encode(image):
+        image.thumbnail((800, 640))
+        buffer = io.BytesIO()
+        image.quantize(128).save(buffer, "PNG", optimize=True)
+        return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+    a, b = load(before), load(after)
+    if any(image.getcolors(8) is not None for image in (a, b)):
+        raise ValueError("Blank scene")
+    if a.size != b.size:
+        raise ValueError("Use identical viewports")
+    red, green, blue = ImageChops.difference(a, b).split()
+    mask = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    changed = a.width * a.height - mask.histogram()[0]
+    diff = Image.new("RGB", a.size, "#181c25")
+    diff.paste("#ff7055", mask=mask.point(lambda n: 255 if n else 0))
+    return {"pixels": a.width * a.height, "changed": changed, "images": [encode(image) for image in (a, b, diff)]}
+
+
+def describe(scenario):
+    rust = getattr(scenario, "RUST", None)
+    return {"paths": list(scenario.PATHS), "node": bool(scenario.NODE), "rust": list(rust[0]) if rust else []}
+
+
+def prepare(scenario, roots):
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        if scenario.SCENE:
+            run(sys.executable, "-m", "pip", "install", "Pillow==12.2.0")
+        scenario.install()
+    commands = [[os.fspath(part) for part in scenario.prepare(root)] for root in roots]
+    shots = visual(*[scenario.capture(root) for root in roots]) if scenario.SCENE else {}
+    settings = [f"{name}={value}" for name, value in os.environ.items()]
+    environment = [text for text in settings if text == text.encode(errors="replace").decode()]
+    return {"commands": commands, "workload": scenario.WORKLOAD, "scene": scenario.SCENE or "", "environment": environment, **shots}
+
+
+if __name__ == "__main__":
+    os.dup2(2, 1)
+    answer, kind, *roots = sys.argv[1:]
+    if kind == "node":
+        result = node_version()
+    else:
+        sys.path.insert(1, str(Path(".repo").resolve()))
+        import scenario
+
+        if kind == "rust":
+            scenario = RustTest(*scenario.RUST)
+        result = prepare(scenario, [Path(root) for root in roots]) if roots else describe(scenario)
+    Path(answer).write_text(json.dumps(result))
+"##

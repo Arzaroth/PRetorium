@@ -1,1 +1,1 @@
-Package { name: "tarsci", version: "0.1.0", entry: "tarsci.main", caps: [.Stdio, .Process, .Fs, .Env] }
+Package { name: "tarsci", version: "0.1.0", entry: "tarsci.main", caps: [.Stdio, .Process, .Fs, .Env, .Clock], ffi: Ffi { symbols: ["getrusage"] } }

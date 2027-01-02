@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TarsCI measures a workload before and after a change with the project's existing scenario. It no longer needs GNU time.
 - TarsCI scans a branch for secrets, unsafe workflows and vulnerable dependencies. It tells new findings from existing ones like the root script, and answers in JSON.
 - Gitruvius tells whether the hosted review of a PR is complete and has findings, by the same rules as Mergeval.
 - Gitruvius waits for reviews, checks and people on a PR, reserves a PR head for one session and sets how a GitLab project squashes. It can always put the setting back.

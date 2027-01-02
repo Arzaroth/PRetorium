@@ -3,4 +3,4 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 blood check --frozen apps/tarsci
 blood lint --frozen apps/tarsci
-python3 -B -m unittest discover -s apps/tarsci/tests
+uv run --no-project --with Pillow==12.2.0 python3 -B -m unittest discover -s apps/tarsci/tests

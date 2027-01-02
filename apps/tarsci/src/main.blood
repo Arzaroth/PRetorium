@@ -11,7 +11,7 @@ priv struct Version { version: u64 }
 @derive(std.Json)
 priv struct Candidate { reference: Reference, trial: Trial }
 
-priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify | tarsci scan [BASE]\naccept and qualify read one JSON document from standard input."
+priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify | tarsci scan [BASE] | tarsci scope BASE HEAD | tarsci compare BASE HEAD\naccept and qualify read one JSON document from standard input."
 
 priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
 
@@ -33,6 +33,21 @@ priv fn revision(text: str) -> bool {
     true
 }
 
+/// What a change did since it left the other branch. `refusal` says why nobody can tell.
+priv struct Delta { refusal: str = "", start: str = "", changed: Vec<str> = [] }
+
+priv fn delta(base: str, head: str) -> Delta needs { std.sys.Process } fails { Problem } {
+    if git(["rev-parse", "--is-shallow-repository"])?.trim() != "false" { return Delta { refusal: "shallow-history" } }
+    let bases = git(["merge-base", "--all", base.clone(), head.clone()])?.trim().lines()
+    if bases.is_empty() { return Delta { refusal: "unrelated-history" } }
+    if bases.len() > 1 { return Delta { refusal: "ambiguous-base" } }
+    let listing = git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", bases[0].clone(), head.clone()])?
+    if !listing.is_empty() && !listing.ends_with("\0") { fail problem("git returned a partial list") }
+    let changed: Vec<str> = []
+    for path in listing.split("\0") { if !path.is_empty() { changed.push(path.clone()) } }
+    Delta { start: bases[0].clone(), changed }
+}
+
 priv fn planned(args: Vec<str>) -> Plan needs { std.sys.Process, std.sys.Fs } fails { Problem } {
     let text = std.sys.Fs.read_text(args[1]) catch { _ => fail problem("Cannot read the policy") }
     let policy = std.json.decode<Policy>(text) catch { _ => fail problem("The policy is not valid") }
@@ -41,15 +56,8 @@ priv fn planned(args: Vec<str>) -> Plan needs { std.sys.Process, std.sys.Fs } fa
     for commit in [args[2].clone(), args[3].clone()] {
         if git(["rev-parse", "--verify", "--quiet", "${commit}^{commit}"])?.trim() != commit { fail problem("Unknown commit $commit") }
     }
-    if git(["rev-parse", "--is-shallow-repository"])?.trim() != "false" { return refuse("shallow-history") }
-    let bases = git(["merge-base", "--all", args[2].clone(), args[3].clone()])?.trim().lines()
-    if bases.is_empty() { return refuse("unrelated-history") }
-    if bases.len() > 1 { return refuse("ambiguous-base") }
-    let listing = git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", bases[0].clone(), args[3].clone()])?
-    if !listing.is_empty() && !listing.ends_with("\0") { fail problem("git returned a partial list") }
-    let changed: Vec<str> = []
-    for path in listing.split("\0") { if !path.is_empty() { changed.push(path.clone()) } }
-    choose(policy, changed)
+    let found = delta(args[2], args[3])?
+    if found.refusal.is_empty() { choose(policy, found.changed) } else { refuse(found.refusal) }
 }
 
 priv fn input() -> str needs { std.sys.Stdio } fails { Problem } {
@@ -73,7 +81,7 @@ priv fn qualified(text: str) -> str fails { Problem } {
     objection(candidate.reference, candidate.trial)
 }
 
-priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, Rusage } fails { Problem } {
     if args.len() == 4 && args[0] == "plan" {
         let plan = planned(args)?
         return (std.json.encode(plan), if plan.plan != "refuse" { 0 } else { 1 })
@@ -82,6 +90,8 @@ priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs,
         let scan = scanned(if args.len() == 2 { args[1] } else { "" })?
         return (std.json.encode(scan).replace("##[", "\\u0023#["), if scan.scan == "clean" { 0 } else if scan.scan == "findings" { 1 } else { 2 })
     }
+    if args.len() == 3 && (args[0] == "scope" || args[0] == "compare") { return (comparison(args)?, 0) }
+    if args.len() > 2 && args[0] == "sample" { return (sample(args)?, 0) }
     if args == ["accept"] {
         return match accepted(input()?)? {
             .Fresh => ("{\"accepted\":true,\"as\":\"fresh\"}", 0)
@@ -98,7 +108,7 @@ priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs,
 
 /// Exits with 0 for an answer that lets work continue, 1 for a refusal and 2 without an answer.
 pub fn main() -> u8 {
-    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs } {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live, Rusage } {
         let (text, status) = answer(std.os.args()) catch {
             Problem { message } => { std.sys.Stdio.eprintln(message); return 2 }
         }
