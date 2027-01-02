@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
@@ -8,10 +8,11 @@ priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
 priv fn shape(name: str) -> Option<Shape> {
     match name {
         "decisions new" => .Some(Shape { words: 1, values: [], flags: ["--adr"] })
-        "decisions why" | "version locations" | "version verify" => .Some(Shape { words: 1, values: [], flags: [] })
+        "decisions why" | "version locations" | "version verify" | "release preflight" => .Some(Shape { words: 1, values: [], flags: [] })
         "decisions check" | "review limits" => .Some(Shape { words: 0, values: ["--base"], flags: [] })
         "brain check" => .Some(Shape { words: 0, values: ["--base"], flags: ["--audit"] })
         "docs scope" | "docs impacted" => .Some(Shape { words: 0, values: ["--since"], flags: ["--full"] })
+        "release watch" => .Some(Shape { words: 1, values: ["--repo", "--timeout", "--interval", "--grace"], flags: [] })
         "docs links" => .Some(Shape { words: 0, values: ["--docs"], flags: [] })
         "decisions index" | "decisions audit" | "baseline check" | "docs markers" | "version discover" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
@@ -79,7 +80,7 @@ priv fn decisions(action: str, query: str, base: str) -> Report needs { std.sys.
     plain("")
 }
 
-priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } fails { Problem } {
+priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random } fails { Problem } {
     if call.help { return plain("$USAGE\n") }
     let base = option(call, "--base")
     let since = option(call, "--since")
@@ -95,6 +96,8 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Process, std.sy
         "version discover" => version_discover()?
         "version locations" => version_locations(call.word)?
         "version verify" => version_verify(call.word)?
+        "release preflight" => release_preflight(call.word)?
+        "release watch" => release_watch(call)?
         "baseline check" => { baseline_check()?; plain("") }
         _ => decisions(call.name.split(" ")[1], call.word, base)?
     }

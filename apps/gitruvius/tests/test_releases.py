@@ -1,7 +1,11 @@
+import json
 import re
 import shutil
+import sys
 
 from test_gitruvius import Parity
+
+PUBLISH = "jobs:\n  publish:\n    steps:\n      - uses: softprops/action-gh-release@v2\n"
 
 
 def rows(text):
@@ -84,3 +88,131 @@ class Versions(Commands):
             self.assertEqual(self.ours("version", *args).returncode, 2)
         shutil.rmtree(self.repo / ".git")
         self.assertIn("git grep failed: fatal", self.ours("version", "verify", "1.2.3").stderr)
+
+
+class Preflight(Commands):
+    def check(self, trigger, tag="v1.2.3", text=PUBLISH, **options):
+        self.write(".github/workflows/release.yml", f"{trigger}\n{text}")
+        return self.answer("release", "preflight", tag, **options)
+
+    def test_which_tags_start_a_workflow(self):
+        for trigger, chosen in (
+            ("on:\n  push:\n    tags:\n      - 'v*'\n  workflow_dispatch:", True), ("on: {push: {tags: ['rel-*', \"v*\"]}}", True),
+            ("on:\n  push:\n    # only releases\n    tags:   # here\n    - v*  # all", True), ("on: {push: {tags: v*}}", True),
+            ("on: {push: {tags: ['v[0-9]+.[0-9]+.[0-9]+']}}", True), ("on: {push: {tags: ['v[0-9]+.[0-9]+']}}", False),
+            ("on: {push: {tags: ['v?1.2.3', x]}}", True), ("on: {push: {tags: ['v1.2.3-?']}}", True), ("on: {push: {tags: ['v1.2.?']}}", False),
+            ("on: {push: {tags: ['+v1.2.3']}}", False), ("on: {push: {tags: ['v1.[!3]*']}}", True), ("on: {push: {tags: ['v1\\.*']}}", True),
+            ("on: {push: {tags: ['v*', '!v1.*']}}", False), ("on: {push: {tags: ['v*', '!v1.*', 'v1.2.*']}}", True),
+            ("on: {push: {tags: []}}", False), ("on: {push: {tags-ignore: ['v2*']}}", True), ("on: {push: {tags-ignore: ['v*']}}", False),
+            ("x: &tags ['v*']\non: {push: {tags: *tags}}", True), ("on: push", True), ("on: [pull_request, push]", True), ("on:\n  push:", True),
+            ('"on": {push: {paths: [src]}}', True),
+        ):
+            with self.subTest(trigger=trigger):
+                found = self.check(trigger, code=0 if chosen else 2)
+                self.assertEqual(found[1]["matches"], "yes" if chosen else "no")
+                self.assertEqual(found[2]["result"], "ok" if chosen else "NO_MATCH")
+        found = self.check("on: {push: {tags: ['v*', 'x/**']}}", tag="x/1/2")
+        self.assertEqual(found, [{"tag": "x/1/2"}, {"workflow": "release.yml", "patterns": "v*,x/**", "matches": "yes"}, {"result": "ok"}])
+        self.check("on: {push: {tags: ['x/*']}}", tag="x/1/2", code=2)
+
+    def test_other_events_start_nothing(self):
+        for trigger in ("on: {push: {branches: [main]}}", "on: {push: {branches-ignore: [main]}}", "on: {pull_request: {tags: ['v*']}}",
+                        "on: pull_request", "name: x", ""):
+            with self.subTest(trigger=trigger):
+                self.assertEqual(self.check(trigger, text="", code=2), [{"tag": "v1.2.3"}, {"result": "no_tag_triggered_workflows"}])
+
+    def test_refusals(self):
+        self.answer("release", "preflight", "v1", code=1, error="There is no .github/workflows directory\n")
+        self.write(".github/workflows/notes.txt", "on: push")
+        self.write(".github/workflows/ci.yaml", "on: push")
+        found = self.check("on: {push: {tags: ['v*']}}", text="", code=2)
+        self.assertEqual([row["matches"] for row in found[1:3]], ["yes", "yes"])
+        self.assertEqual(found[3]["result"], "match_but_no_release_step")
+        self.check("on: [", text="", code=1, error=".github/workflows/release.yml is not valid YAML\n")
+
+
+class Watch(Commands):
+    def setUp(self):
+        super().setUp()
+        tools = self.root / "bin"
+        tools.mkdir()
+        for name in ("git", "kcov"):
+            (tools / name).symlink_to(shutil.which(name))
+        self.env["PATH"] = str(tools)
+        self.env.pop("GH_REPO", None)
+        self.calls = self.root / "calls"
+        (tools / "gh").write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+here = pathlib.Path({str(self.root)!r})
+with open(here / "calls", "a") as log:
+    log.write(sys.argv[2] + "\\n")
+turn = (here / "calls").read_text().count("/actions/")
+steps = json.loads((here / "steps").read_text())
+runs, url = steps[min(turn, len(steps)) - 1 if "/actions/" in sys.argv[2] else min(turn, len(steps) - 1)]
+if "/releases/" in sys.argv[2]:
+    if not url:
+        sys.exit("HTTP 404")
+    print(json.dumps({{"tag_name": "v1", "html_url": url}}))
+elif isinstance(runs, str):
+    sys.exit(runs) if runs.startswith("HTTP") else print(runs)
+else:
+    print(json.dumps({{"workflow_runs": runs}}))
+""")
+        (tools / "gh").chmod(0o755)
+
+    def watch(self, *steps, args=("--repo", "a/b", "--interval", "0"), code=0):
+        (self.root / "steps").write_text(json.dumps(steps))
+        self.calls.write_text("")
+        result = self.ours("release", "watch", "v1", *args)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return re.sub(r"elapsed=\d+s", "elapsed=Ns", result.stdout), result.stderr
+
+    def run_of(self, status, conclusion=None, workflow=1, branch="v1"):
+        return {"head_branch": branch, "workflow_id": workflow, "status": status, "conclusion": conclusion, "html_url": f"run{workflow}"}
+
+    def test_the_release_appears(self):
+        going, done = self.run_of("in_progress"), self.run_of("completed", "success")
+        out, err = self.watch([[], ""], [[going], ""], [[done], ""], [[done], "https://release"])
+        self.assertEqual(out, "verdict=released url=https://release elapsed=Ns\n")
+        self.assertRegex(err, r"watching a/b@v1 .*\nt\+\d+s no run yet\nt\+\d+s run in_progress\nt\+\d+s workflows passed")
+        self.assertEqual(self.calls.read_text().splitlines()[:2],
+                         ["repos/a/b/releases/tags/v1", "repos/a/b/actions/runs?branch=v1&event=push&per_page=100"])
+
+    def test_a_workflow_fails(self):
+        failed, going = self.run_of("completed", "failure", 2), self.run_of("queued", workflow=1)
+        skipped = self.run_of("completed", "skipped", 1)
+        out, _ = self.watch([[going, failed], ""], [[skipped, failed], ""], code=1)
+        self.assertEqual(out, "verdict=ci_failed run=run2 conclusion=failure\n")
+
+    def test_an_older_run_or_another_branch_does_not_count(self):
+        runs = [self.run_of("completed", "success"), self.run_of("completed", "failure"), self.run_of("completed", "failure", 3, "main")]
+        out, _ = self.watch([runs, ""], args=("--repo=a/b", "--timeout=0"), code=3)
+        self.assertEqual(out, "verdict=still_running elapsed=Ns run=run1 status=completed\n")
+
+    def test_time_runs_out(self):
+        args = ("--repo", "a/b", "--timeout", "0", "--grace")
+        self.assertEqual(self.watch([[], ""], args=(*args, "0"), code=2)[0], "verdict=no_run elapsed=Ns hint=check_tag_pattern_with_preflight\n")
+        self.assertEqual(self.watch([[], ""], args=(*args, "9"), code=3)[0], "verdict=still_running elapsed=Ns run=none status=none\n")
+        going = [self.run_of("completed", "failure"), self.run_of("queued", workflow=2)]
+        self.assertEqual(self.watch([going, ""], args=(*args, "9"), code=3)[0], "verdict=still_running elapsed=Ns run=run2 status=queued\n")
+
+    def test_refusals(self):
+        for runs, says in (("HTTP 500", "gh failed: HTTP 500"), ("{}", "unreadable answer"), ("{", "unreadable answer")):
+            self.assertIn(says, self.watch([runs, ""], code=1)[1])
+        self.assertIn("Expected a number of seconds for --grace", self.watch([[], ""], args=("--repo", "a/b", "--grace", "x"), code=1)[1])
+        for name in ("a", "a/b/c", "a/", "a/b?x", "../b c"):
+            self.assertIn("Name the repository", self.watch([[], ""], args=("--repo", name), code=1)[1])
+        (self.root / "bin/gh").unlink()
+        self.assertIn("gh is unavailable", self.watch([[], ""], code=1)[1])
+
+    def test_the_repository_comes_from_the_environment_or_the_remote(self):
+        step = [[], "https://release"]
+        self.assertIn("git remote failed", self.watch(step, args=(), code=1)[1])
+        for url, name in (("git@example.org:own/re.po.git", "own/re.po"), ("https://example.org/own/repo", "own/repo")):
+            self.git("remote", "add", "origin", url)
+            self.assertIn(f"watching {name}@v1", self.watch(step, args=())[1])
+            self.git("remote", "remove", "origin")
+        self.git("remote", "add", "origin", "plain")
+        self.assertIn("Name the repository", self.watch(step, args=(), code=1)[1])
+        self.env["GH_REPO"] = "c/d"
+        self.assertIn("watching c/d@v1", self.watch(step, args=())[1])

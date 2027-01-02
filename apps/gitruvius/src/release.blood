@@ -1,0 +1,168 @@
+namespace gitruvius
+
+priv const WORKFLOWS: str = ".github/workflows"
+
+/// The patterns a pushed tag has to match to start a workflow, and whether this tag does.
+priv struct Trigger { patterns: Vec<str>, matches: bool }
+
+priv fn child(doc: yaml.Doc, id: yaml.NodeId, key: str) -> Option<yaml.NodeId> {
+    if doc.kind(id) != .Map { return .None }
+    doc.resolve(doc.get(id, key) ?? return .None)
+}
+
+priv fn strings(doc: yaml.Doc, id: yaml.NodeId) -> Vec<str> {
+    if doc.kind(id) == .Scalar { return [doc.as_str(id) ?? ""] }
+    let out: Vec<str> = []
+    for i in 0..doc.child_count(id) {
+        let item = doc.resolve(doc.at(id, i) ?? continue) ?? continue
+        out.push(doc.as_str(item) ?? "")
+    }
+    out
+}
+
+/// Later patterns win, and one that starts with `!` takes the tag out again.
+priv fn selects(patterns: Vec<str>, tag: str) -> bool {
+    let chosen = false
+    for pattern in patterns {
+        if after(pattern, "!") is .Some(excluded) { if matches(excluded, tag, .Workflow) { chosen = false } }
+        else if matches(pattern, tag, .Workflow) { chosen = true }
+    }
+    chosen
+}
+
+priv fn trigger(doc: yaml.Doc, tag: str) -> Option<Trigger> {
+    let any = Trigger { patterns: ["(any)"], matches: true }
+    let events = child(doc, doc.root_id() ?? return .None, "on") ?? return .None
+    if doc.kind(events) != .Map { return if strings(doc, events).contains("push") { .Some(any) } else { .None } }
+    let push = child(doc, events, "push") ?? return .None
+    if child(doc, push, "tags") is .Some(tags) {
+        let patterns = strings(doc, tags)
+        return .Some(Trigger { patterns, matches: selects(patterns, tag) })
+    }
+    if child(doc, push, "tags-ignore") is .Some(tags) {
+        let patterns = strings(doc, tags)
+        let shown = patterns.map({ pattern => "!$pattern" })
+        return .Some(Trigger { patterns: shown, matches: !selects(patterns, tag) })
+    }
+    if child(doc, push, "branches") is .Some(_) || child(doc, push, "branches-ignore") is .Some(_) { return .None }
+    .Some(any)
+}
+
+priv fn publishes(text: str) -> bool {
+    for part in ["action-gh-release", "gh release create", "softprops", "create-release"] { if text.contains(part) { return true } }
+    false
+}
+
+/// Whether pushing the tag starts a workflow that creates a release.
+priv fn release_preflight(tag: str) -> Report needs { std.sys.Fs } fails { Problem } {
+    require(kind(WORKFLOWS) == .Some(.Dir), "There is no $WORKFLOWS directory")?
+    let out = "tag=$tag\n"
+    let triggered: u64 = 0
+    let matched: u64 = 0
+    let ready = false
+    for name in entries(WORKFLOWS) {
+        if !name.ends_with(".yml") && !name.ends_with(".yaml") { continue }
+        let text = lossy("$WORKFLOWS/$name")?
+        let doc = yaml.parse(text) catch { _ => fail problem("$WORKFLOWS/$name is not valid YAML") }
+        let .Some(found) = trigger(doc, tag) else { continue }
+        triggered += 1
+        out.push("workflow=$name patterns=${std.text.join(found.patterns, ",")} matches=${if found.matches { "yes" } else { "no" }}\n")
+        if !found.matches { continue }
+        matched += 1
+        if publishes(text) { ready = true }
+    }
+    if ready { return plain("${out}result=ok\n") }
+    out.push(
+        if triggered == 0 { "result=no_tag_triggered_workflows\n" }
+        else if matched == 0 { "result=NO_MATCH\nhint=tag ${quoted(tag)} matches no pattern; pushing it triggers nothing\n" }
+        else { "result=match_but_no_release_step\nhint=a workflow triggers, but none of them looks like it creates a release\n" }
+    )
+    verdict(out, 2)
+}
+
+priv fn repository(explicit: str) -> str needs { std.sys.Env, std.sys.Process } fails { Problem } {
+    let given = if explicit.is_empty() { std.sys.Env.var("GH_REPO") ?? "" } else { explicit.clone() }
+    if given.is_empty() {
+        let url = git(["remote", "get-url", "origin"])?.trim().clone()
+        let parts = (if url.ends_with(".git") { url[0..url.len() - 4].clone() } else { url }).replace(":", "/").split("/")
+        if parts.len() > 2 { given = "${parts[parts.len() - 2]}/${parts[parts.len() - 1]}" }
+    }
+    let parts = given.split("/")
+    for part in parts { require(!part.is_empty() && leading(part, ".-") == part, "Name the repository as owner/name with --repo")? }
+    require(parts.len() == 2, "Name the repository as owner/name with --repo")?
+    given
+}
+
+priv fn forge(path: str) -> std.json.Value needs { std.sys.Process } fails { Problem } {
+    let out = run("gh", ["api", path.clone()])?
+    if out.status != (.Code { code: 0 }) { fail problem("gh failed: ${out.stderr.trim()}") }
+    std.json.Value.parse(out.stdout) catch { _ => fail problem("gh gave an unreadable answer") }
+}
+
+priv fn text_of(value: std.json.Value, key: str) -> str {
+    let found = value.get(key) catch { NotFound { .. } => return "" }
+    found.as_str() ?? ""
+}
+
+priv struct Started { url: str, status: str, conclusion: str }
+
+/// The latest run of each workflow the tag started.
+priv fn started(repo: str, tag: str) -> Vec<Started> needs { std.sys.Process } fails { Problem } {
+    let name = ""
+    std.enc.push_percent(mut name, tag, .Component)
+    let answer = forge("repos/$repo/actions/runs?branch=$name&event=push&per_page=100")?
+    let out: Vec<Started> = []
+    let seen: Set<str> = Set.new()
+    let runs = answer.get("workflow_runs") catch { NotFound { .. } => fail problem("gh gave an unreadable answer") }
+    for i in 0..runs.len() {
+        let item = runs.at(i) ?? continue
+        if text_of(item, "head_branch") != tag || !seen.insert((item.get("workflow_id") ?? std.json.Value.Null).encode()) { continue }
+        out.push(Started { url: text_of(item, "html_url"), status: text_of(item, "status"), conclusion: text_of(item, "conclusion") })
+    }
+    out
+}
+
+priv fn released(repo: str, tag: str) -> str needs { std.sys.Process } {
+    let name = ""
+    std.enc.push_percent(mut name, tag, .Path)
+    let answer = forge("repos/$repo/releases/tags/$name") catch { Problem { .. } => return "" }
+    if text_of(answer, "tag_name") == tag { text_of(answer, "html_url") } else { "" }
+}
+
+priv fn seconds(call: Call, name: str, usual: u64) -> u64 fails { Problem } {
+    let text = option(call, name)
+    if text.is_empty() { return usual }
+    std.num.parse_u64(text) catch { _ => fail problem("Expected a number of seconds for $name") }
+}
+
+/// Waits until the release exists, a workflow fails or nothing started.
+priv fn release_watch(call: Call) -> Report needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let tag = call.word.clone()
+    let repo = repository(option(call, "--repo"))?
+    let timeout = seconds(call, "--timeout", 1800)?
+    let interval = seconds(call, "--interval", 20)?
+    let grace = seconds(call, "--grace", 90)?
+    let start = std.sys.Clock.now()
+    std.sys.Stdio.eprintln("watching $repo@$tag (timeout=${timeout}s interval=${interval}s)")
+    loop {
+        let elapsed = (std.sys.Clock.now() - start) / 1000000000
+        let url = released(repo, tag)
+        if !url.is_empty() { return plain("verdict=released url=$url elapsed=${elapsed}s\n") }
+        let runs = started(repo, tag)?
+        let going = runs.filter { item => item.status != "completed" }
+        let failed = runs.filter { item => item.status == "completed" && item.conclusion != "success" && item.conclusion != "skipped" && item.conclusion != "neutral" }
+        if runs.is_empty() && elapsed >= grace { return verdict("verdict=no_run elapsed=${elapsed}s hint=check_tag_pattern_with_preflight\n", 2) }
+        if going.is_empty() && !failed.is_empty() { return verdict("verdict=ci_failed run=${failed[0].url} conclusion=${failed[0].conclusion}\n", 1) }
+        if elapsed >= timeout {
+            let shown = if going.is_empty() { runs } else { going }
+            let detail = if shown.is_empty() { "run=none status=none" } else { "run=${shown[0].url} status=${shown[0].status}" }
+            return verdict("verdict=still_running elapsed=${elapsed}s $detail\n", 3)
+        }
+        std.sys.Stdio.eprintln(
+            if runs.is_empty() { "t+${elapsed}s no run yet" }
+            else if going.is_empty() { "t+${elapsed}s workflows passed, waiting for the release to appear" }
+            else { "t+${elapsed}s run ${going[0].status}" }
+        )
+        std.time.sleep(std.time.Duration { ns: (interval * 1000000000).to_i64() })
+    }
+}
