@@ -41,6 +41,7 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr approvals NUMBER --repo REPOSITORY` | Prints the approvals and requested changes as JSON lines. |
 | `gitruvius pr body NUMBER --repo REPOSITORY` | Prints the description. |
 | `gitruvius pr review-status NUMBER --repo REPOSITORY` | Tells whether CodeRabbit is reviewing the head now. |
+| `gitruvius review evidence NUMBER --repo REPOSITORY --publisher ACCOUNT` | Tells whether the hosted review of the head is complete and has findings. |
 | `gitruvius pr claim NUMBER --repo REPOSITORY --head COMMIT --goal TEXT` | Reserves one head of a PR for the session that fixes it. Fails if another session has it. |
 | `gitruvius pr watch NUMBER --repo REPOSITORY [--expect-branch BRANCH] [--reviewers NAMES] [--after TIME] [--ignore NAMES] [--timeout S] [--interval S]` | Waits until a PR needs somebody and prints one verdict. |
 | `gitruvius pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]` | Opens a PR and prints its number. |
@@ -54,8 +55,14 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr rebase NUMBER --repo REPOSITORY` | Asks the forge to update the branch. |
 | `gitruvius pr refresh-diff NUMBER --repo REPOSITORY` | Closes and opens a GitLab merge request again so that it computes the diff. |
 
+`review evidence` reads the newest review that `ACCOUNT` published on GitHub and starts none. `result` is `clear`,
+`findings`, `incomplete` with a reason, or `skipped` if the review had no file to read. The exit statuses are 0, 1, 2
+and 3 in that order. It applies the same [rules](../../contracts/review/README.md#the-shared-reader) as Mergeval. A
+follow-up needs a full review before it, and a review stops counting after the PR moves to an older base.
+[`src/reader.blood`](src/reader.blood) is a copy of the [shared reader](../../libs/review/reader.blood).
+
 Only `decisions new` and `baseline sync --apply` write to the checkout. The `forge` and `pr`
-commands, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
+commands, `review evidence`, `release watch` and `audit --remote` contact a forge through `gh` or `glab` and its login.
 The ten commands from `pr create` to `pr refresh-diff` change a PR, and `forge squash set` and `restore` change a
 project. The others only read the forge. The exit status is 0 for success, 1 for a refusal or an empty result and 2
 for a command Gitruvius does not know. An incomplete repository address ends with 64. The release commands also use
