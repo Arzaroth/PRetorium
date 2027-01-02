@@ -98,3 +98,8 @@ With a pinned preview workflow, Blood rechecks both heads, consent snapshots, pr
 - [Commands](../../apps/mergeval/engine/commands.blood), [state transitions](../../apps/mergeval/engine/queue.blood) and [policy](../../apps/mergeval/engine/policy.blood)
 - [App API](../../apps/mergeval/mergeval/github.py), [CI](../../apps/mergeval/engine/integration.blood), [reviews](../../apps/mergeval/engine/review.blood) and [workflow](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.github/workflows/mergeval.yml)
 - [Engine failures](../../apps/mergeval/tests/test_engine.py), [queue races](../../apps/mergeval/tests/test_queue.py), [API checks](../../apps/mergeval/tests/test_github.py) and [socket tests](../../apps/mergeval/tests/test_service.py)
+
+The host can [record](../decisions/DEC-20270102-6fb4e8-replayable-events.md) this exchange. Replay answers the
+engine's questions from the recording and sends nothing to GitHub. It compares
+writes in order. A question without a recorded reply makes the replay incomplete.
+Recordings hold review text and job data, never tokens or keys.

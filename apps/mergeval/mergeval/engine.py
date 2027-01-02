@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import threading
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import cache
 from pathlib import Path
 
@@ -85,16 +85,33 @@ def invoke(op, api=None, handlers=None, **data):
         data.update(policy=vars(api.policy), fingerprint=api.policy.fingerprint)
         actions["read"] = api.read
     actions.update(handlers or {})
+    request = dict(data, op=op)
+    journal = getattr(api, "journal", None)
 
-    def answer(action, args):
+    with journal.trace(request) if journal else nullcontext(discard) as note:
+
+        def answer(action, args):
+            note(ask=[action, args])
+            try:
+                reply = {"ok": actions[action](*args)}
+            except (Stop, Retry) as exc:
+                reply = {"error": str(exc), "kind": failure(exc)}
+            except Exception as exc:
+                reply = {
+                    "error": "Integration error: " + type(exc).__name__,
+                    "kind": "stop",
+                }
+            note(reply=reply)
+            return reply
+
         try:
-            return {"ok": actions[action](*args)}
+            result = converse(executable()[0], request, answer)
         except (Stop, Retry) as exc:
-            return {"error": str(exc), "kind": failure(exc)}
-        except Exception as exc:
-            return {
-                "error": "Integration error: " + type(exc).__name__,
-                "kind": "stop",
-            }
+            note(end={"error": str(exc), "kind": failure(exc)})
+            raise
+        note(end={"ok": result})
+        return result
 
-    return converse(executable()[0], dict(data, op=op), answer)
+
+def discard(**line):
+    pass
