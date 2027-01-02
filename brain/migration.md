@@ -124,6 +124,9 @@ The kit also writes `pins.json` for [sOCRates](../apps/socrates/README.md#approv
 Install it before the first project moves. Undo a move by reverting its commit. `baseline sync --rollback` brings back the current old templates, and most projects
 are on slightly older ones. Two projects also get a file with reviewer limits, which the owner has to confirm.
 
+PRetorium moves the same way, as the last project. It keeps the old scripts under `assets/baseline`, because its tests compare the
+new programs with them. So it also needs a list of files that only name a script, `Arzaroth-PRetorium.mentions` beside its patch.
+
 The skills cleanup is a branch in a separate clone. It removes the 18 scripts, the templates, the project list and the weekly
 workflow, and its skills run `gitruvius`. [A check](../tests/cutover/skills.py) compares every command in those pages
 with the help text of a build:

@@ -46,6 +46,30 @@ class Rewriting(unittest.TestCase):
         self.assertFalse(rollout.active("**Status** superseded"))
 
 
+class Mentions(unittest.TestCase):
+    def test_reviewed_files_are_set_aside_and_come_back(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "kit/releases/gitruvius-v0.1.0").mkdir(parents=True)
+        (root / "kit/releases/gitruvius-v0.1.0/gitruvius").touch()
+        project = rollout.Project("owner/name", root / "source", root / "out", root / "kit", root / "adaptations", os.environ)
+        for name in ("docs/old/a.txt", "docs/b.txt", "src/c.txt"):
+            (project.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (project.repo / name).write_text(name)
+        project.git("init", "-q")
+        project.git("add", "-A")
+        self.assertEqual(project.mentions(), [])
+        (root / "adaptations").mkdir()
+        (root / "adaptations/owner-name.mentions").write_text("docs\n")
+        names = project.mentions()
+        self.assertEqual(names, ["docs/b.txt", "docs/old/a.txt"])
+        with self.assertRaises(rollout.Refused), project.without(names):
+            self.assertEqual(project.git("status", "--short", "--porcelain").count("AD "), 2)
+            raise rollout.Refused
+        self.assertEqual([(project.repo / name).read_text() for name in names], names)
+        (project.repo / names[0]).unlink()
+        self.assertEqual(project.mentions(), names[1:])
+
+
 class Refusals(unittest.TestCase):
     def test_a_project_without_the_scripts_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:

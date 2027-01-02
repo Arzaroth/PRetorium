@@ -9,8 +9,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 BRANCH = "chore/pinned-tools"
@@ -140,11 +143,12 @@ class Project:
             raise Refused("This project does not have the copied scripts")
         if self.adaptation and self.adaptation.exists():
             self.git("apply", self.adaptation)
-        for name in self.git("grep", "-lE", r"\.repo/\{", "--", ":!*.md", codes=(0, 1)).splitlines():
+        for name in set(self.git("grep", "-lE", r"\.repo/\{", "--", ":!*.md", codes=(0, 1)).splitlines()) - set(self.mentions()):
             (self.repo / name).write_text(relist((self.repo / name).read_text()))
         self.adapted = [name for name in self.git("diff", "--name-only").splitlines() if not name.endswith(".md")]
-        for templates in ("previous/baseline", "baseline"):
-            self.run(self.program, "baseline", "sync", "--from", self.kit / templates, "--apply")
+        with self.without(self.mentions()):
+            for templates in ("previous/baseline", "baseline"):
+                self.run(self.program, "baseline", "sync", "--from", self.kit / templates, "--apply")
         edited = []
         managed = json.loads((self.repo / ".repo/baseline.json").read_text())["files"]
         for name in self.git("ls-files", "-z", "--", "*.md").split("\0"):
@@ -168,6 +172,25 @@ class Project:
         self.commit("chore: pin the shared checks", "\n".join(reasons))
         return edited, added
 
+    def mentions(self):
+        """The files that a person has read and that name a script without running it."""
+        reviewed = self.adaptation and self.adaptation.with_suffix(".mentions")
+        patterns = reviewed.read_text().split() if reviewed and reviewed.exists() else []
+        names = self.git("ls-files", "--", *patterns).splitlines() if patterns else []
+        return [name for name in names if (self.repo / name).exists()]
+
+    @contextmanager
+    def without(self, names):
+        with tempfile.TemporaryDirectory(dir=self.repo.parent) as aside:
+            for place, name in enumerate(names):
+                (self.repo / name).rename(Path(aside, str(place)))
+            try:
+                yield
+            finally:
+                for place, name in enumerate(names):
+                    (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(aside, str(place)).rename(self.repo / name)
+
     def record(self, managed):
         path = self.repo / self.pinned("gitruvius", "decisions", "new", "pinned-tools", "--adr")
         where = [".repo/baseline.json", *(name for name in managed if not name.endswith(".md"))]
@@ -187,7 +210,7 @@ class Project:
         self.git("add", "-A")
         changed = self.git("diff", "--cached", "--name-only").splitlines()
         pages = json.loads(rules.read_text())
-        return [page for page, patterns in pages.items() if page not in edited and any(Path(name).match(pattern) for name in changed for pattern in patterns)]
+        return [page for page, patterns in pages.items() if page not in edited and any(fnmatchcase(name, pattern) for name in changed for pattern in patterns)]
 
     def compare(self):
         """The frozen scripts and the pinned programs have to answer alike about this project."""
@@ -200,9 +223,12 @@ class Project:
             (("python3", "-B", scripts / "reviewers.py", "--base", self.base), ("gitruvius", "review", "limits", "--base", self.base)),
             (("mise", "x", *scanners, "--", "python3", "-B", scripts / "security.py", "--base", self.base), ("mise-tasks/scan", "--base", self.base)),
         )
+        # The frozen audit takes a stored copy of its own script for guidance.
+        copies = self.git("ls-files", "--", ":(glob)?*/**/.repo/decisions.py").splitlines()
         for frozen, pinned in pairs:
-            before = self.run(*frozen)
-            after = self.run(*pinned) if pinned[0] != "gitruvius" else self.pinned(*pinned)
+            with self.without(copies if "audit" in frozen else []):
+                before = self.run(*frozen)
+                after = self.run(*pinned) if pinned[0] != "gitruvius" else self.pinned(*pinned)
             if before != after:
                 raise Refused(f"{' '.join(map(str, pinned))} answers {after[-300:]!r} instead of {before[-300:]!r}")
         return after
@@ -248,7 +274,8 @@ class Project:
         if self.adapted:
             self.git("checkout", "-q", self.base, "--", *self.adapted)
         previous = ("baseline", "sync", "--from", self.kit / "previous/baseline")
-        self.run(self.program, *previous, "--rollback", "--apply")
+        with self.without(self.mentions()):
+            self.run(self.program, *previous, "--rollback", "--apply")
         self.run(self.program, *previous)
         for name in json.loads((self.repo / ".repo/baseline.json").read_text())["files"]:
             if (self.repo / name).read_bytes() != self.original(name):
