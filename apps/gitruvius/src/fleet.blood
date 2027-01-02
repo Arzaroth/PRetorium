@@ -75,7 +75,8 @@ priv fn tools_of(config: Option<str>, toolchain: Option<str>) -> Map<str, str> f
     out
 }
 
-priv struct State { files: Map<str, str>, tools: Map<str, str> }
+/// What one repository holds. `manifest` is the text of its baseline manifest.
+priv struct State { files: Map<str, str>, tools: Map<str, str>, manifest: str }
 
 priv fn inside_checkout(root: str, name: str) -> Option<str> needs { std.sys.Fs } fails { Problem } {
     let path = "$root/$name"
@@ -99,7 +100,7 @@ priv fn local_state(root: str, names: Vec<str>) -> State needs { std.sys.Fs } fa
         let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $name") }
         files.insert(name.clone(), identity(data, runnable(path)))
     }
-    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)? }
+    State { files, tools: tools_of(optional(root, ".mise.toml")?, optional(root, "rust-toolchain.toml")?)?, manifest: optional(root, MANIFEST)? ?? "" }
 }
 
 priv fn remote_file(slug: str, files: Map<str, str>, name: str) -> Option<str> needs { std.sys.Process } fails { Problem } {
@@ -111,7 +112,7 @@ priv fn remote_file(slug: str, files: Map<str, str>, name: str) -> Option<str> n
 
 priv fn remote_state(slug: str) -> State needs { std.sys.Process } fails { Problem } {
     let answer = forge("repos/$slug/git/trees/HEAD?recursive=1")?
-    require((answer.get("truncated") ?? std.json.Value.Null).as_bool() != .Some(true), "Incomplete default branch tree")?
+    require((answer.get("truncated") ?? std.json.Value.Null).as_bool() == .Some(false), "Incomplete default branch tree")?
     let files: Map<str, str> = Map.new()
     let .List { items } = answer.get("tree") ?? std.json.Value.Null else { fail problem("gh gave an unreadable answer") }
     for i in 0..items.len() {
@@ -119,7 +120,7 @@ priv fn remote_state(slug: str) -> State needs { std.sys.Process } fails { Probl
         if mode == "100644" || mode == "100755" { files.insert(text_of(items[i], "path"), "${text_of(items[i], "sha")} ${mode == "100755"}") }
     }
     let tools = tools_of(remote_file(slug, files, ".mise.toml")?, remote_file(slug, files, "rust-toolchain.toml")?)?
-    State { files, tools }
+    State { files, tools, manifest: remote_file(slug, files, MANIFEST)? ?? "" }
 }
 
 priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
@@ -135,9 +136,14 @@ priv fn decision_gaps(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process
     ["decision audit: ${std.text.join(lines.slice(start, lines.len()), "; ")}"]
 }
 
-priv fn drift_of(member: Member, state: State, plain: Map<str, str>, grouped: Map<str, str>) -> Vec<str> {
-    let together = state.files.get_cloned(MANIFEST) == grouped.get_cloned(MANIFEST)
-    let wanted = if together { grouped } else { plain }
+priv fn together(state: State) -> bool {
+    let manifest = std.json.Value.parse(state.manifest) ?? std.json.Value.Null
+    (manifest.get("group_pr_checks") ?? std.json.Value.Null).as_bool() == .Some(true)
+}
+
+priv fn drift_of(state: State, fleet: Fleet) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let together = together(state)
+    let wanted = expected(fleet.source, together)?
     let out: Vec<str> = []
     let names = wanted.keys_view().to_vec()
     names.sort()
@@ -153,22 +159,20 @@ priv fn pin_gaps(pins: Map<str, str>, found: Map<str, str>) -> Vec<str> {
     names.sort()
     let out: Vec<str> = []
     for name in names {
-        let wanted = pins.get_cloned(name) ?? "None"
-        let actual = found.get_cloned(name) ?? "None"
-        if wanted != actual { out.push("$name expected $wanted, found $actual") }
+        let wanted = pins.get_cloned(name)
+        let actual = found.get_cloned(name)
+        if wanted != actual { out.push("$name expected ${wanted ?? "None"}, found ${actual ?? "None"}") }
     }
     out
 }
 
-priv struct Fleet { root: str, worktree: str, plain: Map<str, str>, grouped: Map<str, str> }
+priv struct Fleet { source: str, root: str, worktree: str, names: Vec<str> }
 
 priv fn member_drift(member: Member, fleet: Fleet) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     let name = member.slug.split("/")[1].clone()
     let path = if fleet.worktree.is_empty() { "${fleet.root}/$name" } else { "${fleet.root}/$name.worktrees/${fleet.worktree}" }
-    let names = fleet.plain.keys_view().to_vec()
-    names.push(TEST_ACTION.clone())
-    let state = if fleet.root.is_empty() { remote_state(member.slug)? } else { local_state(path, names)? }
-    let out = drift_of(member, state, fleet.plain, fleet.grouped)
+    let state = if fleet.root.is_empty() { remote_state(member.slug)? } else { local_state(path, fleet.names)? }
+    let out = drift_of(state, fleet)?
     if !fleet.root.is_empty() { out.append_move(move decision_gaps(path)?) }
     out.append_move(move pin_gaps(member.pins, state.tools))
     out
@@ -184,7 +188,9 @@ priv fn fleet_audit(call: Call) -> Report needs { std.sys.Fs, std.sys.Process } 
     require(remote || !root.is_empty(), "Choose the checkouts with --root DIRECTORY or use --remote")?
     require(!worktree.starts_with("/") && !worktree.split("/").contains(".."), "--worktree needs a relative branch path")?
     let members = inventory(call.more, remote)?
-    let fleet = Fleet { root, worktree, plain: expected(source, false)?, grouped: expected(source, true)? }
+    let names = expected(source, false)?.keys_view().to_vec()
+    names.push(TEST_ACTION.clone())
+    let fleet = Fleet { source, root, worktree, names }
     let out = ""
     let good = true
     for member in members {

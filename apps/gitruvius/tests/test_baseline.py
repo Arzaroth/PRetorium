@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -88,6 +89,17 @@ class Sync(Managed):
         self.assertEqual((self.repo / "AGENTS.md").read_text(), "contracts")
         self.assertTrue(os.access(self.repo / "mise-tasks/gate", os.X_OK))
 
+    def test_modes_and_line_endings_are_part_of_a_file(self):
+        self.sync("--apply")
+        before = self.tree()
+        self.write(MANIFEST, before[MANIFEST][0].replace(b"\n", b"\r\n"))
+        self.assertEqual(self.sync("--apply"), [MANIFEST])
+        (self.repo / MANIFEST).chmod(0o755)
+        (self.repo / "CLAUDE.md").chmod(0o654)
+        self.assertEqual(self.sync("--apply"), ["CLAUDE.md", MANIFEST])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.ours("baseline", "check").returncode, 0)
+
     def test_an_upgrade_replaces_untouched_copies_only(self):
         self.sync("--apply")
         manifest = json.loads((self.repo / MANIFEST).read_text())
@@ -109,6 +121,7 @@ class Sync(Managed):
             (lambda: ((self.repo / ".repo").rename(self.repo / "moved"), (self.repo / ".repo").symlink_to("moved")), "Unsafe baseline manifest"),
             (lambda: ((self.repo / "mise-tasks").rename(self.repo / "moved"), (self.repo / "mise-tasks").symlink_to("moved")), "Unsafe destination mise-tasks/audit"),
             (lambda: ((self.repo / "CLAUDE.md").unlink(), (self.repo / "CLAUDE.md").mkdir()), "Unsafe destination CLAUDE.md"),
+            (lambda: (shutil.rmtree(self.repo / "mise-tasks"), self.write("mise-tasks", "")), "Unsafe destination mise-tasks/audit"),
             (lambda: self.write(MANIFEST, '{"version": 2, "files": {"../x": "0"}}'), "Unsafe retired path ../x"),
             (lambda: self.write(MANIFEST, '{"version": 9}'), "This repository has a newer baseline. Update Gitruvius first"),
             (lambda: self.write(MANIFEST, '{"version": "x"}'), "Unreadable baseline manifest"), (lambda: self.write(MANIFEST, "{"), "Unreadable baseline manifest"),
@@ -121,6 +134,11 @@ class Sync(Managed):
                 self.assertEqual(self.tree(), before)
                 shutil.rmtree(self.repo)
                 shutil.copytree(clean, self.repo)
+
+    def test_a_manifest_that_is_not_a_file(self):
+        (self.repo / ".repo").mkdir()
+        os.mkfifo(self.repo / MANIFEST)
+        self.sync("--apply", code=1, error="Unsafe baseline manifest\n")
 
     def test_a_failed_write_keeps_the_original(self):
         self.sync("--apply")
@@ -228,6 +246,20 @@ class Audit(Managed):
         self.git("rm", "-qf", ACTION)
         self.write(EVIDENCE, "modified")
         self.assertEqual(self.local(code=1), f"owner/library {EVIDENCE}, {ACTION}\n")
+        self.write(MANIFEST, (self.repo / MANIFEST).read_text() + "\n")
+        self.assertEqual(self.local(code=1), f"owner/library {EVIDENCE}, {MANIFEST}, {ACTION}\n")
+
+    def test_templates_that_cannot_be_grouped(self):
+        source = self.root / "templates"
+        source.mkdir()
+        (source / "a").write_text("a")
+        for group, says in ((False, r"owner/library \.repo/baseline\.json, a\n"), (True, "owner/library unverified The templates have no workflows to group\n")):
+            with self.subTest(group=group):
+                self.repo = self.library
+                self.write(MANIFEST, json.dumps({"group_pr_checks": group}))
+                result = self.ours("audit", self.public, "--root", str(self.fleet), "--from", str(source))
+                self.assertEqual(result.returncode, 1)
+                self.assertRegex(result.stdout, says[:-2])
 
     def test_tool_pins(self):
         config = '[tools]\nnode = "22"\nrust = { version = "1.9", components = "x" }\n'
@@ -235,6 +267,7 @@ class Audit(Managed):
             ("rust", config, None, "rust expected None, found 1.9, rust-toolchain expected None, found missing"),
             ("rust", config, '[toolchain]\nchannel = "1.8"\n', "rust expected None, found 1.9, rust-toolchain expected None, found 1.8"),
             ("list", '[tools]\nnode = ["22", "24"]\n', None, 'node expected 22, found ["22","24"]'),
+            ("extra", '[tools]\nnode = "22"\nuv = "None"\n', None, "uv expected None, found None"),
             ("none", None, None, "missing .mise.toml"), ("empty", "", None, "unverified There are no tools in .mise.toml"),
             ("bad", "[", None, "unverified Unreadable tool versions"),
         ):
@@ -290,8 +323,13 @@ print(json.dumps(json.loads(pathlib.Path({str(self.root / 'answers')!r}).read_te
         listing, blob = "repos/owner/library/git/trees/HEAD?recursive=1", f"repos/owner/library/git/blobs/{pins}"
         content = {"content": "W3Rvb2xzXQpub2Rl\nID0gIjIyIgo=\n"}
 
+        manifest = self.library / MANIFEST
+        recorded = f"repos/owner/library/git/blobs/{next(row['sha'] for row in tree if row['path'] == MANIFEST)}"
+
         def answers(rows, file=content, **extra):
-            (self.root / "answers").write_text(json.dumps({listing: {"tree": rows, **extra}, blob: file}))
+            (self.root / "answers").write_text(json.dumps({
+                listing: {"truncated": False, "tree": rows} | extra, blob: file, recorded: {"content": base64.b64encode(manifest.read_bytes()).decode()},
+            }))
 
         answers(tree)
         self.assertEqual(self.audit(self.public, "--remote"), "owner/library OK\n")
@@ -299,7 +337,8 @@ print(json.dumps(json.loads(pathlib.Path({str(self.root / 'answers')!r}).read_te
         self.assertEqual(self.audit(self.public, "--remote", code=1), "owner/library CLAUDE.md\n")
         answers([row for row in tree if row["path"] != ".mise.toml"])
         self.assertEqual(self.audit(self.public, "--remote", code=1), "owner/library missing .mise.toml\n")
-        for rows, file, extra, says in ((tree, content, {"truncated": True}, "Incomplete default branch tree"), (None, content, {}, "gh gave an unreadable answer"),
+        for rows, file, extra, says in ((tree, content, {"truncated": True}, "Incomplete default branch tree"),
+                                        (tree, content, {"truncated": None}, "Incomplete default branch tree"), (None, content, {}, "gh gave an unreadable answer"),
                                         (tree, {"content": "*"}, {}, "gh gave an unreadable answer")):
             answers(rows, file, **extra)
             self.assertEqual(self.audit(self.public, "--remote", code=1), f"owner/library unverified {says}\n")

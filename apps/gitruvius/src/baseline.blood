@@ -25,10 +25,26 @@ priv fn runnable(path: str) -> bool needs { std.sys.Fs } {
     (info.mode & 0o100) != 0
 }
 
-priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {
-    if !direct(name) { return false }
+/// Whether only the files that should run can run.
+priv fn moded(name: str, executable: bool) -> bool needs { std.sys.Fs } {
     let info = std.sys.Fs.lstat(name) catch { std.sys.IoError { .. } => return false }
-    if ((info.mode & 0o111) != 0) != executable { return false }
+    if executable { (info.mode & 0o100) != 0 } else { (info.mode & 0o111) == 0 }
+}
+
+/// Whether a file can be put there: no link on the way, and every parent is a directory or missing.
+priv fn placeable(name: str) -> bool needs { std.sys.Fs } {
+    if !unlinked(name) { return false }
+    let parts = name.split("/")
+    for i in 1..parts.len() {
+        let above = kind(std.text.join(parts.slice(0, i), "/"))
+        if above is .Some(_) && above != .Some(.Dir) { return false }
+    }
+    let here = kind(name)
+    here is .None || here == .Some(.File)
+}
+
+priv fn intact(name: str, digest: str, executable: bool) -> bool needs { std.sys.Fs } {
+    if !direct(name) || !moded(name, executable) { return false }
     let data = std.sys.Fs.read(name) catch { std.sys.IoError { .. } => return false }
     sealed(data) == digest
 }
@@ -124,7 +140,7 @@ priv struct Sync { source: str, apply: bool, adopt: bool, group: Option<bool> }
 /// Compares the managed files with the templates and replaces them when asked to.
 priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Random } fails { Problem } {
     require(!wanted.source.is_empty(), "Name the templates with --from DIRECTORY")?
-    require(unlinked(MANIFEST), "Unsafe baseline manifest")?
+    require(placeable(MANIFEST), "Unsafe baseline manifest")?
     let old = std.json.Value.Null
     if kind(MANIFEST) is .Some(_) { old = std.json.Value.parse(read(MANIFEST)?) catch { _ => fail problem("Unreadable baseline manifest") } }
     let version = (old.get("version") ?? std.json.Value.from_u64(0)).as_u64() ?? fail problem("Unreadable baseline manifest")
@@ -144,11 +160,10 @@ priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Random
     let changed: Vec<Template> = []
     let conflicts: Vec<str> = []
     for file in files {
-        require(unlinked(file.name), "Unsafe destination ${file.name}")?
+        require(placeable(file.name), "Unsafe destination ${file.name}")?
         if kind(file.name) is .Some(_) {
-            require(direct(file.name), "Unsafe destination ${file.name}")?
             let current = sealed(std.sys.Fs.read(file.name) catch { _ => fail problem("Cannot read ${file.name}") })
-            if current == sealed(std.bytes.of_str(file.data)) && runnable(file.name) == file.executable { continue }
+            if current == sealed(std.bytes.of_str(file.data)) && moded(file.name, file.executable) { continue }
             if recorded.get_cloned(file.name) != .Some(current) && !wanted.adopt { conflicts.push(file.name.clone()) }
         }
         changed.push(file.clone())
@@ -163,7 +178,7 @@ priv fn baseline_sync(wanted: Sync) -> Report needs { std.sys.Fs, std.sys.Random
     require(retired.is_empty(), "Review retired baseline files and move or remove them: ${std.text.join(retired, ", ")}")?
     require(conflicts.is_empty(), "Local edits or unmanaged files: ${std.text.join(conflicts, ", ")}")?
     let text = manifest_text(files, grouped)
-    if kind(MANIFEST) is .None || read(MANIFEST)? != text { changed.push(Template { name: MANIFEST.clone(), data: text, executable: false }) }
+    if !intact(MANIFEST, sealed(std.bytes.of_str(text)), false) { changed.push(Template { name: MANIFEST.clone(), data: text, executable: false }) }
     let out = ""
     for file in changed {
         out.push("${file.name}\n")
