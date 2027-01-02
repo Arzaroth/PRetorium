@@ -22,7 +22,7 @@ merge token. There are no enrolled repositories in this distribution. Initial de
 is limited to Arzaroth. The operator must install and verify a trusted workflow for
 each target before considering live use.
 
-- [Private dashboard](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/brain/dashboard.md) traces integration jobs and links to exact sOCRates revisions.
+- [Private dashboard](../../brain/mergeval/dashboard.md) traces integration jobs and links to exact sOCRates revisions.
 - [Agent guide](OPERATIONS.md) covers inspection, consent, cancellation and recovery.
 - [Safety model](../../brain/mergeval/architecture.md) covers the trust boundary and GitHub races.
 - [Roadmap](../../ROADMAP.md) tracks rollout and limitations.

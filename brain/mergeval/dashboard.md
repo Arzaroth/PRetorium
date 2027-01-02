@@ -4,7 +4,7 @@ The optional console shows the active FIFO in each lane. Select a job to trace
 the PR head and target through the integration candidate. The diagram shows
 the inputs at dispatch. A pending target means the worker has yet to select it.
 The Actions link opens the recorded run. A preview is advisory and a verified
-dry run leaves the PR open. A held lane needs [reconciliation](../OPERATIONS.md#recovery).
+dry run leaves the PR open. A held lane needs [reconciliation](../../apps/mergeval/OPERATIONS.md#recovery).
 
 History includes the 50 newest terminal jobs by job ID per lane. The queue
 shows up to five recent results when idle. Open **Revision history** for all
@@ -51,7 +51,7 @@ identities or publish old data to a new audience. Remove old snapshots before
 changing access, lane ownership or config. Caddy must have no access to the
 database, secrets, socket, publisher or service account.
 
-Run Caddy 2 with the supplied [Caddyfile](../dashboard/Caddyfile). It binds
+Run Caddy 2 with the supplied [Caddyfile](../../apps/mergeval/dashboard/Caddyfile). It binds
 127.0.0.1:8788 on the private host. Use a host with trusted local accounts
 and an authenticated TLS reverse proxy for remote viewers. Preserve the upstream
 Host as 127.0.0.1:8788. Defaults are /srv/mergeval/web and /srv/mergeval/data,
@@ -67,13 +67,13 @@ and every thirty seconds when idle or hidden. An invalid refresh keeps the
 last view with a warning. A snapshot expires after 120 seconds. Lane health
 separately flags worker heartbeats at ten minutes, API backoff, held writes,
 old pending work and a failure on the latest completed integration in the snapshot, ignoring cancellations. Keep running
-the [host monitor](../OPERATIONS.md) for all historical jobs and uncertain
+the [host monitor](../../apps/mergeval/OPERATIONS.md) for all historical jobs and uncertain
 dispatches. If publication stops, check the timer and source files. Disable
 the timer and Caddy to remove the console without touching the service.
 
 ## Sources
 
-- [PR path selection](../.github/actions/pr-test/dashboard.sh), [push workflow](../.github/workflows/dashboard.yml) and [scope tests](../tests/test_pr_checks.py)
-- [Read-only query](../dashboard/export/queue.sql), [Blood projection](../dashboard/export/main.blood) and [atomic publication](../dashboard/publish)
-- [Snapshot client](../dashboard/src/model.ts), [job selection](../dashboard/src/Console.vue) and [routes](../dashboard/src/routes.ts)
-- [Publisher regression](../dashboard/tests/export) and [browser component tests](../dashboard/tests/console.test.ts)
+- [Checks](../../apps/mergeval/dashboard/check)
+- [Read-only query](../../apps/mergeval/dashboard/export/queue.sql), [Blood projection](../../apps/mergeval/dashboard/export/main.blood) and [atomic publication](../../apps/mergeval/dashboard/publish)
+- [Snapshot client](../../apps/mergeval/dashboard/src/model.ts), [job selection](../../apps/mergeval/dashboard/src/Console.vue) and [routes](../../apps/mergeval/dashboard/src/routes.ts)
+- [Publisher regression](../../apps/mergeval/dashboard/tests/export) and [browser component tests](../../apps/mergeval/dashboard/tests/console.test.ts)

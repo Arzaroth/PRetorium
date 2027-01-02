@@ -1,7 +1,7 @@
 # Mergeval tools
 
 Build on Linux x86-64-v3 with Clang 16+, mise, uv, Blood 0.0.28 and Python
-3.11 or later. The engine and [dashboard exporter](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/brain/dashboard.md#dashboard-checks)
+3.11 or later. The engine and [dashboard exporter](dashboard.md#dashboard-checks)
 share the mise pin. If Blood warns that Clang can miscompile optimized loops,
 set `BLOOD_CC` to an unaffected Clang driver before building either binary.
 
@@ -27,7 +27,7 @@ TLS stack and OpenSSL remain runtime dependencies.
 
 The [root checks](../decisions/DEC-20270102-485a96-imported-checks.md) run this script on every PR and push
 to master. It covers Python 3.13 and 3.11 and the
-[dashboard](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/brain/dashboard.md#dashboard-checks). The pinned integration and preview
+[dashboard](dashboard.md#dashboard-checks). The pinned integration and preview
 workflows stay with the live service in its own repository.
 
 ## Sources
