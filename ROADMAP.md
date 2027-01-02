@@ -10,7 +10,8 @@ for the source ledger, parity cases, cutover sequence and rollback.
 - [x] Define TarsCI's [verification contract](brain/architecture/verification.md) and its [fixtures](contracts/verification/README.md). Specify workload inputs, executor trust, observed work and invalidation independently of candidate identity and consent.
 - [x] Confirm the [frozen revisions](brain/migration.md#source-ledger).
 - [x] Resolve source and artwork rights. Rehearse [history preservation](brain/migration.md#m1---import-in-reviewable-parts).
-- [ ] Inventory consumers, external references, tool contracts, permissions and baseline variants.
+- [x] Define the [operator commands, permissions and baseline format](contracts/operations/README.md).
+- [ ] Inventory consumers, external references and baseline variants.
 - [x] Capture [review fixtures](contracts/review/README.md) and expected authorization decisions. Reproduce the heading mismatch and the full review on the last attempt.
 - [ ] Capture sanitized examples of agent friction, missed defects and false alarms.
 

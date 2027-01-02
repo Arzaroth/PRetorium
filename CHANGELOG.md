@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mapped every command of the frozen helpers to Gitruvius with its authority. Recorded refusal cases, two unsafe merge behaviours and a draft of the next baseline manifest.
 - Defined the answers TarsCI has to give for selection, results and proposed checkers. Recorded three changes the current selector misses.
 - Cleared sOCRates for import under MIT. Added a rehearsal that imports both services with their history and runs their tests.
 - Added review evidence fixtures and a replay against the frozen publisher and readers. They reproduce the heading mismatch and show which invalid reports the merge check accepts.

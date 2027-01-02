@@ -5,6 +5,7 @@
 - [Which component can act on a pull request?](architecture/platform.md) The [glossary](glossary.md) defines the terms.
 - [How will the workspace check its own tools?](architecture/platform.md#how-pretorium-checks-itself)
 - [When does a review count, and what does it cost?](../contracts/review/README.md)
+- [Which commands will Gitruvius offer, and when must they refuse?](../contracts/operations/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
 - [Which cases must TarsCI get right?](../contracts/verification/README.md)
 - [Which results can TarsCI reuse and what must run again?](architecture/verification.md#reuse-a-result)
