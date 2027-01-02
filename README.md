@@ -4,13 +4,14 @@
 
 PRetorium aims to reduce the human attention required per trustworthy change. People and agents will use the same tools to check their work, obtain independent review and submit a change for integration.
 
-One Blood workspace will share a toolchain, repository checks and evidence formats. Each program will ship independently.
+Four programs will share a Blood workspace, repository checks and evidence formats. Each will ship independently.
 
 | Component | Responsibility | Authority |
 | --- | --- | --- |
 | [sOCRates](https://github.com/Arzaroth/sOCRates) | Review a particular change and publish evidence | Review GitHub App |
 | [Mergeval](https://github.com/Arzaroth/Mergeval) | Decide whether that change can land and verify the result | Separate merge GitHub App |
-| <img src="art/Gitruvius.png" width="24" alt=""> Gitruvius | Check repositories, prepare candidates and manage delivery operations | Local CLI using explicit operator permissions |
+| <img src="art/Gitruvius.png" width="24" alt=""> Gitruvius | Manage repository policy, prepare candidates and explain delivery decisions | Local CLI using explicit operator permissions |
+| <img src="art/TarsCI.png" width="24" alt=""> [TarsCI](brain/architecture/verification.md) | Plan and run checks, record evidence and assess reuse | Trusted verification under approved policy, with no merge or release power |
 
 **Planning stage.** The existing projects remain authoritative. There is no PRetorium binary to install or service to enable.
 

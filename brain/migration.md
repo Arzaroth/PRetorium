@@ -18,6 +18,9 @@ credentials, backups and target lists outside Git.
 | [Mergeval, master](https://github.com/Arzaroth/Mergeval/tree/23a23b592b3a3df0de883b65e732c4ca75a153fe) · 131 files | Blood engine, current Python adapter, tests, dashboard and [upgrade verification](https://github.com/Arzaroth/Mergeval/blob/23a23b592b3a3df0de883b65e732c4ca75a153fe/.repo/verify_upgrade.py) | Active queues, approvals, policies, merge ledger and deployment state |
 | [skills, master](https://github.com/Arzaroth/skills/tree/e1654a3641ceb4c02f4290a104a343a63af4fb48) | 18 helper responsibilities, tests, baseline templates, workflows and scanner configurations | Agent guidance, install paths, permissions, Pandoc filters. Move inventory to private configuration at cutover |
 
+TarsCI starts inside PRetorium. Its first workloads come from the skills
+reference. There is no fourth upstream repository or service to transfer.
+
 These are reference candidates. Confirm the freeze at M0 and verify the pins
 again at import and cutover. Stop on drift and account for the difference
 before accepting a new reference. Compared with the original [sOCRates](https://github.com/Arzaroth/sOCRates/tree/03af8cd354fb3dfbcefa3da92a6e39ad8e20271f)
@@ -51,11 +54,16 @@ Record the frozen results and label intended differences independently. In M1 im
 4. Build from a clean checkout at the pinned compiler version. Compare CLI output, status names, event ordering, retry behaviour, previous configuration compatibility and packaged entry points. Run upstream suites against the imported versions. Require at least 98% whole-project production line coverage from the first implementation. Report missing instrumentation as a gap. Add a real comparison workload with the first measurable change.
 5. Give each component a version namespace and pinned artifact digest. Test that changing only one leaves the others installable at their previous versions. Keep PRs against Mergeval on its existing authorized merge path. Enrolling PRetorium or enabling live merges for a new target requires a separate decision and dry run.
 
-## M2 - Complete Gitruvius
+## M2 - Complete Gitruvius and TarsCI parity
 
 Port the [helper inventory](languages.md#helper-inventory) with its regression
-tests. Preserve local fix claims and crash-safe restoration of explicitly
-authorized forge settings. Keep the CLI read-only by default. Check writes
+tests. Keep Gitruvius as the operator entry point. Exercise the pinned
+TarsCI executable with comparison and scanning fixtures, including an
+offline installation. Compare selected work, observations, output and exit
+status with the frozen commands. A missing executable or incompatible
+result must report failure. Preserve local fix claims and crash-safe
+restoration of explicitly authorized forge settings. Keep the CLI read-only
+by default. Check writes
 against disposable GitHub and GitLab fixtures, including an interrupted request
 and a repeated invocation. No test may change a live setting.
 
@@ -69,14 +77,16 @@ identical histories and crash schedules. Compare SQLite contents, reservations,
 actor identity, credentials visible to each process, event replay and intended
 network effects. Require independent dry-run proof for a new policy or engine.
 Any unproven runtime dependency blocks completion. No production Python remains
-in the three programs at cutover.
+in the four programs at cutover. Verify compatibility with existing CI.
+Keep distributed execution and result reuse out of the cutover criteria.
 
 ## M4 - Rehearse on isolated copies
 
 Prepare the approved artifact set, private inventory and scheduler, skill
 changes and every downstream baseline diff without applying them. Verify
 clean installation, digest pins, offline use and repository-specific checks.
-Exercise the [trusted workspace](architecture/platform.md#how-pretorium-checks-itself)
+Upgrade and roll back Gitruvius and TarsCI separately against supported
+versions of their counterpart. Exercise the [trusted workspace](architecture/platform.md#how-pretorium-checks-itself)
 against a candidate that weakens its own checks. Rehearse a restart, a
 partial fleet change and complete rollback with recorded events. Verify
 historical exports before any repository becomes unavailable.
@@ -88,7 +98,9 @@ different times. Record which consumers still use the old version and ensure
 their pinned inputs remain available throughout.
 
 1. Recheck frozen revisions, grants, backups and restore results. Publish the
-   separately approved artifacts and install the pinned Gitruvius.
+   separately approved artifacts and install the compatible Gitruvius and
+   TarsCI pins. Verify offline operation before switching any writer.
+   Restore the previous installation on failure.
 2. Transfer sOCRates, then Mergeval, then the private audit schedule. Apply
    the checks below to each before proceeding.
 3. Land the prepared skills cleanup through review. Remove the 18 Python
