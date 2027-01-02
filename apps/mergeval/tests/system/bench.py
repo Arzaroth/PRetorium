@@ -59,6 +59,7 @@ class Bench(unittest.TestCase):
         )
         if COVER:
             self.config["journal_mib"] = 64
+        self.environment = {}
         self.service = None
         for path in (STATE, RUN):
             shutil.rmtree(path, ignore_errors=True)
@@ -119,7 +120,7 @@ class Bench(unittest.TestCase):
         (RUN / "control").unlink(missing_ok=True)
         self.service = subprocess.Popen(
             self.traced("serve", path),
-            env=os.environ | {"CREDENTIALS_DIRECTORY": str(WORK)},
+            env=os.environ | {"CREDENTIALS_DIRECTORY": str(WORK)} | self.environment,
             stdout=self.log,
             stderr=self.log,
             start_new_session=True,

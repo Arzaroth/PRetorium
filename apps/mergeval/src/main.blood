@@ -15,8 +15,10 @@ priv const USAGE: str = "usage: mergeval [--socket PATH] COMMAND
   compare STATE STATE             check that two drained queues hold the same jobs
   replay [--engine PATH] TRACE... repeat recorded decisions"
 
-priv fn say_out(line: str) needs { std.sys.Stdio } {
-    std.sys.Stdio.write_out("$line\n") catch { std.sys.IoError { .. } => return }
+priv const HELP: str = "--help"
+
+priv fn say_out(line: str) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out("$line\n") catch { e => fail stop("The command is done, but its result cannot be printed: ${trouble(e)}") }
 }
 
 priv struct Order { words: Vec<str>, options: Map<str, str> }
@@ -28,6 +30,7 @@ priv fn call(args: Vec<str>) -> Order fails { Fault } {
     loop (i: u64 = 0) {
         if i >= args.len() { break }
         let arg = args[i].clone()
+        if arg == "-h" || arg == "--help" { return Order { words: [HELP], options: Map.new() } }
         if !arg.starts_with("--") {
             found.words.push(arg)
             continue(i + 1)
@@ -38,7 +41,7 @@ priv fn call(args: Vec<str>) -> Order fails { Fault } {
             "replay" => arg == "--engine",
             _ => false,
         }
-        if !allowed || i + 1 >= args.len() { fail misuse() }
+        if !allowed || i + 1 >= args.len() || args[i + 1].starts_with("-") { fail misuse() }
         found.options.insert(arg, args[i + 1].clone())
         continue(i + 2)
     }
@@ -66,9 +69,13 @@ priv fn phrase(c: Order) -> Option<str> fails { Fault } {
 priv fn obey(c: Order) -> bool needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
     if c.words.is_empty() { fail misuse() }
     let w = c.words.clone()
+    if w[0] == HELP {
+        say_out(USAGE)?
+        return true
+    }
     let address = c.options.lookup("--socket") ?? "/run/mergeval/control"
     if phrase(c)? is .Some(request) {
-        say_out(ask(address, request)?)
+        say_out(ask(address, request)?)?
         return true
     }
     if w[0] == "replay" && w.len() > 1 { return replay(w.slice(1, w.len()), c.options.lookup("--engine") ?? "")? }
@@ -78,7 +85,7 @@ priv fn obey(c: Order) -> bool needs { std.sys.Process, std.sys.Clock, std.sys.F
         return true
     }
     if w[0] == "compare" && w.len() == 3 {
-        say_out("${same_history(w[1], w[2])?} identical jobs")
+        say_out("${same_history(w[1], w[2])?} identical jobs")?
         return true
     }
     if !(w[0] == "serve" || w[0] == "check") || w.len() != 2 { fail misuse() }

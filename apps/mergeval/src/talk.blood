@@ -37,6 +37,7 @@ priv fn listen(mut talk: Talk) -> Step needs { std.sys.Process } fails { Fault }
         if talk.buffer.view_of()[talk.buffer.len() - 1] == '\n' { break }
     }
     let .Some(frame) = parse(talk.buffer.view_of()) else { fail lost("Blood engine sent no JSON") }
+    if !frame.is_array() || frame.len() != 2 { fail lost("Blood engine sent a malformed frame") }
     let .Some(action) = (frame.at(0) ?? std.json.Value.Null).as_str() else { fail lost("Blood engine sent no action") }
     let args = frame.at(1) ?? std.json.Value.Null
     if action == "error" {

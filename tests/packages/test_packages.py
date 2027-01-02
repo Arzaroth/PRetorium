@@ -18,7 +18,7 @@ LOADER.exec_module(package)
 OLDEST_CPU = [shutil.which("qemu-x86_64"), "-cpu", "qemu64"] if shutil.which("qemu-x86_64") else []
 ANSWERS = {
     "gitruvius": ([], 2, "Usage: gitruvius"),
-    "mergeval": (["--help"], 2, "usage: mergeval"),
+    "mergeval": (["--help"], 0, "usage: mergeval"),
     "socrates": ([], 1, "expected worker, scan, smoke or draft-evidence"),
     "tarsci": ([], 2, "Usage: tarsci plan"),
 }

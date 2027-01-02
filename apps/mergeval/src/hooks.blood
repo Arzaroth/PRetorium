@@ -7,8 +7,9 @@ priv struct Hook { secret: Vec<u8>, seen: Vec<str> }
 /// A delivery without its head: what it signs, what it is about and how long it is.
 priv struct Delivery { signature: str = "", event: str = "", length: u64 = 0 }
 
-priv fn head_end(data: [u8]) -> u64 {
-    for i in 3..data.len { if data[i] == '\n' && data[i - 1] == '\r' && data[i - 2] == '\n' && data[i - 3] == '\r' { return i + 1 } }
+/// Finds where the head ends, if that is among the bytes after `seen`.
+priv fn head_end(data: [u8], seen: u64) -> u64 {
+    for i in std.num.max(3, seen)..data.len { if data[i] == '\n' && data[i - 1] == '\r' && data[i - 2] == '\n' && data[i - 3] == '\r' { return i + 1 } }
     0
 }
 
@@ -47,8 +48,9 @@ priv fn receive(service: Service, mut hook: Hook, line: std.os.Fd) needs { std.s
     let data = std.bytes.Bytes.new()
     let body: u64 = 0
     while body == 0 {
-        require(data.len() <= 65_536 && gather(line, mut data, end), "400")?
-        body = head_end(data.view_of())
+        let seen = data.len()
+        require(seen <= 65_536 && gather(line, mut data, end), "400")?
+        body = head_end(data.view_of(), seen)
     }
     let head = std.text.from_utf8_slice(data.view_of()[0..body]) catch { std.Malformed { .. } => fail stop("400") }
     let about = delivery(head)?

@@ -104,7 +104,7 @@ priv fn compare(path: str, engine: str) needs { std.sys.Fs, std.sys.Process } fa
 priv fn replay(paths: Vec<str>, engine: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Fault } {
     let chosen = if engine.is_empty() {
         std.sys.Fs.read_link("/proc/self/exe") catch { e => fail stop("Cannot find the engine: ${trouble(e)}") }
-    } else { engine.clone() }
+    } else { std.sys.Fs.resolve(engine) catch { e => fail stop("Cannot find the engine: ${trouble(e)}") } }
     let trial: Vec<str> = []
     for i in 1..JAIL.len { trial.push(JAIL[i].clone()) }
     trial.push("/usr/bin/true")
@@ -119,6 +119,6 @@ priv fn replay(paths: Vec<str>, engine: str) -> bool needs { std.sys.Fs, std.sys
         if result != "same" { same = false }
         rows.push("{\"trace\":${quoted(std.path.file_name(path) ?? path)},\"result\":${quoted(result)},\"detail\":${quoted(detail)}}")
     }
-    say_out(std.json.format_pretty("[${std.text.join(rows, ",")}]") ?? "[]")
+    say_out(std.json.format_pretty("[${std.text.join(rows, ",")}]") ?? "[]")?
     same
 }

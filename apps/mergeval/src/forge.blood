@@ -105,7 +105,7 @@ priv fn request(service: Service, lane: Lane, priority: bool, call: Call) -> std
         setting("header", "User-Agent: mergeval"),
     ]
     if call.body != "" { lines.push(setting("data-raw", call.body)) }
-    let args: Vec<str> = ["-q", "-sS", "--include", "--http1.1", "--proto", "=https", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "${FRAME}", "--config", "-"]
+    let args: Vec<str> = ["-q", "-sS", "--include", "--suppress-connect-headers", "--http1.1", "--proto", "=https", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "${FRAME}", "--config", "-"]
     let done = feed("/usr/bin/curl", args, std.bytes.of_str(std.text.join(lines, "")).view_of(), FRAME, 70)?
     let plain = call.path.split("?")[0].clone()
     let garbled = Fault { reason: "Unavailable or malformed response to ${call.method} $plain", kind: "retry" }

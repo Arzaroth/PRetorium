@@ -295,6 +295,9 @@ class Recovery(Bench):
         shutil.rmtree(copy)
         shutil.copytree(STATE, copy)
         judged("Expected two queues\n", STATE, STATE)
+        alias = WORK / "alias"
+        alias.symlink_to(STATE)
+        judged("Expected two queues\n", STATE, alias)
         self.round()
         self.assertEqual(judged(""), "1 identical jobs\n")
         for change in (
@@ -308,6 +311,9 @@ class Recovery(Bench):
                 self.sql(change)
                 judged("Queue history changed\n")
                 judged("Queue history changed\n", copy, STATE)
+        for odd in (b"odd", 1.5):
+            self.sql("UPDATE queue SET attempts=?", odd)
+            judged("Unexpected value in the queue database\n")
         self.sql("DELETE FROM queue")
         self.sql("DELETE FROM permits")
         shutil.rmtree(copy)

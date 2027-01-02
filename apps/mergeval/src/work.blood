@@ -1,10 +1,11 @@
 namespace mergeval
 
-/// What one worker or helper holds. All of them share the store and the bells.
+/// What one worker or helper holds. All of them share the store, the journal and the bells.
 priv linear struct Service {
     config: Config,
     secrets: str,
     store: std.sync.Shared<std.sync.Mutex<Store>>,
+    journal: std.sync.Shared<std.sync.Mutex<Journal>>,
     bells: Vec<std.sync.Sink<bool>>,
 }
 
@@ -128,11 +129,13 @@ priv fn advance(service: Service, me: Session, mut t: Turn, args: std.json.Value
     require(before == text(t.row, "state")?, "Invalid transition")?
     if after == "dispatching" { t.submit = token(service, me, "{\"actions\":\"write\"}")? }
     let row = t.row.clone()
-    let moved = service.store.with_mutex { mut s => change(mut s, row, after, active, fields)? }
-    if !moved { return false }
-    if (before == "queued" && after == "dispatching") || (before == "testing" && after == "merging") { t.granted = after.clone() }
     let id = number(row, "id")?
-    t.row = service.store.with_mutex { mut s => job_of(mut s, me.lane.name, id)? }
+    let moved: Option<std.json.Value> = service.store.with_mutex { mut s =>
+        if change(mut s, row, after, active, fields)? { .Some(job_of(mut s, me.lane.name, id)?) } else { .None }
+    }
+    let .Some(current) = moved else { return false }
+    if (before == "queued" && after == "dispatching") || (before == "testing" && after == "merging") { t.granted = after.clone() }
+    t.row = current
     true
 }
 
@@ -155,7 +158,7 @@ priv fn submit(service: Service, me: Session, mut t: Turn, inputs: std.json.Valu
 
 /// Lets the engine work on one operation, and records the conversation if that is configured.
 priv fn decide(service: Service, mut me: Session, mut t: Turn, request: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    t.recording = service.store.with_mutex { mut s => open_recording(mut s.journal, t.op) }
+    t.recording = service.journal.with_mutex { mut j => open_recording(mut j, t.op) }
     let opened = t.recording.clone()
     note(service, mut t, "{\"trace\":1,\"service\":\"mergeval\",\"request\":$request}")
     let result = try { discuss(service, mut me, mut t, request)? }
@@ -163,12 +166,12 @@ priv fn decide(service: Service, mut me: Session, mut t: Turn, request: str) -> 
         .Ok(value) => note(service, mut t, "{\"end\":{\"ok\":${value.encode()}}}"),
         .Err(f) => if f.kind != "lost" { note(service, mut t, "{\"end\":${outcome_of(f)}}") },
     }
-    service.store.with_mutex { mut s => close_recording(mut s.journal, opened) }
+    service.journal.with_mutex { mut j => close_recording(mut j, opened) }
     result?
 }
 
 priv fn note(service: Service, mut t: Turn, line: str) needs { std.sys.Fs, std.sys.Stdio } {
-    service.store.with_mutex { mut s => record(s.journal, mut t.recording, line) }
+    service.journal.with_mutex { mut j => record(j, mut t.recording, line) }
 }
 
 priv fn discuss(service: Service, mut me: Session, mut t: Turn, request: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
@@ -272,9 +275,11 @@ priv fn look_ahead(service: Service, mut me: Session) needs { std.sys.Process, s
         let wanted = object([("base", field(found[0], "base")?), ("predecessor", field(found[0], "candidate")?), ("head", field(found[1], "head")?)])
         require(canonical(inputs).view_of() == canonical(wanted).view_of(), "Invalid prediction")?
         permit = token(service, me, "{\"actions\":\"write\"}")?
-        in_time(found[0], now())?
-        in_time(found[1], now())?
-        service.store.with_mutex { mut s => claim_preview(mut s, first, job, lane.name)? }
+        service.store.with_mutex { mut s =>
+            in_time(found[0], now())?
+            in_time(found[1], now())?
+            claim_preview(mut s, first, job, lane.name)?
+        }
     } catch { Fault { .. } => false }
     if !claimed { return }
     let run = dispatch(service, me, permit, "mergeval-preview.yml", inputs.encode()) catch {

@@ -89,8 +89,8 @@ priv fn configure(config: std.json.Value) -> Config needs { std.sys.Process } fa
     let port = bounded(config, "webhook_port", 0, 0, 65_535, "Invalid webhook port")?
     require(port == 0 || port >= 1024, "Invalid webhook port")?
     let journal = bounded(config, "journal_mib", 0, 0, 65_536, "Invalid journal size")?
-    let pins = config.get("previews") ?? std.json.Value.Null
-    if pins.is_object() {
+    if config.get_view("previews") is .Some(_) {
+        let pins = field(config, "previews")?
         for key in keys_of(pins, "Invalid preview pin")? {
             let at = lanes.len()
             for i in 0..lanes.len() { if lanes[i].name == key { at = i } }

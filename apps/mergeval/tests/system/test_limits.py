@@ -1,3 +1,7 @@
+import select
+import socket
+import socketserver
+import threading
 import time
 
 from bench import Bench
@@ -24,6 +28,36 @@ class Limits(Bench):
                 self.assertEqual(self.outcome()["state"], "queued")
                 self.assertIn(reason, self.outcome()["reason"])
                 self.assertEqual(self.world.dispatches, [])
+
+    def test_github_can_be_behind_a_proxy(self):
+        asked = []
+
+        class Proxy(socketserver.StreamRequestHandler):
+            def handle(self):
+                asked.append(self.rfile.readline().split()[:2])
+                while self.rfile.readline().strip():
+                    pass
+                with socket.create_connection(("127.0.0.1", 443)) as peer:
+                    self.wfile.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    lines = {self.connection: peer, peer: self.connection}
+                    while True:
+                        for line in select.select(list(lines), [], [])[0]:
+                            data = line.recv(65536)
+                            if not data:
+                                return
+                            lines[line].sendall(data)
+
+        with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy) as proxy:
+            proxy.daemon_threads = True
+            threading.Thread(target=proxy.serve_forever, daemon=True).start()
+            self.environment["https_proxy"] = (
+                f"http://127.0.0.1:{proxy.server_address[1]}"
+            )
+            self.start()
+            self.call("inspect", 1, self.head)
+            self.stop()
+            proxy.shutdown()
+        self.assertIn([b"CONNECT", b"api.github.com:443"], asked)
 
     def test_the_last_requests_of_the_hour_are_for_operators(self):
         reset = str(int(time.time()) + 3000)

@@ -47,17 +47,27 @@ class Config(Bench):
             ["--review", "x", "queue", LANE],
             ["replay"],
             ["replay", "--engine"],
+            ["replay", "--engine", "--help"],
             ["health"],
             ["compare", "x", "--engine", "x"],
             ["backup", "x"],
             ["compare", "x"],
             ["check"],
             ["serve", "x", "y"],
+            ["enqueue", LANE, 1, "a" * 40]
+            + ["--review", "x", "--attempts", 1, "--attest", "--socket"],
         ):
             with self.subTest(line):
                 done = self.program(*line)
                 self.assertEqual((done.returncode, done.stdout), (2, ""))
                 self.assertIn("usage: mergeval", done.stderr)
+
+    def test_help_is_an_answer(self):
+        for line in (["--help"], ["queue", "-h"]):
+            with self.subTest(line):
+                done = self.program(*line)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                self.assertIn("usage: mergeval", done.stdout)
 
     def test_missing_files_and_services_are_reported(self):
         broken = WORK / "broken.json"
@@ -142,7 +152,11 @@ class Config(Bench):
                 dict(journal_mib=65537),
                 dict(journal_mib=True),
             ],
-            "Invalid preview pin": [dict(previews={"Arzaroth/Other@master": "a" * 40})],
+            "Invalid preview pin": [
+                dict(previews={"Arzaroth/Other@master": "a" * 40}),
+                dict(previews=[]),
+                dict(previews=None),
+            ],
             "Expected full commit SHA": [dict(previews={LANE: "x"})],
             "Owner outside rollout": [
                 dict(allowed_owners=owners)

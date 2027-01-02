@@ -25,7 +25,7 @@ priv fn health(state: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.St
     let outcome = try { examined(mut db)? }
     bsqlite.Database.close(move db)
     let (report, calm) = outcome?
-    say_out(report)
+    say_out(report)?
     calm
 }
 
@@ -89,12 +89,17 @@ priv fn sound(mut db: bsqlite.Database, reason: str) needs { std.sys.Fs } fails 
 
 /// Compares a queue before and after an upgrade. Heartbeats start again with every service.
 priv fn same_history(before: str, after: str) -> u64 needs { std.sys.Fs } fails { Fault } {
-    require(before != after, "Expected two queues")?
+    require(identity(before)? != identity(after)?, "Expected two queues")?
     let old = history(before)?
     let new = history(after)?
     require(old == new, "Queue history changed")?
     require(!old[1].is_empty(), "No jobs found")?
     old[1].len()
+}
+
+priv fn identity(state: str) -> Option<std.sys.FileId> needs { std.sys.Fs } fails { Fault } {
+    let found = std.sys.Fs.stat("$state/queue.sqlite") catch { e => fail stop("Cannot read the queue: ${trouble(e)}") }
+    found.file_id()
 }
 
 priv fn history(state: str) -> Vec<Vec<str>> needs { std.sys.Fs } fails { Fault } {

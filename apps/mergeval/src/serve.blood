@@ -35,9 +35,15 @@ priv fn working(service: Service, at: u64, bell: std.sync.Channel<bool>) needs {
     }
 }
 
+priv fn blank(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
 priv fn credential(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
     let data = std.sys.Fs.read(std.path.join(folder, name)) catch { e => fail stop("Cannot read a credential: ${trouble(e)}") }
-    std.bytes.of_str((std.text.from_utf8(data) catch { std.Malformed { .. } => fail stop("Invalid credential $name") }).trim())
+    let start: u64 = 0
+    let end = data.len()
+    while start < end && blank(data[start]) { start += 1 }
+    while start < end && blank(data[end - 1]) { end -= 1 }
+    data.slice(start, end)
 }
 
 /// Runs until the process is stopped. Nothing needs a clean end, because the queue survives a kill at any point.
@@ -51,13 +57,14 @@ priv fn serve(config: Config, credentials: str, address: str, state: str) needs 
     for lane in config.lanes { if lane.purse == budgets.len() { budgets.push(budget(lane.installation)) } }
     let store = Store {
         db: move db, slots: config.slots, reserved: config.reserved, waiters: [], budgets,
-        journal: Journal { folder: "$state/journal", limit: config.journal, active: [] },
     }
     let bells = Vec.new_linear<std.sync.Channel<bool>>()
     for _ in config.lanes { bells.push_linear(std.sync.Channel.new<bool>(1)) }
     let shared = std.sync.Shared.new_mutex(move store)
-    let outcome = try { listening(Common { config: config.clone(), secrets: credentials.clone(), address: address.clone(), webhook: secret }, shared, bells)? }
+    let journal = std.sync.Shared.new_mutex(Journal { folder: "$state/journal", limit: config.journal, active: [] })
+    let outcome = try { listening(Common { config: config.clone(), secrets: credentials.clone(), address: address.clone(), webhook: secret }, shared, journal, bells)? }
     bells.drain_with { move bell => std.sync.Channel.release(move bell) }
+    std.sync.Shared.release_mutex_with(move journal, { move _ => () })
     std.sync.Shared.release_mutex_with(move shared, { move s => shut(move s) })
     outcome?
 }
@@ -70,21 +77,22 @@ priv fn shut(move store: Store) needs { std.sys.Fs } {
 }
 
 /// Runs `work` with its own share of the service.
-priv fn lend(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, bells: Vec<std.sync.Channel<bool>>, work: |Service| -> () from { work } fails E) needs { std.sys.Fs } fails { E } {
+priv fn lend(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, journal: std.sync.Shared<std.sync.Mutex<Journal>>, bells: Vec<std.sync.Channel<bool>>, work: |Service| -> () from { work } fails E) needs { std.sys.Fs } fails { E } {
     let sinks = Vec.new_linear<std.sync.Sink<bool>>()
     for i in 0..bells.len() { sinks.push_linear(bells[i].sink()) }
-    let mine = Service { config: common.config.clone(), secrets: common.secrets.clone(), store: store.share(), bells: move sinks }
+    let mine = Service { config: common.config.clone(), secrets: common.secrets.clone(), store: store.share(), journal: journal.share(), bells: move sinks }
     defer leave(move mine)
     work(mine)?
 }
 
 priv fn leave(move service: Service) needs { std.sys.Fs } {
-    let Service { store, bells, .. } = move service
+    let Service { store, journal, bells, .. } = move service
     bells.drain_with { move bell => std.sync.Sink.release(move bell) }
+    std.sync.Shared.release_mutex_with(move journal, { move _ => () })
     std.sync.Shared.release_mutex_with(move store, { move s => shut(move s) })
 }
 
-priv fn listening(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, bells: Vec<std.sync.Channel<bool>>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
+priv fn listening(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, journal: std.sync.Shared<std.sync.Mutex<Journal>>, bells: Vec<std.sync.Channel<bool>>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
     let _ = try std.sys.Fs.remove(common.address)
     let port = common.config.port
     let hooks: Option<std.os.Fd> = if port == 0 { .None } else {
@@ -98,14 +106,14 @@ priv fn listening(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>,
     scope {
         let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..common.config.lanes.len() {
-            tasks.push_linear(fork { lend(common, store, bells) { mine => working(mine, i, bells[i]) } })
+            tasks.push_linear(fork { lend(common, store, journal, bells) { mine => working(mine, i, bells[i]) } })
         }
         for _ in 0..HELPERS {
-            tasks.push_linear(fork { lend(common, store, bells) { mine => answering(mine, door) } })
+            tasks.push_linear(fork { lend(common, store, journal, bells) { mine => answering(mine, door) } })
         }
         if port > 0 {
             tasks.push_linear(fork {
-                lend(common, store, bells) { mine => if hooks is .Some(fd) { receiving(mine, fd, common.webhook) } }
+                lend(common, store, journal, bells) { mine => if hooks is .Some(fd) { receiving(mine, fd, common.webhook) } }
             })
         }
         welcoming(control, door)
