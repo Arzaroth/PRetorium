@@ -24,7 +24,7 @@ Four programs will share a Blood workspace, repository checks and evidence forma
 
 ## Artwork
 
-PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). The [TarsCI mark](art/TarsCI.svg) shows one sphere becoming two. sOCRates and Mergeval keep their owl and grail.
+PRetorium uses the Aquila mark. Gitruvius uses the [Attic drawing](art/Gitruvius.svg). TarsCI uses [Paradox](art/TarsCI.png), two spheres inside a single black disc. sOCRates and Mergeval keep their owl and grail.
 
 ## Licence
 
