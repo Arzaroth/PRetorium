@@ -26,11 +26,10 @@ priv const MARKUP: str = "a b blockquote br code details div em h1 h2 h3 h4 hr i
 
 priv const PATIENCE: i64 = 1800000000000
 
+priv struct Activity { status: Status, busy: bool, stuck: bool }
+
 /// What CodeRabbit's commit status says about the head. Half an hour without an end means the review died.
-priv fn reviewer_state(forge: Forge, number: str) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
-    let head = ""
-    for (key, value) in facts(forge, number)? { if key == "head" { head = value.clone() } }
-    require(commit_id(head), "${tool(forge)} gave an unreadable answer")?
+priv fn activity(forge: Forge, head: str) -> Activity needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
     let newest: Option<Status> = .None
     for found in statuses(forge, head)? {
         if !std.text.ascii_lower_str(found.name).contains("coderabbit") { continue }
@@ -38,11 +37,27 @@ priv fn reviewer_state(forge: Forge, number: str) -> Report needs { std.sys.Proc
         newest = .Some(found.clone())
     }
     let status = newest ?? Status { name: "", state: "none", description: "", at: "" }
-    let state = std.text.ascii_lower_str(status.state)
-    let running = state == "pending" || state == "running"
+    status.state = std.text.ascii_lower_str(status.state)
+    let running = status.state == "pending" || status.state == "running"
     let stuck = false
     if moment(status.at) is .Some(start) { stuck = running && std.time.between(start, std.sys.Clock.wall()).ns > PATIENCE }
-    fields_of([("sha", head), ("state", state), ("busy", "${running && !stuck}"), ("stuck", "$stuck"), ("description", status.description), ("at", status.at)])
+    Activity { status, busy: running && !stuck, stuck }
+}
+
+priv fn head_of(forge: Forge, number: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let head = ""
+    for (key, value) in facts(forge, number)? { if key == "head" { head = value.clone() } }
+    require(commit_id(head), "${tool(forge)} gave an unreadable answer")?
+    head
+}
+
+priv fn reviewer_state(forge: Forge, number: str) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let head = head_of(forge, number)?
+    let found = activity(forge, head)?
+    fields_of([
+        ("sha", head), ("state", found.status.state), ("busy", "${found.busy}"), ("stuck", "${found.stuck}"),
+        ("description", found.status.description), ("at", found.status.at),
+    ])
 }
 
 priv fn later(one: str, other: str) -> bool {

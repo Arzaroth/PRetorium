@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]\n  forge show | credentials [--repo REPOSITORY]\n  pr find BRANCH [--repo REPOSITORY]\n  pr show | reviews | approvals | body | review-status NUMBER --repo REPOSITORY\n  pr threads NUMBER --repo REPOSITORY [--unresolved]\n  pr outside NUMBER --repo REPOSITORY [--after TIME]\nA forge or pr command also takes [--forge github | gitlab] [--as ACCOUNT]"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]\n  forge show | credentials [--repo REPOSITORY]\n  pr find BRANCH [--repo REPOSITORY]\n  pr show | reviews | approvals | body | review-status NUMBER --repo REPOSITORY\n  pr threads NUMBER --repo REPOSITORY [--unresolved]\n  pr outside NUMBER --repo REPOSITORY [--after TIME]\n  pr create --repo REPOSITORY --head BRANCH --base BRANCH --title TITLE [--body-file FILE] [--draft]\n  pr set-body | comment NUMBER (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr reply NUMBER THREAD (TEXT | - | --body-file FILE) --repo REPOSITORY\n  pr review-comment NUMBER (TEXT | - | --body-file FILE) --file FILE --line LINE --repo REPOSITORY\n  pr resolve NUMBER THREAD --repo REPOSITORY\n  pr trigger NUMBER [coderabbit | coderabbit-full] --repo REPOSITORY [--force]\n  pr merge NUMBER --head COMMIT --repo REPOSITORY [--squash] [--keep-branch]\n  pr rebase | refresh-diff NUMBER --repo REPOSITORY\nA forge or pr command also takes [--forge github | gitlab] [--as ACCOUNT]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str>, optional: bool = false }
@@ -20,6 +20,15 @@ priv fn shape(name: str) -> Option<Shape> {
         "pr threads" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: ["--unresolved"] })
         "pr outside" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as", "--after"], flags: [] })
         "pr find" | "pr show" | "pr reviews" | "pr approvals" | "pr body" | "pr review-status" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: [] })
+        "pr create" => .Some(Shape { words: 0, values: ["--repo", "--forge", "--as", "--head", "--base", "--title", "--body-file"], flags: ["--draft"] })
+        "pr set-body" => .Some(Shape { words: 2, values: ["--repo", "--forge", "--as", "--body-file"], flags: ["--drop-bot-sections"] })
+        "pr comment" => .Some(Shape { words: 2, values: ["--repo", "--forge", "--as", "--body-file"], flags: [] })
+        "pr reply" => .Some(Shape { words: 3, values: ["--repo", "--forge", "--as", "--body-file"], flags: [] })
+        "pr review-comment" => .Some(Shape { words: 2, values: ["--repo", "--forge", "--as", "--body-file", "--file", "--line"], flags: [] })
+        "pr resolve" => .Some(Shape { words: 2, values: ["--repo", "--forge", "--as"], flags: [] })
+        "pr trigger" => .Some(Shape { words: 2, values: ["--repo", "--forge", "--as"], flags: ["--force"] })
+        "pr merge" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as", "--head"], flags: ["--squash", "--keep-branch"] })
+        "pr rebase" | "pr refresh-diff" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: [] })
         "docs links" => .Some(Shape { words: 0, values: ["--docs"], flags: [] })
         "decisions index" | "decisions audit" | "baseline check" | "docs markers" | "version discover" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
@@ -121,6 +130,7 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.St
         "forge show" => forge_show(call)?
         "forge credentials" => forge_credentials(call)?
         "pr find" | "pr show" | "pr threads" | "pr reviews" | "pr outside" | "pr approvals" | "pr body" | "pr review-status" => pull_read(call)?
+        "pr create" | "pr set-body" | "pr comment" | "pr reply" | "pr review-comment" | "pr resolve" | "pr trigger" | "pr merge" | "pr rebase" | "pr refresh-diff" => pull_change(call)?
         "baseline check" => { baseline_check()?; plain("") }
         _ => decisions(call.name.split(" ")[1], call.word, base)?
     }
