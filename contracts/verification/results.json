@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "requirement": {
+    "repository": "example-owner/example",
+    "candidate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "check": "queue-replay",
+    "definition": "sha256:definition-1",
+    "policy": "sha256:policy-1",
+    "inputs": {
+      "app/queue.py": "sha256:queue-1",
+      "fixtures/events.json": "sha256:events-1",
+      "toolchain": "sha256:toolchain-1",
+      "environment": "sha256:linux-x86-64"
+    },
+    "expected_work": 12,
+    "collectors": ["ci-collector", "workstation-collector"],
+    "reuse": {"allowed": true, "max_age_hours": 168}
+  },
+  "result": {
+    "version": 1,
+    "run": "run-1",
+    "repository": "example-owner/example",
+    "candidate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "check": "queue-replay",
+    "definition": "sha256:definition-1",
+    "policy": "sha256:policy-1",
+    "inputs": {
+      "app/queue.py": "sha256:queue-1",
+      "fixtures/events.json": "sha256:events-1",
+      "toolchain": "sha256:toolchain-1",
+      "environment": "sha256:linux-x86-64"
+    },
+    "attested_by": "ci-collector",
+    "age_hours": 1,
+    "work": {"selected": 12, "executed": 12, "skipped": 0, "failed": 0},
+    "outcome": "passed",
+    "artifact": {"recorded": "sha256:log-1", "found": "sha256:log-1"}
+  },
+  "cases": [
+    {
+      "id": "fresh-run",
+      "why": "An approved collector ran the whole workload on this candidate.",
+      "change": {},
+      "expect": {"accepted": true, "as": "fresh"}
+    },
+    {
+      "id": "trusted-workstation",
+      "why": "A local run counts when an approved collector controls it.",
+      "change": {"result.attested_by": "workstation-collector"},
+      "expect": {"accepted": true, "as": "fresh"}
+    },
+    {
+      "id": "same-inputs-new-head",
+      "why": "The earlier run used identical inputs. It counts as reused work and links to the original run.",
+      "change": {"result.candidate": "1111111111111111111111111111111111111111"},
+      "expect": {"accepted": true, "as": "reused"}
+    },
+    {
+      "id": "changed-dependency",
+      "why": "A fixture changed after the run.",
+      "change": {"result.inputs.fixtures/events.json": "sha256:events-0"},
+      "expect": {"accepted": false, "reason": "stale-input"}
+    },
+    {
+      "id": "changed-toolchain",
+      "why": "The compiler is an input too.",
+      "change": {"result.inputs.toolchain": "sha256:toolchain-0"},
+      "expect": {"accepted": false, "reason": "stale-input"}
+    },
+    {
+      "id": "unrecorded-input",
+      "why": "The result does not say which environment it used.",
+      "change": {"result.inputs.environment": null},
+      "expect": {"accepted": false, "reason": "unknown-input"}
+    },
+    {
+      "id": "changed-definition",
+      "why": "The check itself changed after the run.",
+      "change": {"result.definition": "sha256:definition-0"},
+      "expect": {"accepted": false, "reason": "stale-definition"}
+    },
+    {
+      "id": "changed-policy",
+      "why": "The result was produced under an earlier policy.",
+      "change": {"result.policy": "sha256:policy-0"},
+      "expect": {"accepted": false, "reason": "stale-policy"}
+    },
+    {
+      "id": "expired",
+      "why": "The run is older than the policy allows.",
+      "change": {"result.age_hours": 169},
+      "expect": {"accepted": false, "reason": "expired"}
+    },
+    {
+      "id": "fresh-run-required",
+      "why": "The policy forbids reuse for this check, so an earlier head cannot satisfy it.",
+      "change": {
+        "requirement.reuse.allowed": false,
+        "result.candidate": "1111111111111111111111111111111111111111"
+      },
+      "expect": {"accepted": false, "reason": "fresh-run-required"}
+    },
+    {
+      "id": "reported-by-builder",
+      "why": "The author's own green run is feedback, not evidence.",
+      "change": {"result.attested_by": "builder"},
+      "expect": {"accepted": false, "reason": "untrusted-collector"}
+    },
+    {
+      "id": "unattested",
+      "why": "Nobody vouches for the record.",
+      "change": {"result.attested_by": null},
+      "expect": {"accepted": false, "reason": "untrusted-collector"}
+    },
+    {
+      "id": "another-repository",
+      "why": "The same digests in another repository do not transfer.",
+      "change": {"result.repository": "example-owner/other"},
+      "expect": {"accepted": false, "reason": "wrong-subject"}
+    },
+    {
+      "id": "another-check",
+      "why": "A result answers only the check that produced it.",
+      "change": {"result.check": "queue-timing"},
+      "expect": {"accepted": false, "reason": "wrong-subject"}
+    },
+    {
+      "id": "no-work",
+      "why": "A green run that executed nothing proves nothing.",
+      "change": {"result.work.selected": 0, "result.work.executed": 0},
+      "expect": {"accepted": false, "reason": "no-work"}
+    },
+    {
+      "id": "partial-selection",
+      "why": "The run selected fewer cases than the trusted policy expects.",
+      "change": {"result.work.selected": 11, "result.work.executed": 11},
+      "expect": {"accepted": false, "reason": "incomplete"}
+    },
+    {
+      "id": "skipped-work",
+      "why": "One selected case did not run.",
+      "change": {"result.work.executed": 11, "result.work.skipped": 1},
+      "expect": {"accepted": false, "reason": "incomplete"}
+    },
+    {
+      "id": "failed-work-reported-green",
+      "why": "The outcome contradicts the recorded work.",
+      "change": {"result.work.failed": 1},
+      "expect": {"accepted": false, "reason": "contradictory"}
+    },
+    {
+      "id": "failed",
+      "why": "The workload found a defect.",
+      "change": {"result.work.failed": 1, "result.outcome": "failed"},
+      "expect": {"accepted": false, "reason": "failed"}
+    },
+    {
+      "id": "cancelled",
+      "why": "An interrupted run has no outcome.",
+      "change": {"result.outcome": "cancelled"},
+      "expect": {"accepted": false, "reason": "incomplete"}
+    },
+    {
+      "id": "missing-artifact",
+      "why": "The recorded log is gone, so nobody can check the claim.",
+      "change": {"result.artifact.found": null},
+      "expect": {"accepted": false, "reason": "missing-artifact"}
+    },
+    {
+      "id": "altered-artifact",
+      "why": "The stored log is not the one the collector recorded.",
+      "change": {"result.artifact.found": "sha256:log-2"},
+      "expect": {"accepted": false, "reason": "altered-artifact"}
+    },
+    {
+      "id": "unknown-version",
+      "why": "A newer record can mean something this reader does not know.",
+      "change": {"result.version": 2},
+      "expect": {"accepted": false, "reason": "unknown-version"}
+    }
+  ]
+}
