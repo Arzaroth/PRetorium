@@ -1,0 +1,72 @@
+[
+  {
+    "source": "socrates",
+    "repository": "Arzaroth/sOCRates",
+    "into": "apps/socrates",
+    "layers": [
+      {
+        "name": "service",
+        "paths": ["src/", "testkit/", "tests/", "package.blood", "package.lock", "compose.yaml", "Dockerfile", ".dockerignore", "deployment.env.example", "deploy/service", "systemd/", "brain/architecture/", "brain/features/reviews.md", "brain/decisions/DEC-", "README.md", "PRODUCT.md", "icon.png", ".gitignore", ".gitattributes", ".repo/scenario.py"],
+        "verify": ["blood test --frozen", "blood build --frozen --dev --symbols -o target/measured", "blood build socrates.fixture.main --dev --frozen -o target/fixture", "blood build socrates.integration.main --dev --frozen -o target/integration", "tests/run target/measured target/fixture target/integration"]
+      },
+      {
+        "name": "dashboard",
+        "paths": ["web/", "compose.dashboard.yaml", "deploy/Caddyfile", "brain/features/dashboard.md", "DESIGN.md", ".repo/test"],
+        "verify": ["mise x node@24.22.2 pnpm@11.28.11 -- .repo/test"]
+      }
+    ],
+    "left": {
+      ".repo/": "Managed baseline copy. The root has one.",
+      "mise-tasks/": "Managed baseline copy.",
+      ".github/": "Root CI takes over the required checks.",
+      ".agents/": "The root skills apply.",
+      ".claude/": "The root skills apply.",
+      "AGENTS.md": "The root instructions apply.",
+      "CLAUDE.md": "The root instructions apply.",
+      ".mise.toml": "The root pins the tools.",
+      "deploy/dispatch.yml": "Deployment trigger for the live service.",
+      "brain/BRAIN.md": "The root handbook links the pages.",
+      "brain/glossary.md": "The root glossary takes the missing terms.",
+      "brain/impact.json": "The root map takes the entries.",
+      "brain/decisions/README.md": "Managed baseline copy.",
+      "CHANGELOG.md": "Summarized in the root changelog.",
+      "ROADMAP.md": "The root roadmap applies.",
+      "TODO.md": "The root list applies."
+    }
+  },
+  {
+    "source": "mergeval",
+    "repository": "Arzaroth/Mergeval",
+    "into": "apps/mergeval",
+    "layers": [
+      {
+        "name": "service",
+        "paths": ["engine/", "mergeval/", "tests/", "pyproject.toml", "uv.lock", ".python-version", ".repo/build-engine", ".repo/cc", ".repo/toolchain.py", ".repo/verify_upgrade.py", ".repo/scenario.py", ".repo/test", "mise-tasks/bundle", "brain/architecture.md", "brain/stack.md", "brain/decisions/DEC-", "README.md", "OPERATIONS.md", "PRODUCT.md", "icon.png", "LICENSE", ".gitignore"],
+        "verify": [".repo/test"]
+      },
+      {
+        "name": "dashboard",
+        "paths": ["dashboard/", "brain/dashboard.md", "DESIGN.md", ".impeccable/"],
+        "verify": ["mise x node@24.22.2 pnpm@10.33.0 -- dashboard/check"]
+      }
+    ],
+    "left": {
+      ".repo/": "Managed baseline copy. The root has one.",
+      "mise-tasks/": "Managed baseline copy.",
+      ".github/": "Root CI takes over the required checks. The merge workflows stay with the live service.",
+      "tests/test_pr_checks.py": "Tests the upstream CI files, which stay behind.",
+      ".agents/": "The root skills apply.",
+      ".claude/": "The root skills apply.",
+      "AGENTS.md": "The root instructions apply.",
+      "CLAUDE.md": "The root instructions apply.",
+      ".mise.toml": "The root pins the tools.",
+      "brain/BRAIN.md": "The root handbook links the pages.",
+      "brain/glossary.md": "The root glossary takes the missing terms.",
+      "brain/impact.json": "The root map takes the entries.",
+      "brain/decisions/README.md": "Managed baseline copy.",
+      "CHANGELOG.md": "Summarized in the root changelog.",
+      "ROADMAP.md": "The root roadmap applies.",
+      "TODO.md": "The root list applies."
+    }
+  }
+]

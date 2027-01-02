@@ -1,5 +1,6 @@
 {
   "AGENTS.md": [".repo/lint", ".repo/test", ".repo/reviewers.json", ".github/actions/pr-test/action.yml", ".mise.toml"],
   "contracts/review/README.md": ["contracts/review/*.json", "tests/contracts/**", "mise-tasks/replay"],
+  "brain/migration.md": ["tests/migration/**", "mise-tasks/rehearse-import"],
   "README.md": ["icon.png", "art/**", "LICENSE"]
 }
