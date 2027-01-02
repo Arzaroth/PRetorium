@@ -33,8 +33,7 @@ fn managed(approved: str) -> Vec<str> {
 }
 /// The paths that differ. A file that must be absent counts only if the worker looked for it.
 fn unapproved(expected: str, entries: str) -> Vec<str> {
-    let reported = keys(entries)
-    keys(expected).filter({ path => text(expected,path) != text(entries,path) || (text(expected,path).is_empty() && !has(reported,path)) })
+    keys(expected).filter({ path => get(expected,path) != get(entries,path) })
 }
 fn repository_pins(repo: str, scope: Vec<str>, settings: str, approved: str) -> str fails { Problem } {
     let expected = pins()

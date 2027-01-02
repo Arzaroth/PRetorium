@@ -35,6 +35,7 @@ test "the operator can approve more baselines" {
     assert unapproved(profile,profile).is_empty() && unapproved(profile,"{}") == keys(profile)
     assert unapproved(profile,change(profile,".repo/scan",q("100755 blob ${object}"))) == [".repo/scan"]
     assert unapproved(profile,profile.replace("\".repo/scan\"","\"other\"")) == [".repo/scan"]
+    assert unapproved(profile,change(profile,".repo/scan","null")) == [".repo/scan"]
     for (from,to) in [("pinned","grouped"),("pinned","a b"),(".repo/baseline.json","other"),("mise-tasks/scan",".repo/scan"),(object,"short"),("100755","120000"),("\"\"}","null}"),("}}","}")] {
         assert (approved_pins(approved.replace(from,to)) ?? "refused") == "refused"
     }
