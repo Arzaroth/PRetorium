@@ -16,6 +16,8 @@ in a sandbox without a network, next to a fake GitHub. To judge another build, o
 TESTS=test_queue.Previews PYTHONPATH=$PWD tests/system/run python3 -m mergeval
 ```
 
+Set `FORMER` to a second command to let both builds take turns on the same queue.
+
 For the minimal trusted workflow container, the build script verifies the
 compiler archive against a pinned [SHA-256 digest](https://github.com/anomalyco/blood/releases/download/v0.0.28/SHA256SUMS.txt)
 before extraction with GNU tar. It uses Zig's Clang driver when Clang is

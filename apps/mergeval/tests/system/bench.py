@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import http.client
+import itertools
 import json
 import os
 import shlex
@@ -16,6 +17,9 @@ from pathlib import Path
 from world import BLOB, WORK, Forge, World, reply
 
 COMMAND = shlex.split(os.environ["MERGEVAL"])
+TURNS = itertools.cycle(
+    [COMMAND, *filter(None, [shlex.split(os.environ.get("FORMER", ""))])]
+)
 STATE = Path("/var/lib/mergeval")
 RUN = Path("/run/mergeval")
 SECRET = b"s" * 40
@@ -89,6 +93,7 @@ class Bench(unittest.TestCase):
         )
 
     def start(self):
+        self.command = next(TURNS)
         path = WORK / "config.json"
         path.write_text(json.dumps(self.config))
         self.log = (WORK / "service.log").open("wb+")
@@ -106,12 +111,15 @@ class Bench(unittest.TestCase):
     def journal(self):
         return (WORK / "service.log").read_text()
 
+    def kill(self):
+        try:
+            os.killpg(self.service.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
     def stop(self):
         if self.service:
-            try:
-                os.killpg(self.service.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            self.kill()
             self.service.wait()
             self.service = None
             self.log.close()

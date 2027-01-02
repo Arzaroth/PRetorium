@@ -42,7 +42,11 @@ class Journal(Bench):
             (code, {row["result"] for row in rows}, len(rows)),
             (0, {"same"}, len(paths)),
         )
-        merge = next(path for path in paths if '"ask": ["merge"' in path.read_text())
+        merge = next(
+            path
+            for path in paths
+            if '"ask":["merge"' in path.read_text().replace(" ", "")
+        )
         text = merge.read_text()
 
         def at(lines, name):
@@ -95,6 +99,16 @@ class Journal(Bench):
             "Effect",
         )
 
+    def test_a_recorded_refusal_can_be_repeated(self):
+        self.config["journal_mib"] = 1
+        self.start()
+        reason = "Repository, branch or reviewed head changed"
+        self.refuses(reason, "inspect", 1, "a" * 40)
+        self.stop()
+        paths = list((STATE / "journal").glob("*-command.jsonl"))
+        code, rows = self.replay(*paths)
+        self.assertEqual((code, [row["result"] for row in rows]), (0, ["same"]))
+
     def test_another_engine_can_judge_a_recording(self):
         path = self.record()[-1]
         stuck = WORK / "engine"
@@ -133,3 +147,22 @@ class Journal(Bench):
         self.round()
         self.assertIn("Journal unavailable", self.journal())
         self.assertEqual(self.jobs("state"), [("testing",)])
+
+    def test_a_recording_that_cannot_go_on_never_stops_the_queue(self):
+        self.config["journal_mib"] = 1
+        folder = STATE / "journal"
+
+        def act(*call):
+            shutil.rmtree(folder)
+
+        for name in ("a large answer", "a lost folder"):
+            with self.subTest(name):
+                self.start()
+                if name == "a large answer":
+                    self.repository.pulls[1]["comments"] = [dict(body="x" * (1 << 20))]
+                else:
+                    self.repository.pulls[1]["comments"] = []
+                    self.world.rule("POST /graphql", act)
+                self.call("inspect", 1, self.head)
+                self.assertIn("Journal unavailable", self.journal())
+                self.stop()

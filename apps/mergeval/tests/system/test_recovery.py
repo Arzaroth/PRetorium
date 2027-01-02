@@ -1,14 +1,28 @@
 import fcntl
 import json
 import shutil
+import socket
 import sqlite3
+import subprocess
+import sys
 import time
 from contextlib import closing
 
-from bench import STATE, Bench, until
+from bench import PORT, STATE, Bench, until
 from world import WORK
 
 LANE = "Arzaroth/Example@master"
+
+
+TORN = """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], isolation_level=None)
+assert db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+db.execute("PRAGMA cache_size=1")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE queue SET state='merged', active=0, evidence=evidence||?", ("x" * 9000,))
+os._exit(0)
+"""
 
 
 class Recovery(Bench):
@@ -71,6 +85,34 @@ class Recovery(Bench):
             self.assertNotEqual(
                 self.program("backup", STATE, WORK / "backup").returncode, 0
             )
+
+    def test_a_service_without_its_port_or_database_ends(self):
+        with closing(socket.create_server(("127.0.0.1", PORT))):
+            with self.assertRaises(AssertionError):
+                self.start()
+            self.assertNotEqual(self.service.returncode, 0)
+        self.stop()
+        (STATE / "queue.sqlite").write_bytes(b"not a database" * 400)
+        with self.assertRaises(AssertionError):
+            self.start()
+        self.assertNotEqual(self.service.returncode, 0)
+
+    def test_a_worker_survives_a_database_error(self):
+        self.start()
+        until(self.beaten)
+        self.sql("DROP TABLE heartbeat")
+        self.enqueue()
+        until(lambda: f"Worker failure {LANE}" in self.journal())
+        self.assertEqual(self.call("result", 1)["state"], "testing")
+        self.stop()
+        self.round()
+
+    def test_a_copy_needs_a_new_place(self):
+        self.round()
+        for target in (WORK / "missing" / "copy", STATE):
+            done = self.program("backup", STATE, target)
+            self.assertEqual(done.returncode, 1)
+        self.assertFalse((WORK / "missing").exists())
 
     def test_health_reports_what_needs_a_person(self):
         self.round()
@@ -181,6 +223,24 @@ class Recovery(Bench):
         self.round()
         self.assertEqual(self.jobs("state"), [("verified",)])
 
+    def test_a_half_written_change_of_an_older_release_is_undone(self):
+        self.start()
+        self.enqueue()
+        self.stop()
+        fields = "lane,policy,live,number,head,actor,feedback,evidence,attempts,created,state,active"
+        for number in range(2, 40):
+            self.sql(
+                f"INSERT INTO queue({fields}) SELECT lane,policy,live,{number},head,actor,"
+                f"feedback,'log-{number}-'||evidence,attempts,created,'failed',0 FROM queue WHERE id=1"
+            )
+        before = self.sql("SELECT * FROM queue WHERE id>1")
+        path = STATE / "queue.sqlite"
+        subprocess.run([sys.executable, "-c", TORN, path], check=True)
+        self.assertGreater((STATE / "queue.sqlite-journal").stat().st_size, 0)
+        self.assertIn(b"x" * 3000, path.read_bytes())
+        self.round()
+        self.assertEqual(self.sql("SELECT * FROM queue WHERE id>1"), before)
+
     def test_an_interrupted_preview_is_not_repeated(self):
         self.round()
         fields = "lane,policy,live,number,head,actor,feedback,evidence,attempts,created,state,active,preview"
@@ -202,3 +262,11 @@ class Recovery(Bench):
         self.sql(f"INSERT INTO queue({fields}) VALUES({','.join('?' * 13)})", *values)
         self.round()
         self.assertEqual(self.jobs("preview"), [("unavailable",)])
+
+    def test_a_queue_of_an_unknown_kind_is_left_alone(self):
+        self.sql("CREATE TABLE queue(other)")
+        with self.assertRaises(AssertionError):
+            self.start()
+        self.assertEqual(
+            self.sql("SELECT name FROM sqlite_master"), [{"name": "queue"}]
+        )
