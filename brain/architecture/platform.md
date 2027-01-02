@@ -85,7 +85,8 @@ expected fixture outcomes, including rejection of a known bad input. A
 check name, an exit code or a candidate-supplied count alone cannot pass.
 
 This is a target design. [TarsCI](../../apps/tarsci/README.md) can already judge a plan, a result
-or a proposed checker, but no required check uses it.
+or a proposed checker, scan a branch and measure a workload. [Gitruvius](../../apps/gitruvius/README.md) runs the build that
+a repository pins. No required check uses either yet.
 Enrolling a service, promoting a build and changing merge policy each require
 separate authorization.
 

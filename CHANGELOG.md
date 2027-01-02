@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gitruvius scans a branch and compares a workload with the TarsCI build that the repository pins. It refuses any other build.
 - TarsCI measures a workload before and after a change with the project's existing scenario. It no longer needs GNU time.
 - TarsCI scans a branch for secrets, unsafe workflows and vulnerable dependencies. It tells new findings from existing ones like the root script, and answers in JSON.
 - Gitruvius tells whether the hosted review of a PR is complete and has findings, by the same rules as Mergeval.

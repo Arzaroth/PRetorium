@@ -1,0 +1,128 @@
+namespace gitruvius
+
+priv const OWN_VERSION: str = "0.1.0"
+/// The version of TarsCI's answers that this program reads.
+priv const ANSWERS: u64 = 1
+priv const PINS: u64 = 3
+
+@derive(std.Json)
+priv struct Pin { version: str, digest: str }
+
+@derive(std.Json)
+priv struct Pins { version: u64, tools: Map<str, Pin> = Map.new() }
+
+@derive(std.Json)
+priv struct Defect { tool: str, path: str, line: u64, column: u64, rule: str, detail: str }
+
+@derive(std.Json)
+priv struct Scan { scan: str, existing: u64, findings: Vec<Defect>, warnings: Vec<str>, problems: Vec<str> }
+
+@derive(std.Json)
+priv struct Scoped { run: bool, node_version: str = "" }
+
+@derive(std.Json)
+priv struct Comparison { head: str, measured_base: str, workload: str, metrics: Vec<Vec<f64>>, pixels: Option<u64> = .None, changed: Option<u64> = .None }
+
+priv struct Told { code: u8, text: str, by: str }
+
+/// The reviewed build of a tool. Another build on `PATH` never runs.
+priv fn installed(name: str) -> (str, str) needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    require(direct(MANIFEST), "No reviewed $name. $MANIFEST is missing or a link")?
+    let pins = std.json.decode<Pins>(read(MANIFEST)?) catch { _ => fail problem("Unreadable baseline manifest") }
+    require(pins.version <= PINS, "This repository has a newer baseline. Update Gitruvius first")?
+    let .Some(pin) = pins.tools.lookup(name) else { fail problem("$MANIFEST pins no $name") }
+    let label = "$name ${pin.version}"
+    let other = false
+    for folder in (std.sys.Env.var("PATH") ?? "").split(":") {
+        let path = "$folder/$name"
+        if !folder.starts_with("/") || !regular(path) || !runnable(path) { continue }
+        let data = std.sys.Fs.read(path) catch { _ => fail problem("Cannot read $path") }
+        if "sha256:${sealed(data)}" == pin.digest { return (path, label) }
+        other = true
+    }
+    fail problem(if other { "The installed $name is not the reviewed build of $label" } else { "$label is not installed" })
+}
+
+/// Hands a question to TarsCI. Its messages and those of the project's code go straight to standard error.
+priv fn tarsci(args: Vec<str>) -> Told needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let (path, by) = installed("tarsci")?
+    let command = std.sys.command(path)
+    command.args = args.clone()
+    command.stderr = .Inherit
+    let out = std.sys.Process.run_status(command) catch { _ => fail problem("$by does not start") }
+    let .Code { code } = out.status else { fail problem("$by was stopped") }
+    require(!out.stdout.is_empty(), "$by gave no answer")?
+    let answer = std.json.Value.parse(out.stdout) catch { _ => fail unreadable(by) }
+    let version = (answer.get("version") ?? std.json.Value.Null).as_u64() ?? fail unreadable(by)
+    require(version == ANSWERS, "$by answers in version $version. Gitruvius $OWN_VERSION reads version $ANSWERS")?
+    Told { code, text: out.stdout.trim(), by }
+}
+
+priv fn unreadable(by: str) -> Problem { problem("Gitruvius $OWN_VERSION cannot read the answer of $by") }
+
+/// Text for a CI log, where a line must not become a command to the runner.
+priv fn harmless(text: str) -> str { std.json.encode(text).replace("##[", "\\u0023#[") }
+
+priv fn security_scan(base: str) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let told = tarsci(if base.is_empty() { ["scan"] } else { ["scan", base.clone()] })?
+    let scan = std.json.decode<Scan>(told.text) catch { _ => fail unreadable(told.by) }
+    let clean = scan.scan == "clean"
+    require(clean == (told.code == 0) && (!clean || (scan.findings.is_empty() && scan.problems.is_empty())), "${told.by} contradicts itself")?
+    let out = ""
+    for found in scan.findings {
+        let place = if found.line == 0 { found.path.clone() } else if found.column == 0 { "${found.path}:${found.line}" } else { "${found.path}:${found.line}:${found.column}" }
+        let detail = if found.detail.is_empty() { "" } else { " (${found.detail})" }
+        let rule = if found.rule.starts_with(found.tool) { found.rule.clone() } else { "${found.tool} ${found.rule}" }
+        out.push("Finding: ${harmless("$place: $rule$detail")}\n")
+    }
+    for warning in scan.warnings { out.push("Warning: ${harmless(warning)}\n") }
+    out.push("${scan.existing} existing workflow or dependency findings\n")
+    Report { text: out, failure: std.text.join(scan.problems.map({ text => harmless(text) }), "\n"), code: if clean { 0 } else { 1 } }
+}
+
+priv fn append(path: str, text: str) needs { std.sys.Fs } fails { Problem } {
+    let file = std.sys.Fs.open(path, .Append) catch { _ => fail problem("Cannot open $path") }
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(text))
+    std.sys.Fs.close(move file) catch { _ => fail problem("Cannot write $path") }
+    if written is .Err(_) { fail problem("Cannot write $path") }
+}
+
+/// The two commits of a comparison, from the options or from the variables that the CI workflow sets.
+priv fn commits(call: Call) -> (str, str) needs { std.sys.Env } fails { Problem } {
+    let base = option(call, "--base")
+    let head = option(call, "--head")
+    if base.is_empty() { base = std.sys.Env.var("BASE") ?? "" }
+    if head.is_empty() { head = std.sys.Env.var("HEAD") ?? "" }
+    require(!base.is_empty() && !head.is_empty(), "Name both commits with --base and --head")?
+    (base, head)
+}
+
+priv fn measured(args: Vec<str>) -> Told needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let told = tarsci(args)?
+    require(told.code == 0, "${told.by} failed")?
+    told
+}
+
+priv fn evidence_scope(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let (base, head) = commits(call)?
+    let told = measured(["scope", base, head])?
+    let found = std.json.decode<Scoped>(told.text) catch { _ => fail unreadable(told.by) }
+    let node = if found.node_version.is_empty() { "" } else { "node_version=${found.node_version}\n" }
+    plain(if found.run { "run=yes\n$node" } else { "run=no\n" })
+}
+
+priv fn evidence_compare(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random } fails { Problem } {
+    let (base, head) = commits(call)?
+    let told = measured(["compare", base, head])?
+    let found = std.json.decode<Comparison>(told.text) catch { _ => fail unreadable(told.by) }
+    require(found.metrics.len() == 2 && found.head.len() >= 40 && found.measured_base.len() >= 40, "${told.by} contradicts itself")?
+    require(placeable("comparison.json"), "Unsafe destination comparison.json")?
+    place("comparison.json", told.text, false)?
+    let page = std.sys.Env.var("GITHUB_STEP_SUMMARY") ?? ""
+    if !page.is_empty() {
+        let text = "Advisory measurements (median ms, p95 ms, peak MiB)\n\n- `${found.measured_base[..12]}` ${std.json.encode(found.metrics[0])}\n\n- `${found.head[..12]}` ${std.json.encode(found.metrics[1])}\n"
+        if found.changed is .Some(changed) { text.push("\n$changed of ${found.pixels ?? 0} pixels differ.\n") }
+        append(page, text)?
+    }
+    plain("${harmless(found.workload)} median ms, p95 ms, peak MiB ${std.json.encode(found.metrics)}\n")
+}
