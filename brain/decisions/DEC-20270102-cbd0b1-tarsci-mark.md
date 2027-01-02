@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The owner chose the name TarsCI and the one-to-two sphere motif. The agent chose the palette and geometry.
 
