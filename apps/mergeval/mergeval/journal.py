@@ -1,11 +1,13 @@
 import json
 import logging
+import subprocess
 import time
 from contextlib import contextmanager
 from threading import Lock
 
 from .engine import Retry, Stop, converse, digest, executable, failure
 
+JAIL = ("/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/")
 EFFECTS = ("insert", "change", "prepare", "dispatch", "merge")
 
 
@@ -14,51 +16,59 @@ class Journal:
         self.directory = directory
         self.limit = limit
         self.lock = Lock()
+        self.active = set()
 
-    def prune(self):
-        kept = 0
-        for path in sorted(self.directory.glob("*.jsonl"), reverse=True):
-            kept += path.stat().st_size
-            if kept > self.limit:
+    def reserve(self, size):
+        files = sorted(self.directory.glob("*.jsonl"))
+        used = sum(path.stat().st_size for path in files)
+        for path in files:
+            if used + size <= self.limit:
+                return
+            if path not in self.active:
+                used -= path.stat().st_size
                 path.unlink()
+        if used + size > self.limit:
+            raise OSError("Journal is full")
+
+    def append(self, path, line):
+        data = (json.dumps(line) + "\n").encode()
+        with self.lock:
+            self.reserve(len(data))
+            with path.open("ab") as stream:
+                stream.write(data)
 
     def create(self, op):
         with self.lock:
             self.directory.mkdir(mode=0o700, exist_ok=True)
-            self.prune()
             path = self.directory / f"{time.time_ns()}-{op}.jsonl"
             path.touch(mode=0o600, exist_ok=False)
-            return path.open("a")
+            self.active.add(path)
+            return path
 
     @contextmanager
     def trace(self, request):
-        stream = None
+        path = None
 
         def note(**line):
-            nonlocal stream
-            if stream is None:
+            nonlocal path
+            if path is None:
                 return
             try:
-                stream.write(json.dumps(line) + "\n")
-                stream.flush()
+                self.append(path, line)
             except OSError as error:
                 lost(error)
-                stream = None
+                path = None
 
         try:
-            stream = self.create(request["op"])
+            path = self.create(request["op"])
         except OSError as error:
             lost(error)
-        opened = stream
+        opened = path
         try:
             note(trace=1, service="mergeval", request=request)
             yield note
         finally:
-            if opened:
-                try:
-                    opened.close()
-                except OSError as error:
-                    lost(error)
+            self.active.discard(opened)
 
 
 def lost(error):
@@ -74,19 +84,27 @@ class Unrecorded(Exception):
 
 
 def load(path):
-    first, *lines = [json.loads(line) for line in path.read_text().splitlines()]
+    text = path.read_text()
+    try:
+        first, *lines = [json.loads(line) for line in text.splitlines()]
+    except ValueError:
+        raise Unrecorded("Recording is empty or damaged") from None
     if first.get("trace") != 1 or first.get("service") != "mergeval":
-        raise ValueError("Not a Mergeval trace")
-    calls = []
-    end = None
-    for line in lines:
-        if "ask" in line:
-            calls.append([line["ask"], None])
-        elif "reply" in line:
-            calls[-1][1] = line["reply"]
-        else:
-            end = line["end"]
-    return first["request"], calls, end
+        raise Unrecorded("Not a Mergeval recording")
+    if not lines or list(lines[-1]) != ["end"]:
+        raise Unrecorded("Recording has no outcome")
+    *lines, end = lines
+    asks, replies = lines[::2], lines[1::2]
+    if [list(line) for line in lines] != [["ask"], ["reply"]] * len(asks):
+        raise Unrecorded("Recording has a gap")
+    calls = [
+        (line["ask"], reply["reply"]) for line, reply in zip(asks, replies, strict=True)
+    ]
+    return first["request"], calls, end["end"]
+
+
+def same(left, right):
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def compare(path, engine):
@@ -103,30 +121,29 @@ def compare(path, engine):
             return {"ok": digest(*args)}
         if action in EFFECTS:
             if not effects:
-                raise (Diverged if end else Unrecorded)(f"New effect {ask}")
+                raise Diverged(f"New effect {ask}")
             expected, reply = effects.pop(0)
-            if ask != expected:
+            if not same(ask, expected):
                 raise Diverged(f"Effect {ask} instead of {expected}")
-        else:
-            replies = answers.get(json.dumps(ask))
-            if not replies:
-                raise Unrecorded(f"No recorded reply to {ask}")
-            reply = replies.pop(0)
-        if reply is None:
-            raise Unrecorded(f"Recording stops at {ask}")
-        return reply
+            return reply
+        replies = answers.get(json.dumps(ask))
+        if not replies:
+            raise Unrecorded(f"No recorded reply to {ask}")
+        return replies.pop(0)
 
     try:
-        try:
-            actual = {"ok": converse(engine, request, answer)}
-        except (Stop, Retry) as error:
-            actual = {"error": str(error), "kind": failure(error)}
-        if effects:
-            raise Diverged(f"Missing effect {effects[0][0]}")
-        if end is None:
-            raise Unrecorded("Recording has no outcome")
-        if actual != end:
-            raise Diverged(f"Outcome {actual} instead of {end}")
+        actual = {"ok": converse([*JAIL, engine.resolve()], request, answer)}
+    except (Stop, Retry) as error:
+        actual = {"error": str(error), "kind": failure(error)}
+    if effects:
+        raise Diverged(f"Missing effect {effects[0][0]}")
+    if not same(actual, end):
+        raise Diverged(f"Outcome {actual} instead of {end}")
+
+
+def judge(path, engine):
+    try:
+        compare(path, engine)
     except Diverged as error:
         return "different", str(error)
     except Unrecorded as error:
@@ -135,9 +152,10 @@ def compare(path, engine):
 
 
 def replay(paths, engine=None):
+    subprocess.run([*JAIL, "true"], check=True)
     results = []
     for path in paths:
-        result, detail = compare(path, engine or executable()[0])
+        result, detail = judge(path, engine or executable()[0])
         results.append(dict(trace=path.name, result=result, detail=detail))
     print(json.dumps(results, indent=2))
     if any(row["result"] != "same" for row in results):

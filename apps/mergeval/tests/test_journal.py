@@ -1,11 +1,13 @@
 import json
+import subprocess
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from mergeval import service
 from mergeval.engine import Stop
-from mergeval.journal import Journal
+from mergeval.journal import JAIL, Journal
 from mergeval.policy import Retry
 from mergeval.queue import Queue
 
@@ -145,15 +147,74 @@ def test_lost_reply_is_recorded(tmp_path, capsys):
     assert len(api.puts) == 1
 
 
-def test_only_mergeval_traces(tmp_path):
-    path = tmp_path / "trace"
-    path.write_text('{"trace": 2, "service": "mergeval"}\n')
-    with pytest.raises(ValueError, match="trace"):
-        service.main(["replay", str(path)])
+def test_damaged_recording_is_incomplete(merged, tmp_path, capsys):
+    bad = []
+    for n, text in enumerate(["", '{"trace": 1', '{"trace": 2}\n']):
+        bad.append(tmp_path / str(n))
+        bad[-1].write_text(text)
+    code, rows = outcome(capsys, *bad, merged[0])
+    assert code == 1
+    assert [row["result"] for row in rows] == ["incomplete"] * 3 + ["same"]
+
+
+@pytest.mark.parametrize("action", ["digest", "read", "merge"])
+def test_gap_is_incomplete_even_with_an_outcome(merged, capsys, action):
+    path = merging(merged)
+
+    def drop(lines):
+        at = next(i for i, x in enumerate(lines) if x.get("ask", [""])[0] == action)
+        return lines[: at + 1] + lines[at + 2 :]
+
+    rewrite(path, drop)
+    code, (row,) = outcome(capsys, path)
+    assert code == 1 and row["detail"] == "Recording has a gap"
+
+
+def test_types_matter(merged, capsys):
+    path = merging(merged)
+
+    def retype(lines):
+        for line in lines:
+            if line.get("ask", [""])[0] == "merge":
+                line["ask"][1][0] = True
+        return lines
+
+    rewrite(path, retype)
+    code, (row,) = outcome(capsys, path)
+    assert code == 1 and row["result"] == "different"
+
+
+def test_replayed_engine_has_no_network(merged, tmp_path):
+    engine = tmp_path / "engine"
+    seen = tmp_path / "seen"
+    engine.write_text("#!/bin/sh\nread line\ncat /proc/net/dev >&2\nexit 1\n")
+    engine.chmod(0o700)
+    with seen.open("w") as stream:
+        command = [*JAIL, engine]
+        subprocess.run(command, input=b"{}\n", stderr=stream, check=False)
+    devices = [x.split(":")[0].strip() for x in seen.read_text().splitlines()[2:]]
+    assert devices == ["lo"]
+
+
+def test_replay_needs_its_sandbox(merged, monkeypatch):
+    monkeypatch.setattr("mergeval.journal.JAIL", ("/bin/false",))
+    with pytest.raises(subprocess.CalledProcessError):
+        service.main(["replay", str(merged[0])])
+
+
+def test_one_recording_never_passes_the_limit(tmp_path, caplog):
+    journal = Journal(tmp_path, 300)
+    with journal.trace({"op": "tick"}) as note:
+        for _ in range(9):
+            note(ask=["read", ["x" * 40]])
+        note(end={"ok": None})
+    (path,) = tmp_path.iterdir()
+    assert path.stat().st_size <= 300 and "end" not in path.read_text()
+    assert "Journal unavailable" in caplog.text
 
 
 def test_journal_drops_the_oldest(tmp_path):
-    journal = Journal(tmp_path, 250)
+    journal = Journal(tmp_path, 400)
     for n in range(4):
         with journal.trace({"op": "tick", "n": n, "text": "x" * 60}) as note:
             note(end={"ok": None})
@@ -178,7 +239,7 @@ def test_unavailable_journal_never_stops_the_queue(tmp_path, caplog):
 def test_full_disk_never_stops_the_queue(tmp_path, caplog, monkeypatch):
     api = Fake()
     api.journal = Journal(tmp_path, 1 << 20)
-    monkeypatch.setattr(api.journal, "create", lambda op: open("/dev/full", "a"))
+    monkeypatch.setattr(api.journal, "create", lambda op: Path("/dev/full"))
     queue = Queue(":memory:")
     with closing(queue.db):
         enqueue(queue, api)

@@ -39,9 +39,9 @@ def executable():
 
 
 @contextmanager
-def process(path):
+def process(command):
     with subprocess.Popen(
-        [path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={}
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={}
     ) as child:
         timer = threading.Timer(600, child.kill)
         timer.start()
@@ -53,8 +53,8 @@ def process(path):
                 child.kill()
 
 
-def converse(path, request, answer):
-    with process(path) as child:
+def converse(command, request, answer):
+    with process(command) as child:
         assert child.stdin and child.stdout
         reply = request
         while True:
@@ -105,7 +105,7 @@ def invoke(op, api=None, handlers=None, **data):
             return reply
 
         try:
-            result = converse(executable()[0], request, answer)
+            result = converse([executable()[0]], request, answer)
         except (Stop, Retry) as exc:
             note(end={"error": str(exc), "kind": failure(exc)})
             raise

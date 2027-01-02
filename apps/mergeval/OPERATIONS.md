@@ -129,13 +129,13 @@ Budget is shared by installation, including token requests. Follow [GitHub throt
 
 ## Compare two versions
 
-Set the optional top-level `journal_mib` to keep recent decisions in `journal` inside the state directory. It is zero by default, which records nothing. The oldest recordings go first when the total passes the limit. The files contain PR comments and reviews, so only the service account can read them. Keep them out of Git.
+Set the optional top-level `journal_mib` to keep recent decisions in `journal` inside the state directory. It is zero by default, which records nothing. The oldest recordings go first when the total would pass the limit. A recording that cannot fit stops early and counts as incomplete. The files contain PR comments and reviews, so only the service account can read them. Keep them out of Git.
 
 ```sh
 mvq replay --engine /private/other-engine /var/lib/mergeval/journal/*.jsonl
 ```
 
-Without `--engine`, the command replays against its own engine. It needs no credentials and contacts nothing. It exits with zero only if every result is `same`. `different` means another write or outcome, so explain it before switching versions. `incomplete` means the recording was cut short or the engine asked something new. Check that case by hand.
+Without `--engine`, the command replays against its own engine. The engine runs in Bubblewrap without network access, and the command stops if Bubblewrap is unavailable. It needs no credentials. It exits with zero only if every result is `same`. `different` means another write or outcome, so explain it before switching versions. `incomplete` means the recording is damaged, has a gap or ends early, or the engine asked something new. Check that case by hand.
 
 Replay covers the engine's decisions. It does not cover the database, GitHub access or runner slots.
 
