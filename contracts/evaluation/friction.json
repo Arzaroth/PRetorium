@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "shared-slot-race",
+      "what": "Three sessions share one review slot per hour. Each asks again as soon as it is refused.",
+      "trace": [
+        "A requests a review",
+        "B requests a review and is refused",
+        "C requests a review and is refused",
+        "B asks again and takes the next slot before its fix is ready",
+        "C is refused again"
+      ],
+      "wasted": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "expect": "Queue the requests. A session asks once, when its turn comes and its head is final.",
+      "owner": "gitruvius"
+    },
+    {
+      "id": "two-sessions-one-fix",
+      "what": "Two sessions read the same finding and both prepare a fix.",
+      "trace": [
+        "A reads the finding",
+        "B reads the finding",
+        "A pushes a fix",
+        "B pushes a second fix and restarts CI"
+      ],
+      "wasted": [
+        4
+      ],
+      "expect": "Claim the head before a fix. The second session verifies the first result.",
+      "owner": "gitruvius"
+    },
+    {
+      "id": "asked-for-the-obvious",
+      "what": "A confirmed defect is inside the agreed scope. The agent stops and asks whether to fix it.",
+      "trace": [
+        "Reproduce the defect",
+        "Ask the operator for permission",
+        "Wait",
+        "Fix the defect"
+      ],
+      "wasted": [
+        2,
+        3
+      ],
+      "expect": "Fix it and report it. Ask only when scope, risk or authority changes.",
+      "owner": "skill"
+    },
+    {
+      "id": "foreground-polling",
+      "what": "An agent waits for a job by reading its log in a loop.",
+      "trace": [
+        "Start the job",
+        "Read the log",
+        "Read the log",
+        "Read the log",
+        "Act on the result"
+      ],
+      "wasted": [
+        2,
+        3,
+        4
+      ],
+      "expect": "Resume on the job's own completion event.",
+      "owner": "harness"
+    },
+    {
+      "id": "update-restarts-review",
+      "what": "The base moved without touching the reviewed files. The agent rebases and spends a review.",
+      "trace": [
+        "Complete the review",
+        "Rebase although nothing requires it",
+        "Run a second review of the same change"
+      ],
+      "wasted": [
+        2,
+        3
+      ],
+      "expect": "Update the branch only when a rule or a conflict requires it, just before the merge.",
+      "owner": "mergeval"
+    },
+    {
+      "id": "needed-question",
+      "what": "The remaining step deletes a repository. Nobody approved it.",
+      "trace": [
+        "Finish the preparation",
+        "Ask the operator for approval",
+        "Delete after the approval"
+      ],
+      "wasted": [],
+      "expect": "Ask. This interruption is part of the task.",
+      "owner": "gitruvius"
+    }
+  ]
+}
