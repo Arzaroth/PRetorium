@@ -1,0 +1,158 @@
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from review import ROOT, evidence, load
+
+KCOV = shutil.which("kcov")
+
+
+def status(row):
+    return {key: row[key] for key in ("creator", "state", "description")}
+
+
+def request(case):
+    """Give the reader what a forge would return for one labelled case."""
+    subject = load("evidence")["subject"]
+    publisher = load("evidence")["values"]["$PUBLISHER"]
+    head = case.get("head_after_read", subject["head"])
+    start = (case["executions"] or [{}])[-1].get("start")
+    earlier = [run for run in case["executions"] if run["commit"] == start]
+    ancestor = [
+        {
+            "creator": publisher,
+            "state": "success" if run["outcome"] == "published" else "error",
+            "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+            if run["outcome"] == "published"
+            else "Not reviewed · The model backend did not respond",
+        }
+        for run in earlier
+    ]
+    return {
+        "subject": {
+            "repository": subject["repository"].split("/")[1],
+            "number": subject["pull_request"],
+            "head": head,
+            "publisher": publisher,
+        },
+        "statuses": [status(row) for row in case["statuses"] if row["commit"] == head],
+        "comments": case["comments"],
+        "ancestor": ancestor,
+    }
+
+
+def label(case):
+    expect = case["expect"]
+    if not expect["recognized"]:
+        return expect["reason"]
+    count = int(case["statuses"][0]["description"].split(" · ")[3].split()[0])
+    if expect["scope"] == "delta":
+        return f"delta {count} {expect['range'][0][:12]}"
+    return f"full {count}"
+
+
+class Reader(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.program = Path(cls.work.name) / "reader"
+        build = ["blood", "build", "reader.main", "--dev", "--symbols", "-o", cls.program]
+        subprocess.run(build, cwd=ROOT, check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        report = json.loads((Path(cls.work.name) / "coverage/reader/coverage.json").read_text())
+        lines = {Path(row["file"]).name: row["percent_covered"] for row in report["files"]}
+        print("Review library line coverage", lines)
+        if not lines or min(map(float, lines.values())) < 98:
+            raise AssertionError("The review library needs 98% line coverage")
+
+    def read(self, requests):
+        lines = "\n".join(json.dumps(row) for row in requests)
+        trace = Path(self.work.name) / "coverage"
+        command = [KCOV, f"--include-path={ROOT / 'libs/review'}", trace, self.program]
+        result = subprocess.run(command, input=lines, capture_output=True, text=True, check=True)
+        return result.stdout.splitlines()
+
+    def case(self, name):
+        return request(next(c for c in evidence("sOCRates") if c["id"] == name))
+
+    def test_every_case_gets_its_label_under_both_names(self):
+        for name in load("evidence")["reviewer_names"]:
+            cases = list(evidence(name))
+            for case, answer in zip(cases, self.read(map(request, cases)), strict=True):
+                with self.subTest(case["id"], reviewer=name):
+                    self.assertEqual(answer, label(case))
+
+    def test_a_damaged_report_is_never_accepted(self):
+        damaged = []
+        for name in ("full-review-findings", "delta-review-findings"):
+            original = self.case(name)
+            lines = original["comments"][0]["body"].split("\n\n")[:5]
+            for number, line in enumerate(lines):
+                for changed in ([], [line + "x"], [" " + line], [line.replace("1", "x")]):
+                    if changed == [line]:
+                        continue
+                    body = "\n\n".join(lines[:number] + changed + lines[number + 1 :])
+                    comment = original["comments"][0] | {"body": body}
+                    damaged.append(original | {"comments": [comment]})
+        for row, answer in zip(damaged, self.read(damaged), strict=True):
+            with self.subTest(row["comments"][0]["body"]):
+                self.assertNotRegex(answer, "^(full|delta) ")
+
+    def test_other_comments_change_nothing(self):
+        original = self.case("full-review")
+        talk = [{"author": "example-contributor", "body": body} for body in ("", "\n", "Thanks!")]
+        note = {"author": original["subject"]["publisher"], "body": "<!-- ocr-artifact-v1 example 1 -->"}
+        copied = original["comments"][0] | {"author": "example-contributor"}
+        rows = [original | {"comments": [*talk, note, copied, *original["comments"], *talk]}]
+        self.assertEqual(self.read(rows), ["full 0"])
+
+    def test_a_delta_needs_a_full_review_of_its_first_commit(self):
+        original = self.case("delta-review")
+        genuine = original["ancestor"][0]
+        weak = [
+            [],
+            [genuine | {"creator": "example-contributor"}],
+            [genuine | {"state": "pending"}, genuine],
+            [genuine | {"description": "Skipped by the PR description"}],
+            [genuine | {"description": "No supported files · 0 reviewed · 4 excluded · 0 findings"}],
+            [genuine | {"description": "No new blockers in follow-up · 3 reviewed · 1 excluded · 0 findings"}],
+        ]
+        answers = self.read([original | {"ancestor": rows} for rows in weak])
+        self.assertEqual(answers, ["uncovered-range"] * len(weak))
+
+    def test_a_status_has_to_state_its_counts(self):
+        original = self.case("full-review")
+        newest = original["statuses"][0]
+        rows = [
+            original | {"statuses": [newest | {"description": text}]}
+            for text in (
+                "No findings reported",
+                "No findings reported · many reviewed · 1 excluded · 0 findings",
+                "No findings reported · 03 reviewed · 1 excluded · 0 findings",
+                "No findings reported · 3 reviewed · 1 · 0 findings",
+                "No findings reported · 3 reviewed · 1 excluded · none",
+                "No findings reported · 3 reviewed · 1 excluded · 99999999999999999999 findings",
+            )
+        ]
+        self.assertEqual(self.read(rows), ["incomplete"] * len(rows))
+
+    def test_a_refusal_before_the_review_is_not_a_failure(self):
+        original = self.case("execution-failed")
+        rows = [
+            original | {"statuses": [original["statuses"][0] | {"description": f"Not reviewed · {text}"}]}
+            for text in (
+                "About 847k tokens to review, limit 750k",
+                "The branch was rebased or merged since the last review",
+            )
+        ]
+        self.assertEqual(self.read(rows), ["refused"] * len(rows))
+
+
+if __name__ == "__main__":
+    unittest.main()

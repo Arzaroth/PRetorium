@@ -9,10 +9,12 @@ import tempfile
 import urllib.request
 
 INPUTS = {
-    "apps/socrates": ("src/", "testkit/measure.blood", "package.blood", "package.lock"),
-    "apps/mergeval": ("mergeval/", "engine/"),
+    "apps/socrates": tuple(
+        f"apps/socrates/{name}" for name in ("src/", "testkit/measure.blood", "package.blood", "package.lock")
+    ),
+    "apps/mergeval": ("apps/mergeval/mergeval/", "apps/mergeval/engine/", "libs/review/"),
 }
-PATHS = tuple(f"{app}/{name}" for app, names in INPUTS.items() for name in names)
+PATHS = tuple(name for names in INPUTS.values() for name in names)
 NODE = False
 TITLES = {
     "apps/socrates": "1,000 added-line checks in sOCRates",
@@ -53,7 +55,7 @@ def affected():
     files = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", span], text=True).split("\0")
     hit = [
         app for app, names in INPUTS.items()
-        if any(f.startswith(tuple(f"{app}/{name}" for name in names)) for f in files)
+        if any(f.startswith(names) for f in files)
     ]
     return hit or list(INPUTS)
 
