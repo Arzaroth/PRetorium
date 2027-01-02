@@ -210,11 +210,20 @@ priv fn users(retired: Vec<str>, managed: Vec<Template>) -> Vec<str> needs { std
         for old in retired {
             let module = (after(old, ".repo/") ?? "").replace(".py", "")
             let offered = name == ".repo/scenario.py" && module == "evidence"
-            let used = text.contains(old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }) && (near || !provided(names, old, module)))
+            let used = text.contains(old) || braced(text, old) || (name.ends_with(".py") && !offered && old.ends_with(".py") && !module.is_empty() && text.lines().any({ line => imports(line, module) }) && (near || !provided(names, old, module)))
             if used { out.push("$name uses $old"); break }
         }
     }
     out
+}
+
+/// Whether a shell list such as `.repo/{lint,scan}` names the file.
+priv fn braced(text: str, old: str) -> bool {
+    let inside = folder(old)
+    let name = old[inside.len()..]
+    let parts = text.split("$inside{")
+    for i in 1..parts.len() { if parts[i].contains("}") && parts[i].split("}")[0].split(",").any({ item => item.trim() == name }) { return true } }
+    false
 }
 
 /// Whether the project has a module of its own with the name of a retired one.

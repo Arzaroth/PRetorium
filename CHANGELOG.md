@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `baseline sync` also finds scripts that a project names in a shell list, such as `.repo/{lint,scan}`. It used to remove them and break that project's lint.
 - `mise run qualify` judges a proposed TarsCI and Gitruvius with the tests and examples of an approved commit. Removing a test or replacing a checker no longer makes a change look green.
 - Mergeval is one Blood program without Python. It continues the queue of the previous service, and the previous service can continue its queue. `mergeval compare` checks that an upgrade kept every job.
 - The Mergeval tests cover every review rule, GitHub's rate limits and damaged state. They can let two builds take turns on the same queue, to prove an upgrade and the way back.

@@ -16,10 +16,10 @@
 
 **Tests** `apps/gitruvius/tests/test_manifest.py` takes the expected results from `contracts/operations/baseline.json`. It upgrades clean, edited and imported copies, resumes an upgrade after each deletion and compares the tree after a rollback with the one before the upgrade.
 
-**Evidence** The seven scripts of the current templates are removed and restored byte for byte, with their modes. No managed repository uses version 3 yet.
+**Evidence** The seven scripts of the current templates are removed and restored byte for byte, with their modes. Copies of all 14 managed repositories moved to version 3 and back. No repository itself uses it yet.
 
-**Revisit** In M4, when the real templates for version 3 are written and tried on copies of the managed repositories.
+**Revisit** At the cutover, when the first repository uses version 3.
 
 **Alternatives** Delete the scripts without a record, which leaves a rollback nothing to check against. Keep them next to the pinned tools, which leaves two implementations that can disagree.
 
-**Consequences** A machine without the pinned tools fails the check. The search for uses of a script reads text and Python imports, so a name that is built while the program runs goes unnoticed.
+**Consequences** A machine without the pinned tools fails the check. The search for uses of a script reads text, Python imports and shell lists, so a name that is built while the program runs goes unnoticed.
