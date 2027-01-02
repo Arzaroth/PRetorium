@@ -51,6 +51,17 @@ test "a gap in the recording is never the same" {
         assert judged(silent,[READ.clone()],"","1")?.0 == "incomplete"
         let lost = "${HEADER}{\"ask\":${READ}}\n{\"ask\":${READ}}\n${REPLY}${failed}"
         assert judged(lost,[READ.clone()],"","1")? == ("incomplete","Recording has a gap")
+        for reply in ["null","{}","{\"ok\":1}","{\"ok\":\"a\",\"error\":\"b\"}"] {
+            let trace = "${HEADER}{\"ask\":${READ}}\n{\"reply\":${reply}}\n${failed}"
+            assert judged(trace,[READ.clone()],"","1")? == ("incomplete","Recording has a gap")
+        }
+        for question in ["[]","[1,2,3]","[\"GET\",\"https://a\"]","null"] {
+            let trace = "${HEADER}{\"ask\":${question}}\n${REPLY}${failed}"
+            assert judged(trace,[],"","1")? == ("incomplete","Recording has a gap")
+        }
+        for end in ["{}","{\"ok\":false}","{\"error\":1}","null","{\"ok\":true,\"error\":\"x\"}"] {
+            assert judged(recording([],"{\"end\":${end}}\n"),[],"","1")? == ("incomplete","Recording has no outcome")
+        }
         for status in ["","130","139"] {
             assert judged(recording([],failed),[],"",status)? == ("incomplete","The program did not finish")
         }
@@ -72,6 +83,6 @@ test "the journal stays within its limit and scope" {
         assert !std.sys.Fs.exists("/f/1")? && std.sys.Fs.exists("/f/2")? && std.sys.Fs.exists("/f/3")?
         let scope: Vec<str> = ["demo","demo-two"]
         for name in ["demo-7","demo-7.history","demo-two-8.comparison"] { assert socrates.ledger_name(name,scope) }
-        for name in ["journal","app.pem","demo-7.pem","demo-","other-7","demo-0"] { assert !socrates.ledger_name(name,scope) }
+        for name in ["journal","app.pem","demo-7.pem","demo-","other-7","demo-0","demo-07","demo-7.comparison.history"] { assert !socrates.ledger_name(name,scope) }
     }
 }

@@ -22,7 +22,7 @@ fn download(home: str, p: Pull, item: str) -> str needs { std.sys.Host } fails {
     if "sha256:${digest(path)?}" != text(item,"digest") { fail problem("integrity") }
     if recording(home) {
         ask(home,"GET",url,"")
-        let data = std.sys.Fs.read(path) catch { _ => [] }
+        let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => [] }
         if !data.is_empty() { reply(home,"file",std.enc.base64_str(data,.Standard)) }
     }
     if exec("unzip",["-Z1",path.clone()])? != "comparison.json\n" { fail problem("archive") }

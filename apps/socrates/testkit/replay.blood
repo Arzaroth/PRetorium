@@ -21,6 +21,22 @@ priv struct Trace { request: str, calls: Vec<Call>, end: str, gap: str }
 
 priv fn only(line: str, key: str) -> bool { socrates.valid(line) && socrates.keys(line) == [key.clone()] }
 
+priv fn quoted(raw: str) -> bool { raw.starts_with("\"") }
+
+priv fn asked(raw: str) -> bool {
+    let parts = socrates.rows(raw)
+    parts.len() == 3 && quoted(parts[0]) && quoted(parts[1]) && quoted(parts[2])
+}
+
+priv fn answered(raw: str) -> bool {
+    for key in ["ok","error","file"] { if only(raw,key) { return quoted(socrates.get(raw,key)) } }
+    false
+}
+
+priv fn ended(raw: str) -> bool {
+    only(raw,"ok") && socrates.yes(raw,"ok") || only(raw,"error") && quoted(socrates.get(raw,"error"))
+}
+
 priv fn trace(path: str) -> Trace needs { std.sys.Fs } fails { socrates.Problem } {
     let out = Trace { request: "", calls: [], end: "", gap: "" }
     let all = lines(path)?
@@ -31,14 +47,14 @@ priv fn trace(path: str) -> Trace needs { std.sys.Fs } fails { socrates.Problem 
     out.request = socrates.get(all[0],"request")
     let count = all.len() - 1
     for i in 0..count / 2 {
-        let asked = all[i*2+1].clone()
+        let question = all[i*2+1].clone()
         let answer = all[i*2+2].clone()
-        if !only(asked,"ask") || !only(answer,"reply") { out.gap = "Recording has a gap"; return out }
-        let item = call(socrates.get(asked,"ask"))?
+        if !only(question,"ask") || !asked(socrates.get(question,"ask")) || !only(answer,"reply") || !answered(socrates.get(answer,"reply")) { out.gap = "Recording has a gap"; return out }
+        let item = call(socrates.get(question,"ask"))?
         item.reply = socrates.get(answer,"reply")
         out.calls.push(item)
     }
-    if count % 2 == 0 || !only(all[count],"end") { out.gap = "Recording has no outcome"; return out }
+    if count % 2 == 0 || !only(all[count],"end") || !ended(socrates.get(all[count],"end")) { out.gap = "Recording has no outcome"; return out }
     out.end = socrates.get(all[count],"end")
     out
 }

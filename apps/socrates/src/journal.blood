@@ -7,7 +7,7 @@ fn append(path: str, line: str, limit: u64) needs { std.sys.Fs } fails { Problem
     defer std.sys.Fs.close_quiet(move file)
     std.sys.Fs.write_all(file,"${line}\n") catch { _ => fail problem("journal") }
 }
-fn recording(home: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${home}/journal") ?? false }
+fn recording(home: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${home}/journal") ?? true }
 fn note(home: str, line: str) needs { std.sys.Fs, std.sys.Stdio } {
     let target = load("${home}/journal") ?? "{}"
     append(text(target,"path"),line,number(target,"limit")) catch {
@@ -39,8 +39,11 @@ fn ledger_name(name: str, scope: Vec<str>) -> bool {
     for repo in scope {
         if !name.starts_with("${repo}-") { continue }
         let rest = name[repo.len()+1..].clone()
-        for suffix in [".history",".comparison"] { if rest.ends_with(suffix) { rest = rest[0..rest.len()-suffix.len()].clone() } }
-        if (std.num.parse_u64(rest) ?? 0) > 0 { return true }
+        for suffix in [".history",".comparison"] {
+            if rest.ends_with(suffix) { rest = rest[0..rest.len()-suffix.len()].clone(); break }
+        }
+        let id = std.num.parse_u64(rest) ?? 0
+        if id > 0 && std.text.show(id) == rest { return true }
     }
     false
 }
@@ -57,8 +60,13 @@ fn start_journal(home: str, directory: str) needs { std.sys.Host } fails { Probl
     for key in journaled() { settings.push(kv(key,setting(key))) }
     let ledgers: Vec<str> = []
     let scope = repos()
+    let total: u64 = 0
     for entry in std.sys.Fs.list(directory) catch { _ => fail problem("journal") } {
-        if entry.kind == .File && ledger_name(entry.name,scope) { ledgers.push(kv(entry.name,load("${directory}/${entry.name}")?)) }
+        if entry.kind != .File || !ledger_name(entry.name,scope) { continue }
+        let source = "${directory}/${entry.name}"
+        total += (std.sys.Fs.stat(source) catch { _ => fail problem("journal") }).len
+        if total > half { fail problem("journal is full") }
+        ledgers.push(kv(entry.name,load(source)?))
     }
     let path = "${folder}/${std.text.show(std.sys.Clock.wall().ns)}-scan.jsonl"
     append(path,obj([num("trace",1),kv("service","socrates"),pair("request",obj([pair("settings",obj(settings)),pair("ledgers",obj(ledgers))]))]),half)?
