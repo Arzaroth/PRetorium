@@ -1,4 +1,4 @@
-from bench import STATE, Bench, until
+from bench import COVER, STATE, Bench, until
 from world import READS
 
 
@@ -57,5 +57,5 @@ class Lifecycle(Bench):
                 names = {path.name for path in STATE.iterdir()}
                 self.assertEqual(
                     names - {"queue.sqlite-shm", "queue.sqlite-wal"},
-                    {"lock", "queue.sqlite"},
+                    {"lock", "queue.sqlite", *(["journal"] if COVER else [])},
                 )

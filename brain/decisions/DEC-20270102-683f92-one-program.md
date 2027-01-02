@@ -14,7 +14,7 @@
 
 **Where** `apps/mergeval/src/**`, `apps/mergeval/engine/**`, `apps/mergeval/package.blood`, `apps/mergeval/.gitignore`, `apps/mergeval/check`, `package.lock`, `workspace.blood` and `mise-tasks/package`.
 
-**Tests** `apps/mergeval/tests/system/**` runs the [scenarios](DEC-20270102-fd6cfc-mergeval-scenarios.md). `tests/packages/test_packages.py` starts the package on the oldest supported CPU when QEMU is installed.
+**Tests** `apps/mergeval/tests/system/**` runs the [scenarios](DEC-20270102-fd6cfc-mergeval-scenarios.md). `apps/mergeval/tests/measure` requires 98% line coverage of the service and its engine from them. `tests/packages/test_packages.py` starts the package on the oldest supported CPU when QEMU is installed.
 
 **Evidence** The Python service and this one pass the same scenarios. They also take turns on one queue, whichever started first, so an upgrade and the way back keep every job. Killing either one before or after any request never repeated a dispatch or a merge.
 
