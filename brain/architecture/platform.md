@@ -42,7 +42,8 @@ all suites. A fast local selection cannot narrow the trusted CI requirements.
 
 `mise run package PROGRAM DIRECTORY` builds one program from a commit, without the
 sources of the others, and prints its version and digest. [The rule](../decisions/DEC-20270102-74a57e-program-packages.md)
-gives each program its own tags. The dashboards are not packaged yet.
+gives each program its own tags. The dashboards are not packaged yet. No program needs Python to run. TarsCI starts
+it only for a project whose own workload script is written in Python.
 
 Give each program a version namespace, artifact digest, release history and
 rollback build. Test the supported combinations of released producers and
@@ -85,9 +86,14 @@ an immediate successful exit. Require the reference harness to observe the
 expected fixture outcomes, including rejection of a known bad input. A
 check name, an exit code or a candidate-supplied count alone cannot pass.
 
-This is a target design. [TarsCI](../../apps/tarsci/README.md) can already judge a plan, a result
+Both cases are rehearsed. `mise run qualify REFERENCE CANDIDATE` judges the TarsCI and Gitruvius of a commit with the
+[tests and examples](../../tests/qualification/reference.py) of an approved one, and lets the TarsCI of the reference decide.
+It exits with 0 if the candidate qualifies, 1 if it does not and 2 if there is no answer. An intended change of a rule also fails, because the
+reference still expects the old one. A person then has to compare the two. The [rule](../decisions/DEC-20270102-da49e9-qualify-checkers.md) has the details.
+
+The rest is a target design. [TarsCI](../../apps/tarsci/README.md) can already judge a plan, a result
 or a proposed checker, scan a branch and measure a workload. [Gitruvius](../../apps/gitruvius/README.md) runs the build that
-a repository pins. No required check uses either yet.
+a repository pins. No required check uses either yet, or calls `qualify`.
 Enrolling a service, promoting a build and changing merge policy each require
 separate authorization.
 
