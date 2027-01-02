@@ -46,6 +46,7 @@ if name == "betterleaks" and found:
     sys.exit(1)
 print(json.dumps(dict(semgrep=dict(results=[]), trivy=dict(Results=[])).get(name, [])))
 """
+MISSING = "#!/bin/sh\nexit 127\n"
 SCANNERS = ("betterleaks", "semgrep", "actionlint", "zizmor", "trivy")
 RECORD = """# DEC-0101 Sample
 
@@ -93,27 +94,29 @@ def verdicts(trusted, folder):
 
 def repository(root, files):
     identity = {f"GIT_{who}_{key}": "test@example.invalid" for who in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}
+    settings = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     root.mkdir()
     for name, content in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(content)
     for args in (["init", "--quiet"], ["add", "-A"], ["commit", "--quiet", "--allow-empty", "-m", "change"]):
-        subprocess.run(["git", *args], cwd=root, check=True, env=os.environ | identity | {"GIT_CONFIG_GLOBAL": os.devnull})
+        subprocess.run(["git", *args], cwd=root, check=True, env=identity | settings)
     return root
 
 
 def scans(trusted, folder):
-    tools = folder / "tools"
-    tools.mkdir()
-    for name in SCANNERS:
-        (tools / name).write_text(SCANNER.format(python=sys.executable))
-        (tools / name).chmod(0o755)
-    clean = repository(folder / "clean", {"app.py": "1\n"})
+    tools, absent = folder / "tools", folder / "absent"
+    for place, text in ((tools, SCANNER.format(python=sys.executable)), (absent, MISSING)):
+        place.mkdir()
+        for name in SCANNERS:
+            (place / name).write_text(text)
+            (place / name).chmod(0o755)
+    clean, other = (repository(folder / name, {"app.py": "1\n"}) for name in ("clean", "other"))
     planted = repository(folder / "planted", {"key": "1\n"})
     return {
         "valid-change": Example(["scan"], "pass", 0, path=[tools], cwd=clean),
         "known-defect": Example(["scan"], "fail", 1, path=[tools], cwd=planted),
-        "no-work": Example(["scan"], "fail", 2, cwd=clean),
+        "no-work": Example(["scan"], "fail", 2, path=[absent], cwd=other),
     }
 
 

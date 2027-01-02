@@ -56,6 +56,8 @@ def flat(suite):
 def main(folder, action, output, *group):
     sys.path.insert(0, folder)
     tests = list(flat(unittest.defaultTestLoader.discover(folder)))
+    if unittest.defaultTestLoader.errors:
+        sys.exit("\n".join(unittest.defaultTestLoader.errors))
     if action == "list":
         found = [test.id() for test in tests]
     else:

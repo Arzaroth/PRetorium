@@ -114,9 +114,9 @@ class Qualification(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.project = Project(self.folder / "project", self.judge)
 
-    def qualify(self, reference=None, candidate="HEAD", code=0):
+    def qualify(self, reference=None, candidate="HEAD", code=0, **env):
         command = [sys.executable, "-B", ROOT / "mise-tasks/qualify", reference or self.project.reference, candidate]
-        done = subprocess.run(command, cwd=self.project.root, capture_output=True, text=True)
+        done = subprocess.run(command, cwd=self.project.root, capture_output=True, text=True, env=os.environ | env)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         if code == 2:
             self.assertEqual(done.stdout, "")
@@ -182,12 +182,33 @@ class Qualification(unittest.TestCase):
         newer = self.project.commit()
         self.assertIn("does not contain the reference", self.qualify(newer, self.project.reference, code=2))
         self.assertIn("unknown", self.qualify("unknown", code=2).replace("single revision", "unknown"))
-        self.project.git("rm", "-rq", "tests")
+        few = self.folder / "few"
+        few.mkdir()
+        (few / "git").symlink_to(shutil.which("git"))
+        self.assertIn("needs bwrap, git", self.qualify(code=2, PATH=str(few)))
+        (self.project.root / "link").symlink_to("/etc/passwd")
+        self.project.commit()
+        self.assertIn("Cannot unpack", self.qualify(code=2))
+        self.project.git("rm", "-rq", "tests", "link")
         older = self.project.commit()
         self.assertIn("cannot judge a candidate yet", self.qualify(older, code=2))
         self.project.git("rm", "-q", "guard/guard")
         self.project.commit()
         self.assertIn("Cannot build guard", self.qualify(code=2))
+
+    def test_strange_answers_of_a_candidate_are_not_followed(self):
+        secret = self.folder / "names"
+        secret.write_text(json.dumps([f"test_guard.Guard.test_{name}" for name in ("fine", "defect", "nothing")]))
+        for trick in (f"os.symlink({str(secret)!r}, sys.argv[3])", "os.mkfifo(sys.argv[3])"):
+            with self.subTest(trick):
+                self.project.write("guard/tests/test_guard.py", f"import os, sys\n{trick}\nos._exit(0)\n")
+                self.project.commit()
+                self.assertEqual(len(self.qualify(code=1)["guard-tests"]["missing"]), 3)
+
+    def test_a_reference_that_cannot_load_its_tests_gives_no_answer(self):
+        self.project.write("guard/tests/test_other.py", "import absent\n")
+        reference = self.project.commit()
+        self.assertIn("absent", self.qualify(reference, code=2))
 
     def test_a_result_counts_for_one_candidate_only(self):
         first = self.project.reference

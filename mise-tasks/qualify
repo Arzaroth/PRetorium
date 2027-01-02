@@ -33,8 +33,11 @@ def main(*revisions):
         for place in places:
             place.mkdir()
         for commit, place in zip(commits, places):
-            with tarfile.open(fileobj=io.BytesIO(git("archive", commit))) as archive:
-                archive.extractall(place, filter="data")
+            try:
+                with tarfile.open(fileobj=io.BytesIO(git("archive", commit))) as archive:
+                    archive.extractall(place, filter="data")
+            except (OSError, tarfile.TarError) as problem:
+                refuse(f"Cannot unpack {commit}: {problem}")
         if not (places[0] / COLLECTOR).is_file():
             refuse("The reference cannot judge a candidate yet")
         return subprocess.run([sys.executable, "-B", places[0] / COLLECTOR, *places, *commits], cwd=temp).returncode

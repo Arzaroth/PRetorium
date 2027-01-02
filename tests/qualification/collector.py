@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 COLLECTOR = "reference-collector"
+LIMIT = 1 << 24
 
 
 @dataclass
@@ -53,7 +55,10 @@ class Jail:
         places = {Path(path).resolve().parent for path in [*found, sys.executable]}
         private = [place for place in places if place.is_relative_to(Path.home())]
         self.path = ":".join([*map(str, sorted(private)), "/usr/local/bin", "/usr/bin", "/bin"])
-        shown = {place.parent if place.name in ("bin", ".mise-bins") else place for place in private}
+        shared = {Path.home(), Path.home() / ".local"}
+        shown = {place.parent if place.name in ("bin", ".mise-bins") and place.parent not in shared else place for place in private}
+        if shown & shared:
+            raise Unusable("A tool lies next to private files. Move it to a folder of its own")
         self.mounts = [word for place in [*sorted(shown), *readable, work] for word in ("--ro-bind", place, place)]
 
     def run(self, command, cwd, *, write=(), network=False, env=None, text="", path=(), limit=1800):
@@ -75,6 +80,17 @@ class Jail:
             return subprocess.CompletedProcess(command, 124, "", "The command took too long")
 
 
+def answer(path):
+    """Read what a candidate left behind, which may be anything."""
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+            if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                return json.loads(file.read(LIMIT))
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
 def digest(*paths):
     found = hashlib.sha256()
     for path in paths:
@@ -89,13 +105,19 @@ class Collector:
         self.jail = Jail(work, reference.TOOLS, trusted, candidate)
         self.trial = work / "trial"
         shutil.copytree(candidate, self.trial, symlinks=True)
-        for name in reference.PROTECTED:
-            self.replace(name)
+        self.restore()
         self.programs = work / "programs"
         self.judge = self.build(trusted, reference.JUDGE, work / "judge")
 
+    def restore(self):
+        """Put the reference's tests and rules in place of the candidate's."""
+        for name in reference.PROTECTED:
+            self.replace(name)
+
     def replace(self, name):
         target = self.trial / name
+        if not target.parent.resolve().is_relative_to(self.trial.resolve()):
+            raise Unusable(f"{name} leads out of the candidate")
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
         else:
@@ -134,10 +156,8 @@ class Collector:
             output = Path(folder) / "names"
             command = [self.python, "-B", HERE / "runner.py", tree / suite["tests"], "list", output]
             done = self.jail.run(command, tree, write=[folder], env=self.settings(suite, folder))
-            try:
-                return [str(name) for name in json.loads(output.read_text())]
-            except (OSError, ValueError, TypeError):
-                return done.stderr
+            names = answer(output)
+        return [str(name) for name in names] if isinstance(names, list) else done.stderr
 
     def settings(self, suite, folder):
         found = {name: value.format(programs=self.programs, folder=folder) for name, value in suite.get("env", {}).items()}
@@ -148,10 +168,8 @@ class Collector:
             output = Path(folder) / "outcomes"
             command = [self.python, "-B", HERE / "runner.py", self.trial / suite["tests"], "run", output, name]
             done = self.jail.run(command, self.trial, write=[folder], env=self.settings(suite, folder))
-            try:
-                return json.loads(output.read_text())
-            except (OSError, ValueError):
-                return {"outcomes": {name: "failed"}, "problems": [f"The tests stopped: {done.stderr[-2000:]}"]}
+            found = answer(output)
+        return found or {"outcomes": {name: "failed"}, "problems": [f"The tests stopped: {done.stderr[-2000:]}"]}
 
     def interpreter(self, suite):
         """A Python with the packages that the reference's tests need."""
@@ -247,6 +265,7 @@ class Collector:
     def decide(self):
         for name in reference.PROGRAMS:
             self.build(self.trial, name, self.programs)
+        self.restore()
         checks = [self.checker(checker) for checker in reference.CHECKERS]
         checks += [self.tested(suite) for suite in reference.SUITES]
         fine = all(check.get("qualified") or check.get("accepted") for check in checks)
@@ -256,7 +275,7 @@ class Collector:
 def main(trusted, candidate, work, *commits):
     try:
         found = Collector(Path(trusted), Path(candidate), dict(zip(("reference", "candidate"), commits)), Path(work)).decide()
-    except Unusable as problem:
+    except (Unusable, OSError) as problem:
         print(problem, file=sys.stderr)
         return 2
     print(json.dumps(found, indent=2))
