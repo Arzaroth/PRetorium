@@ -53,16 +53,10 @@ def process(path):
                 child.kill()
 
 
-def invoke(op, api=None, handlers=None, **data):
-    actions = {"digest": digest}
-    if api is not None:
-        data.update(policy=vars(api.policy), fingerprint=api.policy.fingerprint)
-        actions["read"] = api.read
-    actions.update(handlers or {})
-    path, _ = executable()
+def converse(path, request, answer):
     with process(path) as child:
         assert child.stdin and child.stdout
-        reply = dict(data, op=op)
+        reply = request
         while True:
             child.stdin.write(json.dumps(reply, allow_nan=False).encode() + b"\n")
             child.stdin.flush()
@@ -78,13 +72,29 @@ def invoke(op, api=None, handlers=None, **data):
                 if child.wait():
                     raise Stop("Blood engine exited unsuccessfully")
                 return args
-            try:
-                reply = {"ok": actions[action](*args)}
-            except (Stop, Retry) as exc:
-                kind = {Retry: "retry", Refused: "refused"}.get(type(exc), "stop")
-                reply = {"error": str(exc), "kind": kind}
-            except Exception as exc:
-                reply = {
-                    "error": "Integration error: " + type(exc).__name__,
-                    "kind": "stop",
-                }
+            reply = answer(action, args)
+
+
+def failure(error):
+    return {Retry: "retry", Refused: "refused"}.get(type(error), "stop")
+
+
+def invoke(op, api=None, handlers=None, **data):
+    actions = {"digest": digest}
+    if api is not None:
+        data.update(policy=vars(api.policy), fingerprint=api.policy.fingerprint)
+        actions["read"] = api.read
+    actions.update(handlers or {})
+
+    def answer(action, args):
+        try:
+            return {"ok": actions[action](*args)}
+        except (Stop, Retry) as exc:
+            return {"error": str(exc), "kind": failure(exc)}
+        except Exception as exc:
+            return {
+                "error": "Integration error: " + type(exc).__name__,
+                "kind": "stop",
+            }
+
+    return converse(executable()[0], dict(data, op=op), answer)
