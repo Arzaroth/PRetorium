@@ -1,0 +1,38 @@
+# Review evidence fixtures
+
+These synthetic cases define when a hosted review counts and what it costs.
+Write the expected result from the [review matrix](../../brain/migration.md#m0---freeze-and-capture),
+never from what a reader returns.
+
+| File | Contents |
+| --- | --- |
+| [evidence.json](evidence.json) | Statuses and comments on a PR, the executions behind them and the expected reading. Every case runs under both published reviewer names. |
+| [attempts.json](attempts.json) | Earlier results on a PR and what the next request may run. |
+| [sources.json](sources.json) | The frozen revisions of the two readers and the publisher. |
+| [observed.json](observed.json) | What those revisions did. Written by the replay, never by hand. |
+| [differences.json](differences.json) | Each disagreement with the expected result, its cause and the intended change. |
+
+In a case, `executions` is the true history. `recognized` asks whether the
+evidence is genuine, current and complete. `eligible` asks whether it
+satisfies the review requirement once every other merge gate has passed.
+Findings do not change either answer. Open discussions, consent and CI are
+separate gates. `attempts_used` counts model executions, including failures.
+Values such as `$HEAD` resolve from the `values` table. Statuses are
+listed newest first, as GitHub returns them.
+
+Run `mise run replay` to fetch the frozen revisions into a temporary directory
+and repeat the comparison. It needs public network access and no credentials.
+The readers receive recorded forge responses. The publisher also has to
+reproduce the report text in the fixtures exactly. Add `--write` to record a
+change in observed.json, then explain any new difference.
+
+## Limits
+
+- The replay calls the publisher's reservation, planning and report code.
+  [The probe](../../tests/contracts/probe.blood) repeats the ledger writes around
+  them because the original needs a live forge.
+- The marker holds a repository name without its owner or forge. No comment
+  can show that a report belongs to this repository and not to another with the same name.
+  The versioned record has to carry both.
+- The publisher replaces its first report with the delta. Only a separate
+  record of reviewed ranges can prove that the delta starts at a reviewed commit.

@@ -1,0 +1,1387 @@
+{
+  "version": 1,
+  "subject": {
+    "forge": "github.com",
+    "repository_id": 1,
+    "repository": "example-owner/example",
+    "pull_request": 1,
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "values": {
+    "$HEAD": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "$PREVIOUS": "1111111111111111111111111111111111111111",
+    "$NEXT": "cccccccccccccccccccccccccccccccccccccccc",
+    "$PUBLISHER": "example-reviewer[bot]",
+    "$CONTRIBUTOR": "example-contributor",
+    "$LINK": "https://github.com/example-owner/example/pull/1/artifacts/9"
+  },
+  "reviewer_names": [
+    "sOCRates",
+    "Open Code Review"
+  ],
+  "cases": [
+    {
+      "id": "full-review",
+      "why": "A successful full review of the current head under either published name.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [],
+        "absent": []
+      }
+    },
+    {
+      "id": "full-review-findings",
+      "why": "Findings do not invalidate the evidence. Discussions and consent are separate gates.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "High-priority findings · 3 reviewed · 1 excluded · 1 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · High-priority findings",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "1 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<details><summary>Findings outside inline comments</summary>\n\n    high · src/queue.py:4\n    A lost reply is retried without a read.\n\n</details>"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "findings",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [
+          {
+            "severity": "high",
+            "path": "src/queue.py",
+            "start_line": 4,
+            "content": "A lost reply is retried without a read.",
+            "state": "New"
+          }
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "finding-quotes-old-name",
+      "why": "A finding quotes the old heading. The quote neither grants nor removes recognition.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "Findings to review · 3 reviewed · 1 excluded · 1 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · Findings to review",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "1 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<details><summary>Findings outside inline comments</summary>\n\n    low · docs/review.md:8\n    The page still says:\n    ### Open Code Review · No findings reported\n\n</details>"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "findings",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [
+          {
+            "severity": "low",
+            "path": "docs/review.md",
+            "start_line": 8,
+            "content": "The page still says:\n### Open Code Review · No findings reported",
+            "state": "New"
+          }
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "finding-quotes-skip",
+      "why": "A finding quotes the skip notice. The review still ran.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "Findings to review · 3 reviewed · 1 excluded · 1 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · Findings to review",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "1 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)",
+            "<details><summary>Findings outside inline comments</summary>\n\n    low · src/report.py:8\n    The text \"Review skipped\" is never shown.\n\n</details>"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "findings",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [
+          {
+            "severity": "low",
+            "path": "src/report.py",
+            "start_line": 8,
+            "content": "The text \"Review skipped\" is never shown.",
+            "state": "New"
+          }
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "full-review-last-attempt",
+      "why": "The first execution failed without a report. The second reviewed the full range and leaves no follow-up.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        },
+        {
+          "context": "OCR / review",
+          "state": "error",
+          "description": "Not reviewed · The model backend did not respond"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · No follow-up remains for this PR.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "failed"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [],
+        "absent": [],
+        "last": true
+      }
+    },
+    {
+      "id": "delta-review",
+      "why": "The second execution covers only the commits after the reviewed ancestor.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No new blockers in follow-up · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · No new blockers in follow-up",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "delta",
+          "outcome": "published",
+          "start": "$PREVIOUS"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [],
+        "absent": [],
+        "previous": "$PREVIOUS"
+      }
+    },
+    {
+      "id": "delta-review-findings",
+      "why": "A delta can report blockers without claiming that earlier findings were checked.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "New blockers in follow-up · 3 reviewed · 1 excluded · 1 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · New blockers in follow-up",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "1 new · 0 recurring · 0 no longer reported",
+            "[Open the review artifact]($LINK)",
+            "<details><summary>Findings outside inline comments</summary>\n\n    high · src/queue.py:4\n    A lost reply is retried without a read.\n\n</details>"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "delta",
+          "outcome": "published",
+          "start": "$PREVIOUS"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "delta",
+        "range": [
+          "$PREVIOUS",
+          "$HEAD"
+        ],
+        "outcome": "findings",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": true
+      },
+      "report": {
+        "files": 3,
+        "excluded": 1,
+        "comments": [
+          {
+            "severity": "high",
+            "path": "src/queue.py",
+            "start_line": 4,
+            "content": "A lost reply is retried without a read.",
+            "state": "New"
+          }
+        ],
+        "absent": [],
+        "previous": "$PREVIOUS"
+      }
+    },
+    {
+      "id": "replayed-event",
+      "why": "One execution delivered twice counts once.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        },
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        },
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        },
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": true,
+        "scope": "full",
+        "range": [
+          null,
+          "$HEAD"
+        ],
+        "outcome": "clear",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": true
+      }
+    },
+    {
+      "id": "delta-unknown-ancestor",
+      "why": "The delta starts at a commit that no published review covers.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No new blockers in follow-up · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Final review (2/2) · $PREVIOUS12..$HEAD12 only. Earlier findings were not rechecked.",
+            "### $REVIEWER · No new blockers in follow-up",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "failed"
+        },
+        {
+          "id": "run-2",
+          "commit": "$HEAD",
+          "scope": "delta",
+          "outcome": "published",
+          "start": "$PREVIOUS"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "uncovered-range",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": false
+      }
+    },
+    {
+      "id": "heading-only-in-quote",
+      "why": "The publisher's own comment quotes a report but is not one.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Release note draft",
+            "    ### $REVIEWER · No findings reported"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-report",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "copied-by-contributor",
+      "why": "Another account copies a complete report.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ],
+          "author": "$CONTRIBUTOR"
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "untrusted-author",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "status-by-contributor",
+      "why": "The report is genuine but another account wrote the newest status.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings",
+          "creator": "$CONTRIBUTOR"
+        },
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "untrusted-status",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "wrong-repository",
+      "why": "The marker names another repository.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 other 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "wrong-subject",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "wrong-pull-request",
+      "why": "The marker names another PR.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 2 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "wrong-subject",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "previous-head",
+      "why": "The report and status both belong to the previous head.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings",
+          "commit": "$PREVIOUS"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $PREVIOUS -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$PREVIOUS12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "stale",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "previous-head-new-status",
+      "why": "A successful status on the new head cannot revive the old report.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $PREVIOUS -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$PREVIOUS12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "stale",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "head-moved",
+      "why": "A push lands while the evidence is being read.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "stale",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      },
+      "head_after_read": "$NEXT"
+    },
+    {
+      "id": "marker-unclosed",
+      "why": "The marker never closes.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-marker",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "marker-trailing-text",
+      "why": "Text follows the marker on its line.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD --> approved",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-marker",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "marker-not-first",
+      "why": "The marker appears below other text.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "Copied from the review below.",
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "malformed-marker",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "truncated-report",
+      "why": "The report stops after its heading.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "incomplete"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "incomplete",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "counts-disagree",
+      "why": "The status and the report count different findings.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "Findings to review · 3 reviewed · 1 excluded · 2 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "conflicting",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "reports-disagree",
+      "why": "Two reports for one head reach different results.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        },
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · High-priority findings",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "1 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "conflicting",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "status-without-report",
+      "why": "A green status has no report behind it.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "incomplete"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "missing",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "report-without-status",
+      "why": "A report has no status on the head.",
+      "statuses": [],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "missing",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "status-pending",
+      "why": "Publication has not finished.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "pending",
+          "description": "Reviewing"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "incomplete",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "status-failed-later",
+      "why": "A failure follows the earlier success on the same head.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "error",
+          "description": "Review or publication incomplete"
+        },
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No findings reported · 3 reviewed · 1 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No findings reported",
+            "`$HEAD12` · 3 reviewed · 1 excluded",
+            "0 new · 0 recurring · 0 no longer reported",
+            "Behavior analysis unavailable. Findings are independent of this step.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "published"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "failed",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "execution-failed",
+      "why": "The worker failed and published no review. The execution still counts.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "error",
+          "description": "Not reviewed · The model backend did not respond"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-notice-v1 example 1 -->",
+            "### $REVIEWER · Not reviewed",
+            "`$HEAD12` · The model backend did not respond",
+            "The second and final attempt runs on this commit at the next scan."
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$HEAD",
+          "scope": "full",
+          "outcome": "failed"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "failed",
+        "attempts_used": 1,
+        "attempts_left": 1,
+        "eligible": false
+      }
+    },
+    {
+      "id": "attempts-exhausted",
+      "why": "Two executions failed. A third is refused and the review stays missing.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "error",
+          "description": "Not reviewed · No attempts remain"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-notice-v1 example 1 -->",
+            "### $REVIEWER · Not reviewed",
+            "`$HEAD12` · The review worker failed",
+            "No model review attempts remain for this PR. New commits only get Git evidence."
+          ]
+        }
+      ],
+      "executions": [
+        {
+          "id": "run-1",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "failed"
+        },
+        {
+          "id": "run-2",
+          "commit": "$PREVIOUS",
+          "scope": "full",
+          "outcome": "failed"
+        }
+      ],
+      "expect": {
+        "recognized": false,
+        "reason": "missing",
+        "attempts_used": 2,
+        "attempts_left": 0,
+        "eligible": false
+      }
+    },
+    {
+      "id": "too-many-files",
+      "why": "The size check refused the PR before a model ran.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "error",
+          "description": "Not reviewed · 31 reviewable files, limit 30"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-notice-v1 example 1 -->",
+            "### $REVIEWER · Not reviewed",
+            "`$HEAD12` · 31 reviewable files, limit 30",
+            "No review attempt was used. If possible, split this PR into smaller ones that can be reviewed on their own. A new commit or base is checked again."
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "refused",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "baseline-only",
+      "why": "The managed files match the baseline. No model review ran.",
+      "statuses": [],
+      "comments": [],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "missing",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "skipped-by-author",
+      "why": "The description asked the reviewer to skip.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "Skipped by the PR description"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-notice-v1 example 1 -->",
+            "`$HEAD12` · Model review skipped by the PR description."
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "skipped",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      }
+    },
+    {
+      "id": "no-supported-files",
+      "why": "The review selected no files. Green means zero work here.",
+      "statuses": [
+        {
+          "context": "OCR / review",
+          "state": "success",
+          "description": "No supported files · 0 reviewed · 4 excluded · 0 findings"
+        }
+      ],
+      "comments": [
+        {
+          "body": [
+            "<!-- ocr-v1 example 1 $HEAD -->",
+            "Initial review · One follow-up available on new commits.",
+            "### $REVIEWER · No supported files",
+            "`$HEAD12` · 0 reviewed · 4 excluded",
+            "Review skipped. No supported files.",
+            "[Open the review artifact]($LINK)"
+          ]
+        }
+      ],
+      "executions": [],
+      "expect": {
+        "recognized": false,
+        "reason": "empty",
+        "attempts_used": 0,
+        "attempts_left": 2,
+        "eligible": false
+      },
+      "report": {
+        "files": 0,
+        "excluded": 4,
+        "comments": [],
+        "absent": [],
+        "skipped": true
+      }
+    }
+  ]
+}

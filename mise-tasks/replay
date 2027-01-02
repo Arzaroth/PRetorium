@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Replay the review fixtures through the frozen upstream programs"
+set -euo pipefail
+exec python3 -B tests/contracts/replay.py "$@"
