@@ -138,7 +138,8 @@ print(answer["text"] if "text" in answer else json.dumps(answer["ok"]))
         for turn in self.root.glob("turn *"):
             turn.unlink()
         result = self.ours(*args)
-        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        if code is not None:
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         if error is not None:
             self.assertEqual(result.stderr, error and error + "\n")
         return result.stdout

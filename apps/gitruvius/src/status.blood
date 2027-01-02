@@ -1,0 +1,139 @@
+namespace gitruvius
+
+/// One thing a revision needs. `state` is met, waiting, defect, decision, required or unknown, and `who` can change it.
+@derive(std.Json)
+priv struct Need { step: str, state: str, reason: str = "", who: str = "", command: str = "" }
+
+@derive(std.Json)
+priv struct Standing { version: u64, subject: str, head: str, base: str, state: str, ready: bool, next: str, steps: Vec<Need> }
+
+priv fn met(step: str) -> Need { Need { step: step.clone(), state: "met" } }
+
+priv fn lacking(step: str, state: str, who: str, reason: str, command: str) -> Need {
+    Need { step: step.clone(), state: state.clone(), reason: reason.clone(), who: who.clone(), command: command.clone() }
+}
+
+/// Names the first step that somebody can act on, or else the first that only takes time.
+priv fn next_step(steps: Vec<Need>) -> str {
+    for step in steps { if step.state != "met" && step.state != "waiting" { return step.step.clone() } }
+    for step in steps { if step.state == "waiting" { return step.step.clone() } }
+    ""
+}
+
+priv fn standing(found: Standing) -> Report { answered("${std.json.encode_pretty(found)}\n", found.ready) }
+
+/// A value as one word of a shell command.
+priv fn shell(text: str) -> str { if plain_part(text) { text.clone() } else { "'${text.replace("'", "'\\''")}'" } }
+
+/// What the forge itself still asks for, in its own word.
+priv fn forge_step(word: str, held: bool, pull: str) -> Need {
+    let fine: Vec<str> = ["clean", "has_hooks", "unstable", "mergeable"]
+    let busy: Vec<str> = ["unknown", "unchecked", "checking", "preparing", "approvals_syncing"]
+    if fine.contains(word) { return met("rules") }
+    if busy.contains(word) { return lacking("rules", "waiting", "forge", "The forge has not worked out yet whether it allows the merge", "gitruvius pr show $pull") }
+    if word == "behind" || word == "need_rebase" { return lacking("rules", "defect", "author", "The branch has to contain the newest commit of its base", "gitruvius pr rebase $pull") }
+    if held { return lacking("rules", "waiting", "author", "The forge refuses the merge until the steps above are done: $word", "") }
+    lacking("rules", "decision", "operator", "The forge refuses the merge. An approval or another rule is missing: $word", "gitruvius pr approvals $pull")
+}
+
+priv fn check_step(ci: str, pull: str, own: str) -> Need {
+    let bad: Vec<str> = ["failure", "error", "failed", "canceled"]
+    if ci == "success" { met("checks") }
+    else if bad.contains(ci) { lacking("checks", "defect", "author", "A check failed", "") }
+    else if ci == "none" { lacking("checks", "unknown", "operator", "No check ran for this head", "") }
+    else if ci == "manual" || ci == "skipped" { lacking("checks", "decision", "operator", "The checks wait for somebody to start them", "") }
+    else { lacking("checks", "waiting", "forge", "The checks are not finished", "gitruvius pr status $pull$own") }
+}
+
+priv fn review_step(call: Call, head: str, pull: str, own: str) -> Need needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let found = review_evidence(call)?
+    let lines = found.text.split("\n")
+    require(lines[0] == "head=$head", "The PR changed while it was read. Try again")?
+    let reason = ""
+    for line in lines { reason = after(line, "reason=") ?? reason }
+    let command = "gitruvius review evidence $pull$own"
+    match found.code {
+        0 => met("review")
+        1 => lacking("review", "defect", "author", "The review of this head has findings", command)
+        3 => lacking("review", "decision", "operator", "The author skipped the review", command)
+        _ => if reason == "incomplete" { lacking("review", "waiting", "reviewer", "The review of this head is not finished", command) }
+            else { lacking("review", "decision", "operator", "There is no usable review of this head: $reason", command) }
+    }
+}
+
+/// Says what a PR still needs before it can be merged and who can do it. It only reads, and being ready is no consent.
+priv fn pull_status(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Problem } {
+    let number = pull_number(call)?
+    let forge = forge_at(call, whole_address(option(call, "--repo"))?)?
+    let place = "${forge.name}/${forge.path}"
+    let pull = "$number --repo $place"
+    for name in ["--forge", "--as"] { if !option(call, name).is_empty() { pull.push(" $name ${shell(option(call, name))}") } }
+    let publisher = option(call, "--publisher")
+    let own = if publisher.is_empty() { "" } else { " --publisher ${shell(publisher)}" }
+    let state: Map<str, str> = Map.new()
+    for (key, value) in facts(forge, number)? { state.insert(key.clone(), value.clone()) }
+    let head = fact(state, "head")
+    let out = Standing { version: 1, subject: "$place#$number", head: head.clone(), base: fact(state, "base_sha"), state: fact(state, "state"), ready: false, next: "", steps: [] }
+    if out.state == "merged" { return answered("${std.json.encode_pretty(out)}\n", true) }
+    if out.state != "open" {
+        out.steps.push(lacking("open", "decision", "operator", "The PR is closed", ""))
+        out.next = "open"
+        return standing(out)
+    }
+    let mergeable = fact(state, "mergeable")
+    out.steps.push(if fact(state, "draft") == "true" { lacking("draft", "decision", "author", "The PR is a draft", "") } else { met("draft") })
+    out.steps.push(if mergeable == "conflict" { lacking("conflicts", "defect", "author", "The branch conflicts with its base", "") }
+        else if mergeable == "unknown" { lacking("conflicts", "waiting", "forge", "The forge has not worked out yet whether the branch conflicts with its base", "gitruvius pr status $pull$own") }
+        else { met("conflicts") })
+    out.steps.push(check_step(fact(state, "ci"), pull, own))
+    let threads = fact(state, "unresolved")
+    out.steps.push(if threads == "0" { met("threads") } else { lacking("threads", "defect", "author", "Review threads without an answer that settles them: $threads", "gitruvius pr threads $pull --unresolved") })
+    if !publisher.is_empty() {
+        out.steps.push(review_step(call, head, pull, own)?)
+        for (key, value) in facts(forge, number)? { require(value == fact(state, key), "The PR changed while it was read. Try again")? }
+    }
+    let held = out.steps.any({ step => step.state != "met" })
+    out.steps.push(forge_step(fact(state, "merge_state"), held, pull))
+    out.ready = !out.steps.any({ step => step.state != "met" })
+    if out.ready { out.steps.push(lacking("merge", "decision", "operator", "Nothing else is missing. Merging this head needs explicit consent", "gitruvius pr merge $pull --head $head")) }
+    out.next = next_step(out.steps)
+    standing(out)
+}
+
+/// The result of a check that ran just now.
+priv fn judged(step: str, found: Result<Report, Problem>, command: str) -> Need {
+    let why = match found { .Ok(report) => if report.code == 0 { "" } else if report.failure.is_empty() { "It failed" } else { report.failure.clone() }, .Err(trouble) => trouble.message.clone() }
+    if why.is_empty() { met(step) } else { lacking(step, "defect", "author", why, command) }
+}
+
+priv fn baseline_report() -> Report needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    baseline_check()?
+    plain("")
+}
+
+priv fn comparison_step(base: str, head: str, span: str) -> Need needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let told = measured(["scope", base.clone(), head.clone()]) catch { Problem { message, .. } => return lacking("comparison", "unknown", "author", message, "gitruvius evidence scope $span") }
+    let found = std.json.decode<Scoped>(told.text) catch { std.json.Bad { .. } => return lacking("comparison", "unknown", "author", "${told.by} gave an unreadable answer", "gitruvius evidence scope $span") }
+    if !found.run { return met("comparison") }
+    lacking("comparison", "required", "author", "This change can affect the workload. No record of a comparison is kept", "gitruvius evidence compare $span")
+}
+
+/// Says what the checked out revision still needs before it is submitted. It runs the checks that only read.
+priv fn local_status(base: str) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let head = git(["rev-parse", "--verify", "HEAD^{commit}"])?.trim().clone()
+    let start = if base.is_empty() { "" } else { git(["rev-parse", "--verify", "--end-of-options", "$base^{commit}"])?.trim().clone() }
+    let place = git(["rev-parse", "--show-toplevel"])?.trim().clone()
+    let dirty = !git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"])?.is_empty()
+    let option = if start.is_empty() { "" } else { " --base $start" }
+    let out = Standing { version: 1, subject: place, head: head.clone(), base: start.clone(), state: "local", ready: false, next: "", steps: [] }
+    out.steps.push(if dirty { lacking("commit", "defect", "author", "Uncommitted changes do not belong to this revision", "git status") } else { met("commit") })
+    out.steps.push(judged("baseline", try baseline_report(), "gitruvius baseline check"))
+    out.steps.push(judged("decisions", try decisions("check", "", start), "gitruvius decisions check$option"))
+    out.steps.push(judged("handbook", try brain_check(start, false), "gitruvius brain check$option"))
+    out.steps.push(lacking("security", "required", "author", "No record of a scan is kept", "gitruvius security scan$option"))
+    if start.is_empty() { out.steps.push(lacking("comparison", "unknown", "author", "Without a base nobody knows what changed", "gitruvius status --base REF")) }
+    else if regular(".repo/scenario.py") { out.steps.push(comparison_step(start, head, "--base $start --head $head")) }
+    else { out.steps.push(met("comparison")) }
+    out.next = next_step(out.steps)
+    plain("${std.json.encode_pretty(out)}\n")
+}

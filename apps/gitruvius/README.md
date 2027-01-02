@@ -8,6 +8,7 @@ Repositories keep using their own copies of the scripts until the cutover.
 
 | Command | What it does |
 | --- | --- |
+| `gitruvius status [--base REF]` | Says in JSON what the checked out revision still has to prove before it is submitted. |
 | `gitruvius decisions new SLUG [--adr]` | Creates a decision record to fill in and prints its path. |
 | `gitruvius decisions index` | Lists the records by date. |
 | `gitruvius decisions why TEXT` | Prints the records for a path, a term or an ID. |
@@ -36,6 +37,7 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius forge squash restore [--repo REPOSITORY]` | Puts every changed project back, or the named one. |
 | `gitruvius forge squash pending` | Lists the projects to put back and fails if there are any. |
 | `gitruvius pr find BRANCH [--repo REPOSITORY]` | Prints the number of the open PR for a branch. |
+| `gitruvius pr status NUMBER --repo REPOSITORY [--publisher ACCOUNT]` | Says in JSON what a PR still needs before it can be merged. Exits with 0 once nothing is missing. |
 | `gitruvius pr show NUMBER --repo REPOSITORY` | Prints the state, head, checks and thread counts as `key=value` lines. |
 | `gitruvius pr threads NUMBER --repo REPOSITORY [--unresolved]` | Prints each review thread as one JSON line. |
 | `gitruvius pr reviews NUMBER --repo REPOSITORY` | Prints the reviews and comments as JSON lines, oldest first. |
@@ -59,6 +61,12 @@ Repositories keep using their own copies of the scripts until the cutover.
 | `gitruvius pr merge NUMBER --head COMMIT --repo REPOSITORY [--squash] [--keep-branch]` | Merges exactly that commit and deletes its branch. |
 | `gitruvius pr rebase NUMBER --repo REPOSITORY` | Asks the forge to update the branch. |
 | `gitruvius pr refresh-diff NUMBER --repo REPOSITORY` | Closes and opens a GitLab merge request again so that it computes the diff. |
+
+Both `status` commands list one entry in `steps` for everything a revision needs. `state` is `met`, `waiting`, `defect`,
+`decision` for something a person has to decide, `required` for a check that keeps no record, or `unknown`. `who` can change
+it, `reason` says why it is open and `command` is the next command to run, if Gitruvius has one. `next` names the step
+to take first. Neither command changes anything. `ready` is no consent to merge. The hosted review only counts
+if `--publisher` names the account that posts it.
 
 `review evidence` reads the newest review that `ACCOUNT` published on GitHub and starts none. `result` is `clear`,
 `findings`, `incomplete` with a reason, or `skipped` if the review had no file to read. The exit statuses are 0, 1, 2

@@ -33,7 +33,8 @@ Expose structured status alongside the human explanation. Include the revision,
 missing or stale evidence, reason, next permitted action and who can take it.
 Distinguish waiting for CI, a reproducible defect, a decision requiring an
 operator and an unknown write outcome. Avoid making agents parse PR comments
-or reconstruct eligibility from a sequence of shell commands.
+or reconstruct eligibility from a sequence of shell commands. [Gitruvius](../../apps/gitruvius/README.md)
+already answers this way for a checkout and for a PR.
 
 ## Preserve intent across PRs
 
