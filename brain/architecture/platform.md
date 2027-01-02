@@ -79,7 +79,8 @@ an immediate successful exit. Require the reference harness to observe the
 expected fixture outcomes, including rejection of a known bad input. A
 check name, an exit code or a candidate-supplied count alone cannot pass.
 
-This is a target design. PRetorium has no deployed checker of its own today.
+This is a target design. [TarsCI](../../apps/tarsci/README.md) can already judge a plan, a result
+or a proposed checker, but no required check uses it.
 Enrolling a service, promoting a build and changing merge policy each require
 separate authorization.
 

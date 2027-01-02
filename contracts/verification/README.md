@@ -1,8 +1,9 @@
 # Verification fixtures
 
-These cases define TarsCI's answers before any selection or reuse code exists.
+These cases define TarsCI's answers. They were written before its code.
 The [verification contract](../../brain/architecture/verification.md) gives the
-reasons. All names and digests are synthetic.
+reasons. All names and digests are synthetic. [TarsCI](../../apps/tarsci/README.md) returns
+the expected answer in every case.
 
 | File | Question |
 | --- | --- |

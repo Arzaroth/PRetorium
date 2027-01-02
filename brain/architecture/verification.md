@@ -103,6 +103,7 @@ further write. A speculative preview cannot authorize integration.
 
 ## Sources
 
+- [TarsCI commands](../../apps/tarsci/README.md) that exist today
 - [Expected answers](../../contracts/verification/README.md) for selection, results and checker qualification
 - [Candidate evidence decision](../decisions/DEC-20261231-229250-candidate-evidence.md) and [fixture matrix](../migration.md)
 - [TarsCI decision](../decisions/DEC-20270102-bff0c0-tarsci.md) and [trusted checker rehearsal](platform.md#how-pretorium-checks-itself)

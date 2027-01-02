@@ -9,6 +9,7 @@
 - [When does a review count, and what does it cost?](../contracts/review/README.md)
 - [Which commands will Gitruvius offer, and when must they refuse?](../contracts/operations/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
+- [What can TarsCI answer today?](../apps/tarsci/README.md)
 - [Which cases must TarsCI get right?](../contracts/verification/README.md)
 - [Which results can TarsCI reuse and what must run again?](architecture/verification.md#reuse-a-result)
 - [What do I need to test or accept before a GitHub Release?](architecture/acceptance.md)
