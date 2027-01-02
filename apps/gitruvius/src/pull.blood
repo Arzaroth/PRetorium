@@ -1,0 +1,271 @@
+namespace gitruvius
+
+priv const DETAILS: str = r"query($o:String!,$r:String!,$n:Int!,$t:String,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){number url state isDraft merged mergeable mergeStateStatus headRefName baseRefName headRefOid baseRef{target{oid}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{status conclusion isRequired(pullRequestNumber:$n)} ... on StatusContext{state isRequired(pullRequestNumber:$n)}}}}}}} reviewThreads(first:100,after:$t){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:100){pageInfo{hasNextPage} nodes{author{__typename login} body url}}}}}}}"
+
+priv const ROLLUP: str = "statusCheckRollup.contexts"
+
+/// A GitHub PR with every review thread and every check of its head.
+priv struct Pull { facts: std.json.Value, rollup: std.json.Value, threads: Vec<std.json.Value>, checks: Vec<std.json.Value> }
+
+priv fn pull(forge: Forge, number: str) -> Pull needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let (owner, name) = (forge.path.split("/")[0].clone(), forge.path.split("/")[1].clone())
+    let out = Pull { facts: .Null, rollup: .Null, threads: [], checks: [] }
+    let after_thread = ""
+    let after_check = ""
+    let (more_threads, more_checks) = (true, true)
+    while more_threads || more_checks {
+        let args: Vec<str> = ["graphql", "-f", "query=$DETAILS", "-f", "o=$owner", "-f", "r=$name", "-F", "n=$number"]
+        if !after_thread.is_empty() { args.append_move(["-f", "t=$after_thread"]) }
+        if !after_check.is_empty() { args.append_move(["-f", "c=$after_check"]) }
+        let found = at(understood(forge, send(forge, args)?)?, "data.repository.pullRequest")
+        require(found.is_object(), "gh gave an unreadable answer")?
+        let commits = rows(at(found, "commits.nodes"))
+        let commit = if commits.is_empty() { std.json.Value.Null } else { at(commits[0], "commit") }
+        if out.facts.is_object() { require(text_of(out.facts, "headRefOid") == text_of(found, "headRefOid"), "The PR changed while it was read. Try again")? }
+        out.facts = found.clone()
+        out.rollup = at(commit, "statusCheckRollup")
+        if more_threads { more_threads = next_page(at(found, "reviewThreads"), mut out.threads, mut after_thread)? }
+        if more_checks { more_checks = next_page(at(commit, ROLLUP), mut out.checks, mut after_check)? }
+    }
+    out
+}
+
+priv fn next_page(listing: std.json.Value, mut out: Vec<std.json.Value>, mut cursor: str) -> bool fails { Problem } {
+    for item in rows(at(listing, "nodes")) { out.push(item.clone()) }
+    if at(listing, "pageInfo.hasNextPage").as_bool() != .Some(true) { return false }
+    let next = display(at(listing, "pageInfo.endCursor"))
+    require(!next.is_empty() && next != cursor, "gh gave an unreadable answer")?
+    cursor = next
+    true
+}
+
+/// Judges the required checks when the base branch requires any, and every check otherwise.
+priv fn checks_state(pull: Pull) -> str {
+    let states: Vec<str> = []
+    for check in pull.checks {
+        if at(check, "isRequired").as_bool() != .Some(true) { continue }
+        let state = if text_of(check, "__typename") != "CheckRun" { text_of(check, "state") }
+            else if text_of(check, "status") == "COMPLETED" { text_of(check, "conclusion") } else { "PENDING" }
+        states.push(state)
+    }
+    if states.is_empty() {
+        let state = lowered(pull.rollup, "state")
+        return if state.is_empty() { "none" } else { state }
+    }
+    let good: Vec<str> = ["SUCCESS", "NEUTRAL", "SKIPPED"]
+    let waiting: Vec<str> = ["PENDING", "EXPECTED"]
+    if states.any({ state => !good.contains(state) && !waiting.contains(state) }) { "failure" }
+    else if states.any({ state => waiting.contains(state) }) { "pending" } else { "success" }
+}
+
+priv fn lowered(value: std.json.Value, key: str) -> str { std.text.ascii_lower_str(text_of(value, key)) }
+
+/// A change as `key=value` lines. Both forges use the same words for the same state.
+priv fn facts(forge: Forge, number: str) -> Vec<(str, str)> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    if forge.host == .GitLab { return merge_request(forge, number)? }
+    let pull = pull(forge, number)?
+    let found = pull.facts
+    let open = pull.threads.filter({ thread => at(thread, "isResolved").as_bool() != .Some(true) }).len()
+    let mergeable = match text_of(found, "mergeable") { "MERGEABLE" => "true", "CONFLICTING" => "conflict", _ => "unknown" }
+    let state = lowered(found, "mergeStateStatus")
+    [
+        ("number", display(at(found, "number"))), ("url", text_of(found, "url")), ("head", text_of(found, "headRefOid")),
+        ("head_branch", text_of(found, "headRefName")), ("base", text_of(found, "baseRefName")),
+        ("state", if at(found, "merged").as_bool() == .Some(true) { "merged" } else { lowered(found, "state") }),
+        ("draft", display(at(found, "isDraft"))), ("base_sha", display(at(found, "baseRef.target.oid"))), ("ci", checks_state(pull)),
+        ("mergeable", mergeable), ("merge_state", if state.is_empty() { "unknown" } else { state }),
+        ("threads_total", "${pull.threads.len()}"), ("unresolved", "$open"),
+    ]
+}
+
+priv fn merge_request(forge: Forge, number: str) -> Vec<(str, str)> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let found = ask(forge, "merge_requests/$number?include_rebase_in_progress=true")?
+    let threads = discussions(forge, number)?
+    let base = text_of(found, "target_branch")
+    let tip = if base.is_empty() { std.json.Value.Null } else { at(ask(forge, "repository/branches/${escaped(base)}")?, "commit.id") }
+    let state = text_of(found, "state")
+    let merge = text_of(found, "detailed_merge_status")
+    let ci = display(at(found, "head_pipeline.status"))
+    let changes = display(at(found, "changes_count"))
+    [
+        ("number", display(at(found, "iid"))), ("url", text_of(found, "web_url")), ("head", text_of(found, "sha")),
+        ("head_branch", text_of(found, "source_branch")), ("base", base), ("base_sha", display(tip)),
+        ("state", if state == "opened" || state == "locked" { "open" } else { state }),
+        ("draft", truth(found, "draft")), ("ci", if ci.is_empty() { "none" } else { ci }),
+        ("mergeable", if truth(found, "has_conflicts") == "true" { "conflict" } else { "${merge == "mergeable"}" }),
+        ("merge_state", if merge.is_empty() { "unknown" } else { merge }),
+        ("rebase_in_progress", truth(found, "rebase_in_progress")), ("merge_error", text_of(found, "merge_error")),
+        ("blocking_discussions_resolved", truth(found, "blocking_discussions_resolved")), ("changes", if changes.is_empty() { "0" } else { changes }),
+        ("threads_total", "${threads.len()}"), ("unresolved", "${threads.filter({ thread => !settled(thread) }).len()}"),
+    ]
+}
+
+priv fn truth(value: std.json.Value, key: str) -> str { "${at(value, key).as_bool() == .Some(true)}" }
+
+/// The notes people wrote in each discussion that can be resolved. A lone command to the
+/// reviewer is no feedback, although GitLab opens a discussion for it.
+priv fn discussions(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    every(forge, "merge_requests/$number/discussions?per_page=100")?.filter({ found =>
+        let notes = spoken(found)
+        notes.any({ note => truth(note, "resolvable") == "true" }) && !(at(notes[0], "position").is_null() && is_command(text_of(notes[0], "body")))
+    })
+}
+
+priv fn spoken(discussion: std.json.Value) -> Vec<std.json.Value> {
+    rows(at(discussion, "notes")).filter({ note => truth(note, "system") == "false" })
+}
+
+priv fn settled(discussion: std.json.Value) -> bool {
+    !spoken(discussion).any({ note => truth(note, "resolvable") == "true" && truth(note, "resolved") == "false" })
+}
+
+priv fn record(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in pairs { out.push(key, value) }
+    out.finish()
+}
+
+priv fn said(text: str) -> std.json.Value { .Str { value: text.clone() } }
+
+priv fn count(number: u64) -> std.json.Value { std.json.Value.from_u64(number) }
+
+priv fn either(first: std.json.Value, second: std.json.Value) -> std.json.Value { if first.is_null() { second.clone() } else { first.clone() } }
+
+priv fn threads(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out: Vec<std.json.Value> = []
+    if forge.host == .GitHub {
+        for thread in pull(forge, number)?.threads {
+            require(truth(at(thread, "comments.pageInfo"), "hasNextPage") == "false", "A thread has more than 100 comments")?
+            let notes = rows(at(thread, "comments.nodes"))
+            let first = if notes.is_empty() { std.json.Value.Null } else { notes[0].clone() }
+            let author = display(at(first, "author.login"))
+            let automatic = display(at(first, "author.__typename")) == "Bot" || is_bot(author)
+            out.push(record([
+                ("id", at(thread, "id")), ("author", said(if author.is_empty() { "?" } else { author })), ("source", said(if automatic { "bot" } else { "human" })),
+                ("file", at(thread, "path")), ("line", either(at(thread, "line"), at(thread, "originalLine"))),
+                ("resolved", at(thread, "isResolved")), ("outdated", at(thread, "isOutdated")), ("url", at(first, "url")),
+                ("replies", count(if notes.is_empty() { 0 } else { notes.len() - 1 })), ("body", said(text_of(first, "body"))), ("thread", replies(notes, "author.login")),
+            ]))
+        }
+        return out
+    }
+    for found in discussions(forge, number)? {
+        let notes = spoken(found)
+        let first = notes[0].clone()
+        let author = display(at(first, "author.username"))
+        let line = at(first, "position.new_line")
+        out.push(record([
+            ("id", at(found, "id")), ("author", said(author)), ("source", said(if is_bot(author) { "bot" } else { "human" })),
+            ("file", either(at(first, "position.new_path"), at(first, "position.old_path"))), ("line", either(line, at(first, "position.old_line"))),
+            ("resolved", .Bool { value: settled(found) }), ("outdated", .Bool { value: line.is_null() }), ("url", .Null),
+            ("replies", count(notes.len() - 1)), ("body", said(text_of(first, "body"))), ("thread", replies(notes, "author.username")),
+        ]))
+    }
+    out
+}
+
+priv fn replies(notes: Vec<std.json.Value>, author: str) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for i in 1..notes.len() { out.push(record([("author", at(notes[i], author)), ("body", said(text_of(notes[i], "body")))])) }
+    .List { items: out.items }
+}
+
+/// What people and reviewers wrote on the change itself, oldest first.
+priv fn remarks(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out: Vec<std.json.Value> = []
+    let github = forge.host == .GitHub
+    let sources: Vec<str> = if github { ["pulls/$number/reviews?per_page=100", "issues/$number/comments?per_page=100"] }
+        else { ["merge_requests/$number/notes?per_page=100&sort=asc&order_by=created_at"] }
+    for source in sources {
+        for note in every(forge, source)? {
+            if truth(note, "system") == "true" || text_of(note, "body").trim().is_empty() { continue }
+            out.push(record([
+                ("id", said(display(at(note, "id")))), ("author", said(display(at(note, if github { "user.login" } else { "author.username" })))),
+                ("created_at", either(at(note, "submitted_at"), at(note, "created_at"))), ("updated_at", at(note, "updated_at")), ("body", at(note, "body")),
+            ]))
+        }
+    }
+    if github { out.sort_by { a, b => text_of(a, "created_at").cmp(text_of(b, "created_at")) } }
+    out
+}
+
+priv fn approvals(forge: Forge, number: str) -> Vec<std.json.Value> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out: Vec<std.json.Value> = []
+    if forge.host == .GitLab {
+        for entry in rows(at(ask(forge, "merge_requests/$number/approvals")?, "approved_by")) {
+            out.push(record([("author", said(display(at(entry, "user.username")))), ("state", said("approved")), ("at", .Null), ("body", said(""))]))
+        }
+        return out
+    }
+    let decisive: Vec<str> = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]
+    for review in every(forge, "pulls/$number/reviews?per_page=100")? {
+        if !decisive.contains(text_of(review, "state")) { continue }
+        out.push(record([
+            ("author", said(display(at(review, "user.login")))), ("state", said(lowered(review, "state"))),
+            ("at", at(review, "submitted_at")), ("body", said(text_of(review, "body"))),
+        ]))
+    }
+    out
+}
+
+priv fn proposed(forge: Forge, branch: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let github = forge.host == .GitHub
+    let query = if github { "pulls?state=open&head=${escaped("${forge.path.split("/")[0]}:$branch")}" }
+        else { "merge_requests?state=opened&source_branch=${escaped(branch)}&per_page=5" }
+    let found = rows(ask(forge, query)?)
+    if found.is_empty() { "" } else { display(at(found[0], if github { "number" } else { "iid" })) }
+}
+
+priv fn description(forge: Forge, number: str) -> str needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    if forge.host == .GitHub { text_of(ask(forge, "pulls/$number")?, "body") } else { text_of(ask(forge, "merge_requests/$number")?, "description") }
+}
+
+/// The statuses of one commit: name, state, description and time.
+priv fn statuses(forge: Forge, commit: str) -> Vec<Status> needs { std.sys.Process, std.sys.Env } fails { Problem } {
+    let out: Vec<Status> = []
+    if forge.host == .GitHub {
+        for found in every(forge, "commits/$commit/statuses?per_page=100")? {
+            out.push(Status { name: text_of(found, "context"), state: text_of(found, "state"), description: text_of(found, "description"), at: display(either(at(found, "updated_at"), at(found, "created_at"))) })
+        }
+        return out
+    }
+    for found in every(forge, "repository/commits/$commit/statuses?all=true&per_page=100")? {
+        let latest = ""
+        for key in ["finished_at", "started_at", "created_at"] { if text_of(found, key) > latest { latest = text_of(found, key) } }
+        out.push(Status { name: text_of(found, "name"), state: text_of(found, "status"), description: text_of(found, "description"), at: latest })
+    }
+    out
+}
+
+priv fn json_lines(found: Vec<std.json.Value>) -> Report {
+    let out = ""
+    for row in found { out.push("${row.encode()}\n") }
+    plain(out)
+}
+
+priv fn fields_of(pairs: Vec<(str, str)>) -> Report {
+    let out = ""
+    for (key, value) in pairs { out.push("$key=$value\n") }
+    plain(out)
+}
+
+/// Answers every `pr` command that only reads.
+priv fn pull_read(call: Call) -> Report needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let action = call.name.split(" ")[1].clone()
+    if action == "find" { return plain("${proposed(forge_of(call)?, call.word)?}\n") }
+    if !digits(call.word) { fail misuse("${call.word} is not a PR number") }
+    if option(call, "--repo").is_empty() { fail misuse("A number is not an address. Name the repository with --repo HOST/OWNER/NAME") }
+    let forge = forge_of(call)?
+    match action {
+        "show" => fields_of(facts(forge, call.word)?)
+        "threads" => {
+            let open = call.options.contains("--unresolved")
+            json_lines(threads(forge, call.word)?.filter({ thread => !open || truth(thread, "resolved") == "false" }))
+        }
+        "reviews" => json_lines(remarks(forge, call.word)?)
+        "outside" => json_lines(outside(remarks(forge, call.word)?, option(call, "--after"))?)
+        "approvals" => json_lines(approvals(forge, call.word)?)
+        "body" => plain(description(forge, call.word)?)
+        _ => reviewer_state(forge, call.word)?
+    }
+}

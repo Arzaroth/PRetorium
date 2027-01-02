@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  baseline sync --from DIRECTORY [--apply] [--adopt] [--group-pr-checks | --no-group-pr-checks]\n  audit INVENTORY... --from DIRECTORY (--root DIRECTORY [--worktree BRANCH] | --remote)\n  brain check [--base REF] [--audit]\n  docs scope | impacted [--since REF | --full]\n  docs markers\n  docs links [--docs FILE]\n  version discover\n  version locations | verify VERSION\n  release preflight TAG\n  release watch TAG [--repo OWNER/NAME] [--timeout S] [--interval S] [--grace S]\n  forge show | credentials [--repo REPOSITORY]\n  pr find BRANCH [--repo REPOSITORY]\n  pr show | reviews | approvals | body | review-status NUMBER --repo REPOSITORY\n  pr threads NUMBER --repo REPOSITORY [--unresolved]\n  pr outside NUMBER --repo REPOSITORY [--after TIME]\nA forge or pr command also takes [--forge github | gitlab] [--as ACCOUNT]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str>, optional: bool = false }
@@ -16,6 +16,10 @@ priv fn shape(name: str) -> Option<Shape> {
         "release watch" => .Some(Shape { words: 1, values: ["--repo", "--timeout", "--interval", "--grace"], flags: [] })
         "baseline sync" => .Some(Shape { words: 0, values: ["--from"], flags: ["--apply", "--adopt", "--group-pr-checks", "--no-group-pr-checks"] })
         "audit" => .Some(Shape { words: 1000, values: ["--from", "--root", "--worktree"], flags: ["--remote"] })
+        "forge show" | "forge credentials" => .Some(Shape { words: 0, values: ["--repo", "--forge", "--as"], flags: [] })
+        "pr threads" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: ["--unresolved"] })
+        "pr outside" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as", "--after"], flags: [] })
+        "pr find" | "pr show" | "pr reviews" | "pr approvals" | "pr body" | "pr review-status" => .Some(Shape { words: 1, values: ["--repo", "--forge", "--as"], flags: [] })
         "docs links" => .Some(Shape { words: 0, values: ["--docs"], flags: [] })
         "decisions index" | "decisions audit" | "baseline check" | "docs markers" | "version discover" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
@@ -114,6 +118,9 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.St
         "version verify" => version_verify(call.word)?
         "release preflight" => release_preflight(call.word)?
         "release watch" => release_watch(call)?
+        "forge show" => forge_show(call)?
+        "forge credentials" => forge_credentials(call)?
+        "pr find" | "pr show" | "pr threads" | "pr reviews" | "pr outside" | "pr approvals" | "pr body" | "pr review-status" => pull_read(call)?
         "baseline check" => { baseline_check()?; plain("") }
         _ => decisions(call.name.split(" ")[1], call.word, base)?
     }
@@ -123,7 +130,7 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.St
 pub fn main() -> u8 {
     provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live } {
         let .Some(wanted) = call(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
-        let report = answer(wanted) catch { Problem { message } => refused("", message) }
+        let report = answer(wanted) catch { Problem { message, code } => Report { text: "", failure: message, code } }
         std.sys.Stdio.write_out(report.text) catch { _ => { std.sys.Stdio.eprintln("Cannot write the answer"); return 1 } }
         if !report.failure.is_empty() { std.sys.Stdio.eprintln(report.failure) }
         report.code

@@ -1,0 +1,144 @@
+namespace gitruvius
+
+priv struct Status { name: str, state: str, description: str, at: str }
+
+priv fn is_bot(login: str) -> bool {
+    let name = std.text.ascii_lower_str(login)
+    name.ends_with("[bot]") || name.ends_with("-bot") || name.contains("coderabbit")
+}
+
+/// Whether the whole comment is a short command to CodeRabbit.
+priv fn is_command(body: str) -> bool {
+    let text = std.text.ascii_lower_str(body.trim())
+    let rest = after(text, "@coderabbitai") ?? after(text, "@coderabbit") ?? return false
+    if rest.is_empty() || !spaced(rest.byte(0)) || rest.len() > 41 { return false }
+    for c in rest.chars() { if !lettered(c) && c != '-' && !std.text.is_whitespace(c) { return false } }
+    true
+}
+
+priv fn moment(text: str) -> Option<std.time.Timestamp> {
+    let found = std.time.parse_rfc3339(text) catch { std.Malformed { .. } => return .None }
+    .Some(found)
+}
+
+priv const PATIENCE: i64 = 1800000000000
+
+/// What CodeRabbit's commit status says about the head. Half an hour without an end means the review died.
+priv fn reviewer_state(forge: Forge, number: str) -> Report needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { Problem } {
+    let head = ""
+    for (key, value) in facts(forge, number)? { if key == "head" { head = value.clone() } }
+    let newest: Option<Status> = .None
+    for found in statuses(forge, head)? {
+        if !std.text.ascii_lower_str(found.name).contains("coderabbit") { continue }
+        if newest is .Some(known) && !later(found.at, known.at) { continue }
+        newest = .Some(found.clone())
+    }
+    let status = newest ?? Status { name: "", state: "none", description: "", at: "" }
+    let state = std.text.ascii_lower_str(status.state)
+    let running = state == "pending" || state == "running"
+    let stuck = false
+    if moment(status.at) is .Some(start) { stuck = running && std.time.between(start, std.sys.Clock.wall()).ns > PATIENCE }
+    fields_of([("sha", head), ("state", state), ("busy", "${running && !stuck}"), ("stuck", "$stuck"), ("description", status.description), ("at", status.at)])
+}
+
+priv fn later(one: str, other: str) -> bool {
+    let .Some(first) = moment(one) else { return false }
+    let .Some(second) = moment(other) else { return true }
+    first > second
+}
+
+/// The findings a review puts in its text because they lie outside the diff. They open no thread.
+priv fn outside(remarks: Vec<std.json.Value>, since: str) -> Vec<std.json.Value> fails { Problem } {
+    if !since.is_empty() { require(moment(since) is .Some(_), "--after needs a time such as 2027-01-02T10:00:00Z")? }
+    let out: Vec<std.json.Value> = []
+    for remark in remarks {
+        if !is_bot(text_of(remark, "author")) { continue }
+        let text = outside_text(text_of(remark, "body"))
+        let when = text_of(remark, "created_at")
+        if text.is_empty() || (!since.is_empty() && !later(when, since)) { continue }
+        out.push(record([("id", at(remark, "id")), ("created_at", at(remark, "created_at")), ("text", said(text))]))
+    }
+    out
+}
+
+/// Where a section such as "Outside diff range comments (3)" starts.
+priv fn outside_start(body: str) -> Option<u64> {
+    let title = "Outside diff range comments"
+    let start: u64 = 0
+    while position(body, title, start) is .Some(found) {
+        start = found + title.len()
+        let i = start
+        while i < body.len() && !word(body, i) {
+            if body.byte(i) == '(' {
+                let end = position(body, ")", i) ?? body.len()
+                if digits(body[i + 1..end]) && end < body.len() { return .Some(found) }
+            }
+            i += std.text.decode_char(body, i).len
+        }
+    }
+    .None
+}
+
+/// The readable text of that section. Instructions to other agents repeat a finding and are left out.
+priv fn outside_text(body: str) -> str {
+    let .Some(start) = outside_start(body) else { return "" }
+    let text = ""
+    for line in body[start..].lines() {
+        let bare = line.trim()
+        if bare.len() >= 3 && line.starts_with("---") && bare.replace("-", "").is_empty() { break }
+        if line == ">" { continue }
+        let rest = after(line, ">") ?? line.clone()
+        if rest.len() < line.len() && !rest.is_empty() && spaced(rest.byte(0)) { rest = rest[1..].clone() }
+        text.push("$rest\n")
+    }
+    let out = ""
+    let blank = false
+    for line in without_tags(without_prompts(text)).trim().lines() {
+        let end = line.len()
+        while end > 0 && spaced(line.byte(end - 1)) { end -= 1 }
+        if end == 0 && blank { continue }
+        blank = end == 0
+        out.push("${line[0..end]}\n")
+    }
+    out.trim().clone()
+}
+
+priv fn without_prompts(text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    let out = ""
+    let start: u64 = 0
+    let from = start
+    while position(low, "<details>", from) is .Some(found) {
+        from = found + 9
+        let i = from
+        while i < low.len() && spaced(low.byte(i)) { i += 1 }
+        if !low[i..].starts_with("<summary>") { continue }
+        let .Some(end) = position(low, "</summary>", i) else { break }
+        if !low[i..end].contains("prompt for ai agents") { continue }
+        let .Some(last) = position(low, "</details>", end) else { break }
+        out.push(text[start..found])
+        start = last + 10
+        from = start
+    }
+    "$out${text[start..]}"
+}
+
+priv fn without_tags(text: str) -> str {
+    let out = ""
+    let start: u64 = 0
+    let from = start
+    while position(text, "<", from) is .Some(found) {
+        let comment: Option<u64> = if text[found..].starts_with("<!--") { position(text, "-->", found + 4) } else { .None }
+        let end: Option<u64> = if comment is .Some(last) { .Some(last + 3) } else { tag_end(text, found) }
+        let .Some(next) = end else { from = found + 1; continue }
+        out.push(text[start..found])
+        start = next
+        from = next
+    }
+    "$out${text[start..]}"
+}
+
+priv fn tag_end(text: str, start: u64) -> Option<u64> {
+    let end = position(text, ">", start + 1) ?? return .None
+    if end == start + 1 { .None } else { .Some(end + 1) }
+}
