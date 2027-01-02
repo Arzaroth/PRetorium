@@ -1,0 +1,117 @@
+namespace mergeval
+
+priv const USAGE: str = "usage: mergeval [--socket PATH] COMMAND
+  serve CONFIG                    run the service
+  check CONFIG                    check a configuration
+  inspect LANE NUMBER HEAD        show what a merge would be based on
+  enqueue LANE NUMBER HEAD --review DIGEST --attempts N --attest EVIDENCE
+                                  queue a reviewed revision
+  queue LANE                      list open and recent jobs
+  result LANE JOB                 show one job
+  cancel LANE JOB                 withdraw a job
+  health STATE                    report lanes that need attention
+  backup STATE DESTINATION        copy a drained queue
+  restore STATE DESTINATION       copy a backup to a new state
+  compare STATE STATE             check that two drained queues hold the same jobs
+  replay [--engine PATH] TRACE... repeat recorded decisions"
+
+priv const HELP: str = "--help"
+
+priv fn say_out(line: str) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out("$line\n") catch { e => fail stop("The command is done, but its result cannot be printed: ${trouble(e)}") }
+}
+
+priv struct Order { words: Vec<str>, options: Map<str, str> }
+
+priv fn misuse() -> Fault { Fault { reason: USAGE, kind: "usage" } }
+
+priv fn call(args: Vec<str>) -> Order fails { Fault } {
+    let found = Order { words: [], options: Map.new() }
+    loop (i: u64 = 0) {
+        if i >= args.len() { break }
+        let arg = args[i].clone()
+        if arg == "-h" || arg == "--help" { return Order { words: [HELP], options: Map.new() } }
+        if !arg.starts_with("--") {
+            found.words.push(arg)
+            continue(i + 1)
+        }
+        let allowed = match found.words.get_cloned(0) ?? "" {
+            "" => arg == "--socket",
+            "enqueue" => arg == "--review" || arg == "--attempts" || arg == "--attest",
+            "replay" => arg == "--engine",
+            _ => false,
+        }
+        if !allowed || i + 1 >= args.len() || args[i + 1].starts_with("-") { fail misuse() }
+        found.options.insert(arg, args[i + 1].clone())
+        continue(i + 2)
+    }
+    found
+}
+
+priv fn counted(word: str) -> u64 fails { Fault } { std.num.parse_u64(word) catch { _ => fail misuse() } }
+
+priv fn option(c: Order, name: str) -> str fails { Fault } { c.options.lookup(name) ?? fail misuse() }
+
+/// The request for the service that an operator command stands for.
+priv fn phrase(c: Order) -> Option<str> fails { Fault } {
+    let w = c.words.clone()
+    let size = match w[0] { "queue" => 2, "result" | "cancel" => 3, "inspect" | "enqueue" => 4, _ => return .None }
+    if w.len() != size { fail misuse() }
+    let parts: Vec<str> = ["\"cmd\":${quoted(w[0])}", "\"lane\":${quoted(w[1])}"]
+    if size == 3 { parts.push("\"job\":${counted(w[2])?}") }
+    if size == 4 { parts.push("\"number\":${counted(w[2])?},\"head\":${quoted(w[3])}") }
+    if w[0] == "enqueue" {
+        parts.push("\"review\":${quoted(option(c, "--review")?)},\"attempts\":${counted(option(c, "--attempts")?)?},\"evidence\":${quoted(option(c, "--attest")?)}")
+    }
+    .Some("{${std.text.join(parts, ",")}}")
+}
+
+priv fn obey(c: Order) -> bool needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
+    if c.words.is_empty() { fail misuse() }
+    let w = c.words.clone()
+    if w[0] == HELP {
+        say_out(USAGE)?
+        return true
+    }
+    let address = c.options.lookup("--socket") ?? "/run/mergeval/control"
+    if phrase(c)? is .Some(request) {
+        say_out(ask(address, request)?)?
+        return true
+    }
+    if w[0] == "replay" && w.len() > 1 { return replay(w.slice(1, w.len()), c.options.lookup("--engine") ?? "")? }
+    if w[0] == "health" && w.len() == 2 { return health(w[1])? }
+    if (w[0] == "backup" || w[0] == "restore") && w.len() == 3 {
+        copy_drained(w[1], w[2])?
+        return true
+    }
+    if w[0] == "compare" && w.len() == 3 {
+        say_out("${same_history(w[1], w[2])?} identical jobs")?
+        return true
+    }
+    if !(w[0] == "serve" || w[0] == "check") || w.len() != 2 { fail misuse() }
+    let bytes = std.sys.Fs.read(w[1]) catch { e => fail stop("Cannot read the configuration: ${trouble(e)}") }
+    let .Some(given) = parse(bytes.view_of()) else { fail stop("The configuration is not valid JSON") }
+    let config = configure(given)?
+    if w[0] == "serve" {
+        let .Some(credentials) = std.sys.Env.var("CREDENTIALS_DIRECTORY") else { fail stop("CREDENTIALS_DIRECTORY is missing") }
+        serve(config, credentials, address, "/var/lib/mergeval")?
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args == ["engine"] {
+            engine.run()
+            return 0
+        }
+        let fine = try { obey(call(args)?)? } catch {
+            Fault { reason, kind } => {
+                complain(reason)
+                return if kind == "usage" { 2 } else { 1 }
+            }
+        }
+        if fine { 0 } else { 1 }
+    }
+}

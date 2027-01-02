@@ -1,0 +1,128 @@
+namespace mergeval
+
+/// Takes the lock that keeps two services, or a service and a backup, apart.
+priv fn claim(state: str) -> std.os.Fd needs { std.sys.Fs } fails { Fault } {
+    let path = "$state/lock"
+    let fd = std.sys.Fs.open(path, .ReadWriteCreateNoFollow) catch { e => fail stop("Cannot lock the state: ${trouble(e)}") }
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch {
+        e => {
+            std.sys.Fs.close_quiet(move fd)
+            fail stop("Cannot lock the state: ${trouble(e.with_path(path))}")
+        }
+    }
+    fd
+}
+
+priv fn reading(state: str) -> bsqlite.Database needs { std.sys.Fs } fails { Fault } {
+    let db = bsqlite.Database.open("$state/queue.sqlite") catch { e => fail broken(e) }
+    db.set_busy_timeout(std.time.seconds(10))
+    db
+}
+
+/// Prints what an operator has to look at. Returns whether everything is calm.
+priv fn health(state: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Fault } {
+    let db = reading(state)?
+    let outcome = try { examined(mut db)? }
+    bsqlite.Database.close(move db)
+    let (report, calm) = outcome?
+    say_out(report)?
+    calm
+}
+
+priv fn examined(mut db: bsqlite.Database) -> (str, bool) needs { std.sys.Fs, std.sys.Clock } fails { Fault } {
+    let at = now()
+    let watched = select(mut db, "WITH watched AS (
+        SELECT lane FROM heartbeat UNION SELECT lane FROM queue WHERE active
+        UNION SELECT q.lane FROM permits p JOIN queue q ON p.job=q.id WHERE p.busy)
+        SELECT watched.lane AS lane,coalesce(updated,0) AS updated,coalesce(blocked,0) AS blocked
+        FROM watched LEFT JOIN heartbeat ON heartbeat.lane=watched.lane", [])?
+    let lanes: Vec<str> = []
+    let calm = !watched.is_empty()
+    for row in watched {
+        let lane = text(row, "lane")?
+        let beat_age = at - number(row, "updated")?.to_i64()
+        let blocked = number(row, "blocked")?
+        let found = select(mut db, "SELECT count(*) AS pending,coalesce(?-min(created),0) AS age,
+            coalesce(sum(state='merging'),0) AS merging FROM queue WHERE lane=? AND active", [.Int(at), words(lane)])?
+        let age = field(found[0], "age")?.as_i64() ?? 0
+        let merging = number(found[0], "merging")?
+        let failed = single(mut db, "SELECT count(*) FROM queue WHERE lane=? AND state='failed' AND created>=?", [words(lane), .Int(at - 3600)])?
+        let alert = merging > 0 || failed > 0 || age >= 3600 || beat_age < 0 || beat_age >= 600 || blocked.to_i64() > at
+        if alert { calm = false }
+        lanes.push("${quoted(lane)}: {\"pending\": ${number(found[0], "pending")?}, \"oldest_seconds\": $age, \"merging\": $merging, \"failed_enqueued_last_hour\": $failed, \"heartbeat_age\": $beat_age, \"blocked_until\": $blocked, \"alert\": $alert}")
+    }
+    let busy = single(mut db, "SELECT count(*) FROM permits WHERE busy", [])?
+    let unknown = single(mut db, "SELECT count(*) FROM permits WHERE busy AND run IS NULL AND started<=?", [.Int(at - 600)])?
+    ("{\"lanes\": {${std.text.join(lanes, ", ")}}, \"occupied\": $busy, \"unknown_dispatches\": $unknown}", calm && unknown == 0)
+}
+
+/// Copies a queue without open work, for a backup as well as for going back to one.
+priv fn copy_drained(source: str, destination: str) needs { std.sys.Fs } fails { Fault } {
+    let lock = claim(source)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let db = reading(source)?
+    let image = try { drained(mut db)? }
+    bsqlite.Database.close(move db)
+    let bytes = image?
+    std.sys.Fs.create_dir_mode(destination, 448) catch { e => fail stop("Cannot write the copy: ${trouble(e)}") }
+    let path = "$destination/queue.sqlite"
+    try {
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, bytes.view_of())?
+        std.sys.Fs.sync(file, .Stable)?
+    } catch { e => fail stop("Cannot write the copy: ${trouble(e)}") }
+    let copy = bsqlite.Database.open_writer(path, "$path-scratch") catch { e => fail broken(e) }
+    let finished = try {
+        let _ = exec(mut copy, "DELETE FROM heartbeat", [])?
+        let _ = select(mut copy, "PRAGMA journal_mode=DELETE", [])?
+        sound(mut copy, "Invalid recovery copy")?
+    }
+    bsqlite.Database.close(move copy)
+    finished?
+}
+
+priv fn sound(mut db: bsqlite.Database, reason: str) needs { std.sys.Fs } fails { Fault } {
+    let found = select(mut db, "PRAGMA integrity_check", [])?
+    require(found.len() == 1 && text(found[0], "integrity_check")? == "ok", reason)?
+}
+
+/// Compares a queue before and after an upgrade. Heartbeats start again with every service.
+priv fn same_history(before: str, after: str) -> u64 needs { std.sys.Fs } fails { Fault } {
+    require(identity(before)? != identity(after)?, "Expected two queues")?
+    let old = history(before)?
+    let new = history(after)?
+    require(old == new, "Queue history changed")?
+    require(!old[1].is_empty(), "No jobs found")?
+    old[1].len()
+}
+
+priv fn identity(state: str) -> Option<std.sys.FileId> needs { std.sys.Fs } fails { Fault } {
+    let found = std.sys.Fs.stat("$state/queue.sqlite") catch { e => fail stop("Cannot read the queue: ${trouble(e)}") }
+    found.file_id()
+}
+
+priv fn history(state: str) -> Vec<Vec<str>> needs { std.sys.Fs } fails { Fault } {
+    let db = reading(state)?
+    let outcome = try {
+        idle(mut db)?
+        let tables: Vec<Vec<str>> = []
+        for sql in ["SELECT * FROM permits ORDER BY ticket", "SELECT * FROM queue ORDER BY id"] {
+            tables.push(select(mut db, sql, [])?.map { row => row.encode() })
+        }
+        tables
+    }
+    bsqlite.Database.close(move db)
+    outcome?
+}
+
+priv fn idle(mut db: bsqlite.Database) needs { std.sys.Fs } fails { Fault } {
+    sound(mut db, "Invalid source database")?
+    let open = single(mut db, "SELECT count(*) FROM queue WHERE active", [])? + single(mut db, "SELECT count(*) FROM permits WHERE busy", [])?
+    require(open == 0, "Drain all lanes and reconcile outstanding runs first")?
+}
+
+priv fn drained(mut db: bsqlite.Database) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    idle(mut db)?
+    db.export_bytes() catch { e => fail broken(e) }
+}

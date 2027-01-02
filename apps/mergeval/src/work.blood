@@ -1,0 +1,296 @@
+namespace mergeval
+
+/// What one worker or helper holds. All of them share the store, the journal and the bells.
+priv linear struct Service {
+    config: Config,
+    secrets: str,
+    store: std.sync.Shared<std.sync.Mutex<Store>>,
+    journal: std.sync.Shared<std.sync.Mutex<Journal>>,
+    bells: Vec<std.sync.Sink<bool>>,
+}
+
+/// What the engine may ask for during one operation, and how far it got.
+priv struct Turn { op: str, row: std.json.Value, granted: str = "", submit: str = "", recording: str = "" }
+
+priv fn turn(op: str, row: std.json.Value) -> Turn { Turn { op: op.clone(), row: row.clone() } }
+
+priv fn part(args: std.json.Value, i: u64) -> std.json.Value fails { Fault } {
+    args.at(i) catch { _ => fail stop("Missing argument") }
+}
+
+priv fn words_at(args: std.json.Value, i: u64) -> str fails { Fault } {
+    let .Some(s) = part(args, i)?.as_str() else { fail stop("Expected text") }
+    s
+}
+
+priv fn number_at(args: std.json.Value, i: u64) -> u64 fails { Fault } {
+    let .Some(n) = part(args, i)?.as_u64() else { fail stop("Expected a number") }
+    n
+}
+
+priv fn listed(rows: Vec<std.json.Value>) -> str {
+    let parts: Vec<str> = []
+    for row in rows { parts.push(row.encode()) }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// Answers one question of the engine with a JSON value. Every effect is checked against the job that reserved it.
+priv fn answer(service: Service, mut me: Session, mut t: Turn, action: str, args: std.json.Value) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let lane = me.lane.name.clone()
+    match "${t.op} $action" {
+        "command digest" | "tick digest" | "preview digest" => quoted(digest(part(args, 0)?)),
+        "command read" | "tick read" | "preview read" => {
+            let path = words_at(args, 0)?
+            let body = if args.len() > 1 { part(args, 1)?.encode() } else { "" }
+            let data = read(service, mut me, path, body)?
+            if t.op == "tick" { ended(service, t, path, data)? }
+            data.encode()
+        },
+        "command queue" => listed(service.store.with_mutex { mut s => jobs(mut s, "lane=? AND (active OR id IN (SELECT id FROM queue WHERE lane=? ORDER BY id DESC LIMIT 50)) ORDER BY id", [words(lane), words(lane)])? }),
+        "command result" => {
+            let id = number_at(args, 0)?
+            t.row = service.store.with_mutex { mut s => job_of(mut s, lane, id)? }
+            t.row.encode()
+        },
+        "command change" => {
+            require(words_at(args, 0)? == text(t.row, "state")? && words_at(args, 1)? == "cancelled", "Invalid cancellation")?
+            let fields = given(part(args, 3)?)?
+            "${service.store.with_mutex { mut s => change(mut s, t.row, "cancelled", false, fields)? }}"
+        },
+        "command insert" => {
+            let number = number_at(args, 0)?
+            let attempts = number_at(args, 5)?
+            let chosen = me.lane.clone()
+            let values: Vec<bsqlite.OwnedVal> = [
+                words(lane), words(chosen.fingerprint), .Int(if chosen.live { 1 } else { 0 }), whole(number), words(words_at(args, 1)?),
+                words(words_at(args, 2)?), words(words_at(args, 3)?), words(words_at(args, 4)?), whole(attempts), .Int(now()),
+            ]
+            "${service.store.with_mutex { mut s => insert(mut s, chosen, values, number, attempts)? }}"
+        },
+        "tick change" => "${advance(service, me, mut t, args)?}",
+        "tick verified" => {
+            let chosen = me.lane.clone()
+            let found = service.store.with_mutex { mut s =>
+                single(mut s.db, "SELECT count(*) FROM queue WHERE lane=? AND policy=? AND run=? AND state='verified'", [words(lane), words(chosen.fingerprint), whole(chosen.verified)])?
+            }
+            "${found > 0}"
+        },
+        "tick deadline" => {
+            in_time(t.row, now())?
+            "null"
+        },
+        "tick dispatch" => submit(service, me, mut t, part(args, 0)?)?,
+        "tick prepare" => {
+            require(me.lane.live, "Dry run cannot acquire merge permission")?
+            me.writer = token(service, me, "{\"contents\":\"write\"}")?
+            "null"
+        },
+        "tick merge" => {
+            let reserved = me.lane.live && t.granted == "merging" && text(t.row, "state")? == "merging"
+            require(reserved && number_at(args, 0)? == number(t.row, "number")? && words_at(args, 1)? == text(t.row, "head")?, "Merge without matching reservation")?
+            t.granted = ""
+            merge(service, me, number(t.row, "number")?, text(t.row, "head")?)?.encode()
+        },
+        _ => fail stop("Unknown question $action"),
+    }
+}
+
+/// A finished run frees its runner as soon as the engine has seen it.
+priv fn ended(service: Service, t: Turn, path: str, data: std.json.Value) needs { std.sys.Fs } fails { Fault } {
+    let .Some(run) = field(t.row, "run")?.as_u64() else { return }
+    let same = (data.get("id") ?? std.json.Value.Null).as_u64() == .Some(run)
+    if path != "/actions/runs/$run" || !same || (data.get("status") ?? std.json.Value.Null).as_str() != .Some("completed") { return }
+    let id = number(t.row, "id")?
+    service.store.with_mutex { mut s => settle(mut s, id, false, .None)? }
+}
+
+priv const FIELDS: [str; 7] = ["base", "candidate", "tree", "feedback", "reason", "run", "result"]
+
+priv fn given(fields: std.json.Value) -> Vec<(str, bsqlite.OwnedVal)> fails { Fault } {
+    let keys = keys_of(fields, "Invalid transition")?
+    let result: Vec<(str, bsqlite.OwnedVal)> = []
+    for key in keys {
+        require(listing(FIELDS[..], key), "Invalid transition")?
+        let value = field(fields, key)?
+        let stored = match value.as_u64() {
+            .Some(n) => whole(n),
+            .None => if value.is_null() { bsqlite.OwnedVal.Null } else { words(text(fields, key)?) },
+        }
+        result.push((key.clone(), stored))
+    }
+    result
+}
+
+priv fn advance(service: Service, me: Session, mut t: Turn, args: std.json.Value) -> bool needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let before = words_at(args, 0)?
+    let after = words_at(args, 1)?
+    let .Some(active) = part(args, 2)?.as_bool() else { fail stop("Invalid transition") }
+    let fields = given(part(args, 3)?)?
+    require(before == text(t.row, "state")?, "Invalid transition")?
+    if after == "dispatching" { t.submit = token(service, me, "{\"actions\":\"write\"}")? }
+    let row = t.row.clone()
+    let id = number(row, "id")?
+    let moved: Option<std.json.Value> = service.store.with_mutex { mut s =>
+        if change(mut s, row, after, active, fields)? { .Some(job_of(mut s, me.lane.name, id)?) } else { .None }
+    }
+    let .Some(current) = moved else { return false }
+    if (before == "queued" && after == "dispatching") || (before == "testing" && after == "merging") { t.granted = after.clone() }
+    t.row = current
+    true
+}
+
+priv fn submit(service: Service, me: Session, mut t: Turn, inputs: std.json.Value) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Fault } {
+    let wanted: Vec<(str, std.json.Value)> = []
+    for key in ["head", "base", "candidate", "tree"] { wanted.push((key.clone(), field(t.row, key)?)) }
+    let matching = canonical(object(wanted)).view_of() == canonical(inputs).view_of()
+    require(matching && t.granted == "dispatching" && text(t.row, "state")? == "dispatching", "Dispatch without matching reservation")?
+    t.granted = ""
+    let id = number(t.row, "id")?
+    let run = dispatch(service, me, t.submit, "mergeval.yml", inputs.encode()) catch {
+        Fault { reason, kind } => {
+            if kind == "refused" { service.store.with_mutex { mut s => settle(mut s, id, false, .None)? } }
+            fail Fault { reason, kind }
+        }
+    }
+    if run.as_u64() is .Some(n) { if n > 0 { service.store.with_mutex { mut s => settle(mut s, id, false, .Some(n))? } } }
+    run.encode()
+}
+
+/// Lets the engine work on one operation, and records the conversation if that is configured.
+priv fn decide(service: Service, mut me: Session, mut t: Turn, request: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    t.recording = service.journal.with_mutex { mut j => open_recording(mut j, t.op) }
+    let opened = t.recording.clone()
+    note(service, mut t, "{\"trace\":1,\"service\":\"mergeval\",\"request\":$request}")
+    let result = try { discuss(service, mut me, mut t, request)? }
+    match result {
+        .Ok(value) => note(service, mut t, "{\"end\":{\"ok\":${value.encode()}}}"),
+        .Err(f) => if f.kind != "lost" { note(service, mut t, "{\"end\":${outcome_of(f)}}") },
+    }
+    service.journal.with_mutex { mut j => close_recording(mut j, opened) }
+    result?
+}
+
+priv fn note(service: Service, mut t: Turn, line: str) needs { std.sys.Fs, std.sys.Stdio } {
+    service.journal.with_mutex { mut j => record(j, mut t.recording, line) }
+}
+
+priv fn discuss(service: Service, mut me: Session, mut t: Turn, request: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let talk = converse(own_engine(), request)?
+    let result = try {
+        loop {
+            match listen(mut talk)? {
+                .Done { value } => break value,
+                .Ask { action, args } => {
+                    note(service, mut t, "{\"ask\":[${quoted(action)},${args.encode()}]}")
+                    let reply = match try answer(service, mut me, mut t, action, args) {
+                        .Ok(value) => "{\"ok\":$value}",
+                        .Err(f) => outcome_of(f),
+                    }
+                    note(service, mut t, "{\"reply\":$reply}")
+                    say(mut talk, reply)
+                },
+            }
+        }
+    }
+    hang_up(move talk)
+    result?
+}
+
+priv fn asked(op: str, lane: Lane, more: str) -> str {
+    "{\"op\":${quoted(op)},\"policy\":${lane.policy.encode()},\"fingerprint\":${quoted(lane.fingerprint)},$more}"
+}
+
+/// One round of work on a lane.
+priv fn tick(service: Service, mut me: Session) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    me.priority = false
+    reap(service, mut me)?
+    work(service, mut me)?
+    if me.lane.preview != "" { look_ahead(service, mut me)? }
+}
+
+priv fn reap(service: Service, mut me: Session) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let lane = me.lane.name.clone()
+    let permits = service.store.with_mutex { mut s => detached(mut s, lane)? }
+    for permit in permits {
+        let run = number(permit, "run")?
+        let job = number(permit, "job")?
+        let extra = number(permit, "preview")? == 1
+        let status = read(service, mut me, "/actions/runs/$run", "") catch { Fault { .. } => continue }
+        let state = (status.get("status") ?? std.json.Value.Null).as_str()
+        if (status.get("id") ?? std.json.Value.Null).as_u64() != .Some(run) || state.is_none() {
+            complain("Invalid detached run response job=$job")
+            continue
+        }
+        if state != .Some("completed") { continue }
+        service.store.with_mutex { mut s =>
+            if extra { finish_preview(mut s, job, status)? }
+            settle(mut s, job, extra, .None)?
+        }
+    }
+}
+
+priv fn work(service: Service, mut me: Session) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let lane = me.lane.clone()
+    let found = service.store.with_mutex { mut s => jobs(mut s, "lane=? AND active ORDER BY id LIMIT 1", [words(lane.name)])? }
+    if found.is_empty() { return }
+    let row = found[0].clone()
+    let id = number(row, "id")?
+    let state = text(row, "state")?
+    me.priority = state == "testing" || state == "merging"
+    let age = now() - number(row, "created")?.to_i64()
+    if state == "queued" && age >= 0 && age < 86_400 {
+        let turn_came = service.store.with_mutex { mut s => eligible(mut s, id, lane.repo, false)? }
+        if !turn_came { return }
+    }
+    let t = turn("tick", row)
+    let _ = decide(service, mut me, mut t, asked("tick", lane, "\"row\":${row.encode()},\"legacy\":${quoted(lane.legacy)}")) catch {
+        Fault { reason, .. } => {
+            let held = text(t.row, "state")? == "merging"
+            let why = words("Engine interrupted, inspect job: $reason")
+            let last = t.row.clone()
+            let _ = service.store.with_mutex { mut s => change(mut s, last, if held { "merging" } else { "failed" }, held, [("reason", why)])? }
+            return
+        }
+    }
+}
+
+/// Tests the second job on top of the first one. The result is a hint and never evidence for a merge.
+priv fn look_ahead(service: Service, mut me: Session) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let lane = me.lane.clone()
+    let found = service.store.with_mutex { mut s => jobs(mut s, "lane=? AND active ORDER BY id LIMIT 2", [words(lane.name)])? }
+    if found.len() != 2 || text(found[0], "state")? != "testing" || text(found[1], "state")? != "queued" || !field(found[1], "preview")?.is_null() { return }
+    let first = number(found[0], "id")?
+    let job = number(found[1], "id")?
+    let spare = service.store.with_mutex { mut s => eligible(mut s, job, lane.repo, true)? }
+    if !spare { return }
+    me.priority = false
+    let t = turn("preview", found[1])
+    let more = "\"first\":${found[0].encode()},\"second\":${found[1].encode()},\"blob\":${quoted(lane.preview)}"
+    let permit = ""
+    let inputs = std.json.Value.Null
+    let claimed = try {
+        in_time(found[0], now())?
+        in_time(found[1], now())?
+        inputs = decide(service, mut me, mut t, asked("preview", lane, more))?
+        let wanted = object([("base", field(found[0], "base")?), ("predecessor", field(found[0], "candidate")?), ("head", field(found[1], "head")?)])
+        require(canonical(inputs).view_of() == canonical(wanted).view_of(), "Invalid prediction")?
+        permit = token(service, me, "{\"actions\":\"write\"}")?
+        service.store.with_mutex { mut s =>
+            in_time(found[0], now())?
+            in_time(found[1], now())?
+            claim_preview(mut s, first, job, lane.name)?
+        }
+    } catch { Fault { .. } => false }
+    if !claimed { return }
+    let run = dispatch(service, me, permit, "mergeval-preview.yml", inputs.encode()) catch {
+        Fault { kind, .. } => {
+            service.store.with_mutex { mut s =>
+                if kind == "refused" { settle(mut s, job, true, .None)? }
+                lose_preview(mut s, job)?
+            }
+            return
+        }
+    }
+    let id = run.as_u64() ?? 0
+    service.store.with_mutex { mut s => if id > 0 { start_preview(mut s, job, id)? } else { lose_preview(mut s, job)? } }
+}

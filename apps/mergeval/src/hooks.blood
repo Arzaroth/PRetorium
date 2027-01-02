@@ -1,0 +1,104 @@
+namespace mergeval
+
+priv const PAYLOAD: u64 = 1_048_576
+
+priv struct Hook { secret: Vec<u8>, seen: Vec<str> }
+
+/// A delivery without its head: what it signs, what it is about and how long it is.
+priv struct Delivery { signature: str = "", event: str = "", length: u64 = 0 }
+
+/// Finds where the head ends, if that is among the bytes after `seen`.
+priv fn head_end(data: [u8], seen: u64) -> u64 {
+    for i in std.num.max(3, seen)..data.len { if data[i] == '\n' && data[i - 1] == '\r' && data[i - 2] == '\n' && data[i - 3] == '\r' { return i + 1 } }
+    0
+}
+
+/// Fails with the HTTP status for a delivery that cannot be one of GitHub's.
+priv fn delivery(head: str) -> Delivery fails { Fault } {
+    let lines = head.split("\r\n")
+    let first = lines[0].split(" ")
+    require(first.len() == 3, "400")?
+    require(first[0] == "POST", "501")?
+    require(first[1] == "/github", "400")?
+    let found = Delivery {}
+    let lengths: u64 = 0
+    for i in 1..lines.len() {
+        let line = lines[i].clone()
+        if line.is_empty() { continue }
+        let colon = index_of(std.bytes.of_str(line).view_of(), ':')
+        require(colon < line.len(), "400")?
+        let value = line[colon + 1..].trim()
+        match line[0..colon].lower() {
+            "content-length" => {
+                lengths += 1
+                found.length = std.num.parse_u64(value) catch { _ => fail stop("400") }
+            },
+            "transfer-encoding" => fail stop("400"),
+            "x-hub-signature-256" => { found.signature = value },
+            "x-github-event" => { found.event = value },
+            _ => {},
+        }
+    }
+    require(lengths == 1 && found.length > 0 && found.length <= PAYLOAD, "400")?
+    found
+}
+
+priv fn receive(service: Service, mut hook: Hook, line: std.os.Fd) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { Fault } {
+    let end = later(5)
+    let data = std.bytes.Bytes.new()
+    let body: u64 = 0
+    while body == 0 {
+        let seen = data.len()
+        require(seen <= 65_536 && gather(line, mut data, end), "400")?
+        body = head_end(data.view_of(), seen)
+    }
+    let head = std.text.from_utf8_slice(data.view_of()[0..body]) catch { std.Malformed { .. } => fail stop("400") }
+    let about = delivery(head)?
+    while data.len() < body + about.length { require(gather(line, mut data, end), "403")? }
+    let signed = data.view_of()[body..body + about.length]
+    let signature = "sha256=${hex(std.crypto.hmac_sha256(hook.secret.view_of(), signed))}"
+    require(std.crypto.ct_eq(std.bytes.of_str(signature).view_of(), std.bytes.of_str(about.signature).view_of()), "403")?
+    if about.event != "workflow_run" || hook.seen.contains(signature) { return }
+    let .Some(event) = parse(signed) else { fail stop("400") }
+    completion(service, event) catch { Fault { .. } => fail stop("400") }
+    hook.seen.push(signature)
+    if hook.seen.len() > 4096 { hook.seen = hook.seen.slice(1, hook.seen.len()) }
+}
+
+/// Wakes the lane whose run has finished. The worker then asks GitHub itself.
+priv fn completion(service: Service, event: std.json.Value) needs { std.sys.Fs } fails { Fault } {
+    require(event.is_object(), "no event")?
+    if (event.get("action") ?? std.json.Value.Null).as_str() != .Some("completed") { return }
+    let run = field(event, "workflow_run")?
+    let repo = field(event, "repository")?
+    let id = number(run, "id")?
+    let lane = "${text(repo, "full_name")?}@${field(run, "head_branch")?.as_str() ?? ""}"
+    for i in 0..service.config.lanes.len() {
+        let known = service.config.lanes[i].clone()
+        if known.name != lane { continue }
+        if known.repository != number(repo, "id")? || known.installation != number(field(event, "installation")?, "id")? { return }
+        let awaited = service.store.with_mutex { mut s =>
+            single(mut s.db, "SELECT count(*) FROM permits p JOIN queue q ON p.job=q.id WHERE p.busy AND p.run=? AND q.lane=?", [whole(id), words(lane)])?
+        }
+        if awaited > 0 { let _ = service.bells[i].try_send(true) }
+    }
+}
+
+/// Receives GitHub's deliveries one after another.
+priv fn receiving(service: Service, listener: std.os.Fd, secret: Vec<u8>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Fs } {
+    let hook = Hook { secret: secret.clone(), seen: [] }
+    while true {
+        let line = std.sys.Net.accept(listener) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Clock.sleep(std.time.millis(100))
+                continue
+            }
+        }
+        let status = match try receive(service, mut hook, line) {
+            .Ok(_) => "204",
+            .Err(f) => f.reason,
+        }
+        reply(line, "HTTP/1.0 $status ${if status == "204" { "No Content" } else { "Refused" }}\r\nConnection: close\r\n\r\n")
+        std.sys.Net.close_quiet(move line)
+    }
+}

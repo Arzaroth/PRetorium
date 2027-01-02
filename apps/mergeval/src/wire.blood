@@ -1,0 +1,36 @@
+namespace mergeval
+
+priv fn later(seconds: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + seconds * 1_000_000_000 }
+
+/// Waits until a connection can be read or written. `false` means not before `end`.
+priv fn ready(line: std.os.Fd, interest: std.sys.Interest, end: u64) -> bool needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let at = std.sys.Clock.now()
+    if at >= end { return false }
+    let poller = std.sys.Poll.open()?
+    defer { std.sys.Poll.close(mut poller) ?? () }
+    std.sys.Poll.register(mut poller, line.borrow().raw_fd(), std.sys.Token { raw: 1 }, interest)?
+    let events: Vec<std.sys.PollEvent> = []
+    std.sys.Poll.wait(mut poller, mut events, .Some(end - at))? > 0
+}
+
+/// Reads what a connection has to offer. `false` means that it ended, failed or took longer than `end`.
+priv fn gather(line: std.os.Fd, mut into: std.bytes.Bytes, end: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    try { ready(line, std.sys.Interest.of(.Readable), end)? && std.sys.Net.recv(line, mut into)? > 0 } catch { std.sys.IoError { .. } => false }
+}
+
+/// Answers a connection, and gives up if nobody reads the answer in time.
+priv fn reply(line: std.os.Fd, words: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let end = later(5)
+    let data = std.bytes.Bytes.new()
+    data.push_str(words)
+    let sent: u64 = 0
+    try {
+        std.sys.Net.set_nonblocking(line, true)?
+        while sent < data.len() && ready(line, std.sys.Interest.of(.Writable), end)? { sent += std.sys.Net.send_from(line, data, sent)? }
+    } catch { std.sys.IoError { .. } => return }
+}
+
+priv fn index_of(data: [u8], wanted: u8) -> u64 {
+    for i in 0..data.len { if data[i] == wanted { return i } }
+    data.len
+}

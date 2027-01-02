@@ -12,9 +12,9 @@
 
 **Why** Head-only merge preconditions cannot promote a predicted parent. Preserve the exact CI, approval, feedback and recovery rules while bounding shared work.
 
-**Where** `apps/mergeval/mergeval/**`, `apps/mergeval/engine/**`
+**Where** `apps/mergeval/src/**`, `apps/mergeval/engine/**`
 
-**Tests** `apps/mergeval/tests/**`, `apps/mergeval/engine/**`
+**Tests** `apps/mergeval/tests/system/test_queue.py`, `apps/mergeval/tests/system/test_limits.py`, `apps/mergeval/engine/**`
 
 **Evidence** User request before expansion and [GitHub merge preconditions](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request).
 

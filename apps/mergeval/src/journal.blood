@@ -1,0 +1,74 @@
+namespace mergeval
+
+/// Recordings of engine conversations. Without a limit nothing is recorded.
+priv struct Journal { folder: str, limit: u64, active: Vec<str> }
+
+priv fn trouble(e: std.sys.IoError) -> str {
+    match e.kind {
+        .NotFound => "${e.path} is missing",
+        .Exists => "${e.path} already exists",
+        .Denied => "${e.path} is not accessible",
+        .WouldBlock => "${e.path} is in use",
+        .Other { code } => "${e.path} failed with error $code",
+        _ => "${e.path} cannot be used",
+    }
+}
+
+priv fn unavailable(e: std.sys.IoError) needs { std.sys.Stdio } { complain("Journal unavailable: ${trouble(e)}") }
+
+priv fn recordings(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder)? {
+        if entry.name.ends_with(".jsonl") { names.push("$folder/${entry.name}") }
+    }
+    names.sort()
+    names
+}
+
+/// Drops the oldest finished recordings until `size` more bytes fit.
+priv fn reserve(journal: Journal, size: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths = recordings(journal.folder)?
+    let used = size
+    let sizes: Vec<u64> = []
+    for path in paths { sizes.push(std.sys.Fs.stat(path)?.len) }
+    for n in sizes { used += n }
+    for i in 0..paths.len() {
+        if used <= journal.limit { return true }
+        if !journal.active.contains(paths[i]) {
+            std.sys.Fs.remove(paths[i])?
+            used -= sizes[i]
+        }
+    }
+    used <= journal.limit
+}
+
+priv fn open_recording(mut journal: Journal, op: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if journal.limit == 0 { return "" }
+    try {
+        if !std.sys.Fs.exists(journal.folder)? { std.sys.Fs.create_dir_mode(journal.folder, 448)? }
+        let path = "${journal.folder}/${std.sys.Clock.wall().ns}-$op.jsonl"
+        std.sys.Fs.close(std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 384)?)?
+        journal.active.push(path.clone())
+        path
+    } catch { e => { unavailable(e); "" } }
+}
+
+/// Adds one line, or gives up on this recording.
+priv fn record(journal: Journal, mut path: str, line: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if path.is_empty() { return }
+    let data = std.bytes.of_str("$line\n")
+    try {
+        if !reserve(journal, data.len())? {
+            complain("Journal unavailable: one recording exceeds the limit")
+            path = ""
+            return
+        }
+        let file = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, data.view_of())?
+    } catch { e => { unavailable(e); path = "" } }
+}
+
+priv fn close_recording(mut journal: Journal, path: str) { journal.active = journal.active.filter { p => p != path } }
+
+priv fn outcome_of(f: Fault) -> str { "{\"error\":${quoted(f.reason)},\"kind\":${quoted(if f.kind == "lost" { "stop" } else { f.kind })}}" }

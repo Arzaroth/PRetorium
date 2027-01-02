@@ -1,0 +1,72 @@
+namespace mergeval
+
+priv const FRAME: u64 = 67_108_864
+
+/// One conversation with a decision engine. The engine gets no environment and only sees what it asks for.
+priv struct Talk { child: std.sys.IoChild, buffer: std.bytes.Bytes }
+
+priv enum Step {
+    Ask { action: str, args: std.json.Value },
+    Done { value: std.json.Value },
+}
+
+priv fn lost(reason: str) -> Fault { Fault { reason: reason.clone(), kind: "lost" } }
+
+priv fn converse(command: Vec<str>, request: str) -> Talk needs { std.sys.Process } fails { Fault } {
+    let start = std.sys.command(command[0])
+    start.args = command.slice(1, command.len())
+    start.env = .Some([])
+    start.timeout_ns = 600_000_000_000
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(start, options) catch { std.sys.IoError { .. } => fail lost("Cannot start the Blood engine") }
+    let talk = Talk { child, buffer: std.bytes.Bytes.new() }
+    say(mut talk, request)
+    talk
+}
+
+/// A dead engine is noticed by the next read.
+priv fn say(mut talk: Talk, line: str) {
+    talk.child.write_all(std.bytes.of_str("$line\n").view_of()) catch { std.sys.IoError { .. } => return }
+}
+
+priv fn listen(mut talk: Talk) -> Step needs { std.sys.Process } fails { Fault } {
+    talk.buffer.clear()
+    loop {
+        let n = talk.child.read_stdout_some(mut talk.buffer) catch { std.sys.IoError { .. } => 0 }
+        if n == 0 || talk.buffer.len() > FRAME { fail lost("Blood engine stopped or exceeded the frame limit") }
+        if talk.buffer.view_of()[talk.buffer.len() - 1] == '\n' { break }
+    }
+    let .Some(frame) = parse(talk.buffer.view_of()) else { fail lost("Blood engine sent no JSON") }
+    if !frame.is_array() || frame.len() != 2 { fail lost("Blood engine sent a malformed frame") }
+    let .Some(action) = (frame.at(0) ?? std.json.Value.Null).as_str() else { fail lost("Blood engine sent no action") }
+    let args = frame.at(1) ?? std.json.Value.Null
+    if action == "error" {
+        let reason = (args.at(1) ?? std.json.Value.Null).as_str() ?? "Blood engine failed"
+        fail Fault { reason, kind: (args.at(0) ?? std.json.Value.Null).as_str() ?? "stop" }
+    }
+    if action == "done" {
+        talk.child.close_stdin()
+        let ended = talk.child.wait_within(600_000_000_000) catch { std.sys.IoError { .. } => .None }
+        if ended != .Some(.Code { code: 0 }) { fail lost("Blood engine exited unsuccessfully") }
+        return .Done { value: args }
+    }
+    .Ask { action, args }
+}
+
+priv fn hang_up(move talk: Talk) needs { std.sys.Process } {
+    let Talk { child, .. } = move talk
+    child.abort()
+}
+
+priv fn own_engine() -> Vec<str> { ["/proc/self/exe", "engine"] }
+
+/// An operation that needs no evidence.
+priv fn consult(request: str) -> std.json.Value needs { std.sys.Process } fails { Fault } {
+    let talk = converse(own_engine(), request)?
+    let step = listen(mut talk) catch { Fault { reason, kind } => { hang_up(move talk); fail Fault { reason, kind } } }
+    hang_up(move talk)
+    match step {
+        .Done { value } => value,
+        .Ask { action, .. } => fail stop("Unexpected question $action"),
+    }
+}

@@ -12,9 +12,6 @@ priv fn run_engine(request: std.json.Value) -> str needs { std.sys.Stdio } fails
             "null"
         },
         "preview" => preview(p, request)?,
-        "snapshot" => std.json.encode(snapshot(p, number(request, "number")?, text(request, "head")?)?),
-        "validated" => std.json.encode(validated(p, get(request, "row")?)?),
-        "merged_commit" => std.json.encode(merged_commit(p, number(request, "number")?)?),
         "command" => command(p, request)?,
         "tick" => {
             let row = get(request, "row")?

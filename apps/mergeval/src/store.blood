@@ -1,0 +1,304 @@
+namespace mergeval
+
+priv struct Waiter { job: u64, repo: str, until: u64 }
+
+/// Everything that workers and operators share. One lock guards it.
+priv linear struct Store {
+    db: bsqlite.Database,
+    slots: u64,
+    reserved: u64,
+    waiters: Vec<Waiter>,
+    budgets: Vec<Budget>,
+}
+
+priv const TABLES: [str; 7] = [
+    "CREATE TABLE IF NOT EXISTS queue (
+    id INTEGER PRIMARY KEY, lane TEXT NOT NULL, policy TEXT NOT NULL, live INTEGER NOT NULL,
+    number INTEGER NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, feedback TEXT NOT NULL,
+    evidence TEXT NOT NULL, attempts INTEGER NOT NULL, created INTEGER NOT NULL,
+    state TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, reason TEXT DEFAULT '',
+    base TEXT, candidate TEXT, tree TEXT, run INTEGER, result TEXT)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS pending ON queue(lane,number) WHERE active=1",
+    "CREATE UNIQUE INDEX IF NOT EXISTS consent ON queue(lane,number,head,feedback,live,evidence)",
+    "CREATE TABLE IF NOT EXISTS permits (
+    ticket INTEGER PRIMARY KEY, job INTEGER NOT NULL, preview INTEGER NOT NULL,
+    repo TEXT NOT NULL, started INTEGER NOT NULL, run INTEGER,
+    busy INTEGER NOT NULL DEFAULT 1, UNIQUE(job, preview))",
+    "CREATE INDEX IF NOT EXISTS occupied ON permits(busy)",
+    "CREATE INDEX IF NOT EXISTS history ON permits(repo, preview, ticket)",
+    "CREATE TABLE IF NOT EXISTS heartbeat(lane TEXT PRIMARY KEY, updated INTEGER NOT NULL, blocked INTEGER NOT NULL)",
+]
+
+priv fn broken(e: bsqlite.Error) -> Fault { stop("Queue database: ${bsqlite.error_text(e)}") }
+
+priv fn words(s: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(s)) }
+
+priv fn whole(n: u64) -> bsqlite.OwnedVal { .Int(n.to_i64()) }
+
+priv fn exec(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>) -> u64 needs { std.sys.Fs } fails { Fault } {
+    let changed = db.exec_params(sql, params.view_of()) catch { e => fail broken(e) }
+    changed.to_u64()
+}
+
+priv fn shown(v: bsqlite.OwnedVal) -> str fails { Fault } {
+    match v {
+        .Null => "null",
+        .Blob(_) | .Real(_) => fail stop("Unexpected value in the queue database"),
+        .Int(n) => "$n",
+        .Text(bytes) => quoted(std.text.from_utf8(bytes) ?? ""),
+    }
+}
+
+/// Each row as a JSON object, with its columns in the order of the table.
+priv fn select(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>) -> Vec<std.json.Value> needs { std.sys.Fs } fails { Fault } {
+    let found = db.query_params(sql, params.view_of()) catch { e => fail broken(e) }
+    let result: Vec<std.json.Value> = []
+    for row in found.rows {
+        let parts: Vec<str> = []
+        for i in 0..found.columns.len() { parts.push("${quoted(found.columns[i].name)}:${shown(row.vals[i])?}") }
+        result.push(parse(std.bytes.of_str("{${std.text.join(parts, ",")}}").view_of()) ?? std.json.Value.Null)
+    }
+    result
+}
+
+priv fn single(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>) -> u64 needs { std.sys.Fs } fails { Fault } {
+    let found = db.query_params(sql, params.view_of()) catch { e => fail broken(e) }
+    match found.cell(0, 0) {
+        .Some(.Int(n)) => if n > 0 { n.to_u64() } else { 0 },
+        _ => 0,
+    }
+}
+
+priv fn columns(mut db: bsqlite.Database) -> Vec<str> needs { std.sys.Fs } fails { Fault } {
+    let names: Vec<str> = []
+    for row in select(mut db, "PRAGMA table_info(queue)", [])? { names.push(text(row, "name")?) }
+    names
+}
+
+/// Opens the queue and brings a database of an older release up to date.
+priv fn open_queue(path: str, lanes: Vec<Lane>) -> bsqlite.Database needs { std.sys.Fs } fails { Fault } {
+    let db = bsqlite.Database.open_writer(path, "$path-scratch") catch { e => fail broken(e) }
+    db.set_busy_timeout(std.time.seconds(10))
+    prepare(mut db, lanes) catch {
+        Fault { reason, kind } => {
+            bsqlite.Database.close(move db)
+            fail Fault { reason, kind }
+        }
+    }
+    db
+}
+
+priv fn prepare(mut db: bsqlite.Database, lanes: Vec<Lane>) needs { std.sys.Fs } fails { Fault } {
+    let _ = select(mut db, "PRAGMA journal_mode=WAL", [])?
+    atomic(mut db, { mut d =>
+        for sql in TABLES { let _ = exec(mut d, sql, [])? }
+        let known = columns(mut d)?
+        for (name, kind) in [("preview", "TEXT"), ("preview_run", "INTEGER"), ("predecessor", "INTEGER")] {
+            if !known.contains(name) { let _ = exec(mut d, "ALTER TABLE queue ADD COLUMN $name $kind", [])? }
+        }
+        if !known.contains("started") {
+            let _ = exec(mut d, "ALTER TABLE queue ADD COLUMN started INTEGER", [])?
+            let _ = exec(mut d, "UPDATE queue SET started=created WHERE state!='queued'", [])?
+            let _ = exec(mut d, "INSERT OR IGNORE INTO permits(job,preview,repo,started,run)
+                SELECT id,0,substr(lane,1,instr(lane,'@')-1),created,run FROM queue
+                WHERE active AND state IN ('testing','dispatching')", [])?
+        }
+        let _ = exec(mut d, "UPDATE queue SET preview='unavailable' WHERE preview='dispatching'", [])?
+        let _ = exec(mut d, "DELETE FROM heartbeat", [])?
+        for lane in lanes { let _ = exec(mut d, "INSERT INTO heartbeat VALUES(?,0,0)", [words(lane.name)])? }
+    })?
+}
+
+/// All or nothing: a failure inside `body` undoes what it wrote.
+priv fn atomic<T>(mut db: bsqlite.Database, body: |mut bsqlite.Database| -> T from { body } fails E) -> T needs { std.sys.Fs } fails { Fault, E } {
+    let _ = exec(mut db, "BEGIN IMMEDIATE", [])?
+    errdefer undo(mut db)
+    let value = body(mut db)?
+    let _ = exec(mut db, "COMMIT", [])?
+    value
+}
+
+priv fn undo(mut db: bsqlite.Database) needs { std.sys.Fs } {
+    let _ = exec(mut db, "ROLLBACK", []) catch { Fault { .. } => 0 }
+}
+
+priv fn jobs(mut store: Store, condition: str, params: Vec<bsqlite.OwnedVal>) -> Vec<std.json.Value> needs { std.sys.Fs } fails { Fault } {
+    select(mut store.db, "SELECT * FROM queue WHERE $condition", params)?
+}
+
+priv fn job_of(mut store: Store, lane: str, id: u64) -> std.json.Value needs { std.sys.Fs } fails { Fault } {
+    let found = jobs(mut store, "lane=? AND id=?", [words(lane), whole(id)])?
+    require(found.len() == 1, "Unknown job")?
+    found[0].clone()
+}
+
+priv fn in_time(row: std.json.Value, at: i64) fails { Fault } {
+    let created = number(row, "created")?.to_i64()
+    match field(row, "started")?.as_i64() {
+        .None => require(created <= at && at < created + 86_400, "Queue wait expired, inspect again")?,
+        .Some(started) => require(created <= started && started <= at && at < started + 7200, "Execution window expired, inspect again")?,
+    }
+}
+
+/// Moves a job to another state, unless somebody else moved it first.
+priv fn change(mut store: Store, row: std.json.Value, state: str, active: bool, fields: Vec<(str, bsqlite.OwnedVal)>) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Fault } {
+    let id = number(row, "id")?
+    let before = text(row, "state")?
+    let lane = text(row, "lane")?
+    let at = now()
+    if (state == "merging" || state == "verified" || state == "dispatching") && before != "merging" { in_time(row, at)? }
+    let names: Vec<str> = ["state=?", "active=?"]
+    let params: Vec<bsqlite.OwnedVal> = [words(state), .Int(if active { 1 } else { 0 })]
+    let named = false
+    let explained = false
+    for (name, value) in fields {
+        if name == "reason" {
+            named = true
+            explained = value.as_str() != .Some("")
+        }
+        names.push("$name=?")
+        params.push(value.clone())
+    }
+    if !named { names.push("reason=''") }
+    if state == "dispatching" {
+        names.push("started=?")
+        params.push(.Int(at))
+        require(eligible(mut store, id, repo_of(lane), false)?, "Waiting for integration capacity") catch {
+            Fault { reason, .. } => fail Fault { reason, kind: "retry" }
+        }
+    }
+    params.push(whole(id))
+    params.push(words(before))
+    let changed = atomic(mut store.db, { mut d =>
+        let n = exec(mut d, "UPDATE queue SET ${std.text.join(names, ",")} WHERE id=? AND active AND state=?", params)?
+        if n == 1 && state == "dispatching" {
+            let _ = exec(mut d, "INSERT INTO permits(job,preview,repo,started) VALUES(?,0,?,?)", [whole(id), words(repo_of(lane)), .Int(at)])?
+        }
+        if n == 1 && state != "testing" {
+            let _ = exec(mut d, "UPDATE queue SET preview='invalidated' WHERE preview IS NOT NULL AND (predecessor=? OR id=?)", [whole(id), whole(id)])?
+        }
+        n == 1
+    })?
+    if changed && (!active || state == "queued" || state == "dispatching") { forget(mut store, id) }
+    if changed && (state == "failed" || (state == "merging" && explained)) { complain("Mergeval $state lane=$lane job=$id") }
+    changed
+}
+
+priv fn insert(mut store: Store, lane: Lane, values: Vec<bsqlite.OwnedVal>, number: u64, attempts: u64) -> u64 needs { std.sys.Fs } fails { Fault } {
+    let sql = "INSERT INTO queue(lane,policy,live,number,head,actor,feedback,evidence,attempts,created,state) VALUES(?,?,?,?,?,?,?,?,?,?,'queued')"
+    atomic(mut store.db, { mut d =>
+        let prior = single(mut d, "SELECT max(attempts) FROM queue WHERE substr(lane,1,instr(lane,'@')-1)=? AND number=?", [words(lane.repo), whole(number)])?
+        require(attempts >= prior, "OCR count cannot decrease")?
+        let _ = d.exec_params(sql, values.view_of()) catch {
+            bsqlite.Error.Constraint => fail stop("Already queued or repeated evidence, check results before a fresh attestation"),
+            e => fail broken(e),
+        }
+        d.last_insert_rowid().to_u64()
+    })?
+}
+
+priv fn repo_of(lane: str) -> str { lane.split("@")[0].clone() }
+
+priv fn forget(mut store: Store, id: u64) { store.waiters = store.waiters.filter { w => w.job != id } }
+
+/// Whether a job may take a runner now. Waiting jobs take turns by repository, previews only use spare runners.
+priv fn eligible(mut store: Store, id: u64, repo: str, extra: bool) -> bool needs { std.sys.Fs, std.sys.Clock } fails { Fault } {
+    let at = std.sys.Clock.now()
+    store.waiters = store.waiters.filter { w => w.until > at && (extra || w.job != id) }
+    if !extra {
+        if single(mut store.db, "SELECT count(*) FROM queue WHERE id=? AND active", [whole(id)])? == 0 { return false }
+        store.waiters.push(Waiter { job: id, repo: repo.clone(), until: at + 90_000_000_000 })
+    }
+    let used = single(mut store.db, "SELECT count(*) FROM permits WHERE busy=1", [])?
+    if used >= store.slots { return false }
+    if extra {
+        let previews = single(mut store.db, "SELECT count(*) FROM permits WHERE busy=1 AND preview=1", [])?
+        return store.waiters.is_empty() && previews < store.slots - store.reserved
+    }
+    let turns: Map<str, u64> = Map.new()
+    let waiting: Vec<bsqlite.OwnedVal> = [words(repo)]
+    let places = "(?)"
+    for w in store.waiters {
+        waiting.push(words(w.repo))
+        places.push(",(?)")
+    }
+    let sql = "WITH waiting(repo) AS (VALUES $places) SELECT repo,(SELECT coalesce(max(ticket),0) FROM permits p WHERE p.repo=waiting.repo AND p.preview=0) AS ticket FROM waiting"
+    for row in select(mut store.db, sql, waiting)? {
+        turns.insert(text(row, "repo")?, number(row, "ticket")?)
+    }
+    let mine = turns.lookup(repo) ?? 0
+    let ahead: u64 = 0
+    for w in store.waiters {
+        let other = turns.lookup(w.repo) ?? 0
+        if other < mine || (other == mine && w.job < id) { ahead += 1 }
+    }
+    ahead < store.slots - used
+}
+
+/// Frees the runner of a job, or notes the run that occupies it.
+priv fn settle(mut store: Store, id: u64, extra: bool, run: Option<u64>) needs { std.sys.Fs } fails { Fault } {
+    let kind: u64 = if extra { 1 } else { 0 }
+    let _ = match run {
+        .Some(n) => exec(mut store.db, "UPDATE permits SET run=?,busy=1 WHERE job=? AND preview=?", [whole(n), whole(id), whole(kind)])?,
+        .None => exec(mut store.db, "UPDATE permits SET busy=0 WHERE job=? AND preview=?", [whole(id), whole(kind)])?,
+    }
+}
+
+/// Runs that no job follows any more, but that still occupy a runner.
+priv fn detached(mut store: Store, lane: str) -> Vec<std.json.Value> needs { std.sys.Fs, std.sys.Clock } fails { Fault } {
+    let _ = exec(mut store.db, "UPDATE permits SET busy=0 WHERE busy=1 AND run IS NULL AND started<=?", [.Int(now() - 86_400)])?
+    select(mut store.db, "SELECT p.job AS job,p.preview AS preview,p.run AS run FROM permits p JOIN queue q ON q.id=p.job
+        WHERE q.lane=? AND p.busy=1 AND p.run IS NOT NULL AND (p.preview=1 OR NOT q.active OR q.state!='testing')", [words(lane)])?
+}
+
+priv fn claim_preview(mut store: Store, first: u64, job: u64, lane: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { Fault } {
+    if !eligible(mut store, job, repo_of(lane), true)? { return false }
+    let at = now()
+    atomic(mut store.db, { mut d =>
+        let n = exec(mut d, "UPDATE queue SET preview='dispatching', predecessor=? WHERE id=? AND active AND state='queued' AND preview IS NULL
+            AND EXISTS (SELECT 1 FROM queue WHERE id=? AND active AND state='testing')", [whole(first), whole(job), whole(first)])?
+        if n == 1 {
+            let _ = exec(mut d, "INSERT INTO permits(job,preview,repo,started) VALUES(?,1,?,?)", [whole(job), words(repo_of(lane)), .Int(at)])?
+        }
+        n == 1
+    })?
+}
+
+priv fn start_preview(mut store: Store, job: u64, run: u64) needs { std.sys.Fs } fails { Fault } {
+    atomic(mut store.db, { mut d =>
+        let _ = exec(mut d, "UPDATE permits SET run=? WHERE job=? AND preview=1", [whole(run), whole(job)])?
+        let _ = exec(mut d, "UPDATE queue SET preview_run=?, preview=CASE WHEN preview='dispatching' THEN 'testing' ELSE preview END WHERE id=?", [whole(run), whole(job)])?
+    })?
+}
+
+priv fn lose_preview(mut store: Store, job: u64) needs { std.sys.Fs } fails { Fault } {
+    let _ = exec(mut store.db, "UPDATE queue SET preview='unavailable' WHERE id=? AND preview='dispatching'", [whole(job)])?
+}
+
+/// Stores the outcome of a preview, if its run is exactly the one that was asked for.
+priv fn finish_preview(mut store: Store, job: u64, run: std.json.Value) needs { std.sys.Fs } fails { Fault } {
+    let found = select(mut store.db, "SELECT q.head AS head,f.base AS base,f.candidate AS candidate,f.lane AS lane
+        FROM queue q JOIN queue f ON f.id=q.predecessor WHERE q.id=? AND q.preview='testing'", [whole(job)])?
+    if found.is_empty() { return }
+    let row = found[0].clone()
+    let wanted = [
+        ("event", "workflow_dispatch"),
+        ("path", ".github/workflows/mergeval-preview.yml"),
+        ("head_branch", text(row, "lane")?.split("@")[1].clone()),
+        ("head_sha", text(row, "base")?),
+        ("display_title", "Preview ${text(row, "candidate")?} ${text(row, "head")?}"),
+    ]
+    let same = (run.get("run_attempt") ?? std.json.Value.Null).as_u64() == .Some(1)
+    for (key, value) in wanted { same = same && (run.get(key) ?? std.json.Value.Null).as_str() == .Some(value.clone()) }
+    let passed = (run.get("conclusion") ?? std.json.Value.Null).as_str() == .Some("success")
+    let outcome = if !same { "unavailable" } else if passed { "passed" } else { "failed" }
+    let _ = exec(mut store.db, "UPDATE queue SET preview=? WHERE id=?", [words(outcome), whole(job)])?
+}
+
+priv fn beat(mut store: Store, lane: str, blocked: i64) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Fault } {
+    let at = now()
+    let _ = exec(mut store.db, "INSERT OR REPLACE INTO heartbeat VALUES(?,?,?)", [words(lane), .Int(at), .Int(blocked)])?
+    let oldest = single(mut store.db, "SELECT min(created) FROM queue WHERE lane=? AND active", [words(lane)])?.to_i64()
+    if oldest > 0 && at - oldest >= 3600 { complain("Queue age $lane ${at - oldest}s") }
+    if blocked > at { complain("GitHub rate limit $lane until $blocked") }
+}

@@ -1,0 +1,132 @@
+namespace mergeval
+
+/// Kinds: `stop` ends a job, `retry` keeps it, `refused` means that GitHub did nothing, `lost` that the engine died.
+priv struct Fault { reason: str, kind: str = "stop" }
+
+priv fn stop(reason: str) -> Fault { Fault { reason: reason.clone() } }
+
+priv fn require(condition: bool, reason: str) fails { Fault } {
+    if !condition { fail stop(reason) }
+}
+
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+priv fn field(v: std.json.Value, key: str) -> std.json.Value fails { Fault } {
+    v.get(key) catch { _ => fail stop("Missing field $key") }
+}
+
+priv fn text(v: std.json.Value, key: str) -> str fails { Fault } {
+    let .Some(s) = field(v, key)?.as_str() else { fail stop("Expected text for $key") }
+    s
+}
+
+priv fn number(v: std.json.Value, key: str) -> u64 fails { Fault } {
+    let .Some(n) = field(v, key)?.as_u64() else { fail stop("Expected number for $key") }
+    n
+}
+
+priv fn parse(bytes: [u8]) -> Option<std.json.Value> {
+    match try std.json.Value.parse_bytes(bytes) {
+        .Ok(v) => .Some(v),
+        .Err(_) => .None,
+    }
+}
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+priv fn complain(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+priv fn dump_text(s: str, mut out: std.bytes.Bytes) {
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: true, escape_non_ascii: true })
+}
+
+/// The exact text of Python's `json.dumps(value, sort_keys=True)`, because stored digests cover it.
+priv fn dump(v: std.json.Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Null => out.push_str("null"),
+        .Bool { value } => out.push_str(if value { "true" } else { "false" }),
+        .Number { value } => out.push_str(value.text),
+        .Str { value } => dump_text(value, mut out),
+        .List { items } => {
+            out.push_str("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push_str(", ") }
+                dump(items[i], mut out)
+            }
+            out.push_str("]")
+        },
+        .Object { keys, values } => {
+            let order: Vec<(str, u64)> = []
+            for i in 0..keys.len() { order.push((keys[i].clone(), i)) }
+            order.sort()
+            out.push_str("{")
+            for i in 0..order.len() {
+                let (key, at) = order[i].clone()
+                if i > 0 { out.push_str(", ") }
+                dump_text(key, mut out)
+                out.push_str(": ")
+                dump(values[at], mut out)
+            }
+            out.push_str("}")
+        },
+    }
+}
+
+priv fn canonical(v: std.json.Value) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    dump(v, mut out)
+    out
+}
+
+priv fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for b in bytes {
+        let n = b.to_u64()
+        out.push(digits[n / 16..n / 16 + 1])
+        out.push(digits[n % 16..n % 16 + 1])
+    }
+    out
+}
+
+priv fn digest(v: std.json.Value) -> str { hex(std.crypto.sha256(canonical(v).view_of())) }
+
+priv struct Finished { code: Option<u8>, out: std.bytes.Bytes }
+
+/// Runs a helper and passes `input` on its standard input, where no other process can read it.
+priv fn feed(program: str, args: Vec<str>, input: [u8], limit: u64, patience: u64) -> Finished needs { std.sys.Process } fails { Fault } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.timeout_ns = patience * 1_000_000_000
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError { .. } => fail stop("Cannot start $program") }
+    let out = std.bytes.Bytes.new()
+    let fine = true
+    child.write_all(input) catch { std.sys.IoError { .. } => { fine = false } }
+    child.close_stdin()
+    while fine && out.len() <= limit {
+        let n = child.read_stdout_some(mut out) catch { std.sys.IoError { .. } => { fine = false; 0 } }
+        if n == 0 { break }
+    }
+    if !fine || out.len() > limit {
+        child.abort()
+        return Finished { code: .None, out }
+    }
+    let code: Option<u8> = match try std.sys.IoChild.close_exit(move child) {
+        .Ok(.Code { code }) => Option.Some(code),
+        _ => .None,
+    }
+    Finished { code, out }
+}
+
+priv fn keys_of(value: std.json.Value, reason: str) -> Vec<str> fails { Fault } {
+    let .Object { keys, .. } = value else { fail stop(reason) }
+    let names: Vec<str> = []
+    for i in 0..keys.len() { names.push(keys[i].clone()) }
+    names
+}
+
+priv fn listing(names: [str], wanted: str) -> bool {
+    for name in names { if name == wanted { return true } }
+    false
+}

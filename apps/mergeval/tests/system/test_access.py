@@ -1,7 +1,10 @@
+import hashlib
+import hmac
 import json
 import os
 import socket
 import struct
+import subprocess
 import threading
 import time
 from contextlib import closing
@@ -34,7 +37,20 @@ class Access(Bench):
         odd = json.dumps(
             dict(lane="Arzaroth/Example@master", cmd="queue", surprise=1)
         ).encode()
-        for line in (forged, huge, unknown, odd, b"[]", b"", b"{}", b"\xff", b"null"):
+        long = json.dumps(dict(lane="Arzaroth/Example@master", cmd="queue")).encode()
+        long += b" " * 5000
+        for line in (
+            forged,
+            huge,
+            long,
+            unknown,
+            odd,
+            b"[]",
+            b"",
+            b"{}",
+            b"\xff",
+            b"null",
+        ):
             with self.subTest(line[:60]):
                 answer = self.raw(line)
                 self.assertEqual(list(answer), ["error"])
@@ -47,11 +63,18 @@ class Access(Bench):
         self.assertEqual(self.call("queue"), [])
         self.assertEqual((RUN / "control").stat().st_mode & 0o777, 0o660)
 
-    def raw(self, line):
+    def test_half_a_request_is_not_a_request(self):
+        self.start()
+        line = json.dumps(dict(lane="Arzaroth/Example@master", cmd="queue")).encode()
+        self.assertEqual(self.raw(line), {"ok": []})
+        self.assertEqual(list(self.raw(line, end=b"")), ["error"])
+
+    def raw(self, line, end=b"\n"):
         with closing(socket.socket(socket.AF_UNIX)) as client:
             client.settimeout(10)
             client.connect(str(RUN / "control"))
-            client.sendall(line + b"\n")
+            client.sendall(line + end)
+            client.shutdown(socket.SHUT_WR)
             return json.loads(client.makefile("rb").readline())
 
     def test_slow_clients_do_not_block_others(self):
@@ -66,6 +89,33 @@ class Access(Bench):
         for client in idle:
             client.close()
         self.assertEqual(self.call("queue"), [])
+
+    def test_clients_that_never_read_do_not_block_others(self):
+        self.start()
+        self.stop()
+        self.past(1, "x" * 2_000_000)
+        self.start()
+        line = json.dumps(dict(lane="Arzaroth/Example@master", cmd="queue")).encode()
+        deaf = [socket.socket(socket.AF_UNIX) for _ in range(70)]
+        for client in deaf:
+            client.connect(str(RUN / "control"))
+            client.sendall(line + b"\n")
+        time.sleep(0.5)
+        self.refuses("Unknown job", "result", 7)
+        for client in deaf:
+            client.close()
+
+    def test_an_answer_that_cannot_be_printed_is_reported(self):
+        self.start()
+        with open("/dev/full", "w") as full:
+            done = subprocess.run(
+                [*self.command, "queue", "Arzaroth/Example@master"],
+                stdout=full,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("its result cannot be printed", done.stderr)
 
     def test_consent_covers_exactly_what_was_inspected(self):
         self.start()
@@ -125,11 +175,9 @@ class Access(Bench):
         self.assertEqual(str(refused.exception), repeated)
         self.assertEqual(self.enqueue(record="third-log", attempts=2)["job"], 2)
 
-    def test_history_shows_the_last_fifty_jobs(self):
-        self.start()
-        self.stop()
-        fields = "lane,policy,live,number,head,actor,feedback,evidence,attempts,created,state,active"
-        for number in range(60):
+    def past(self, jobs, reason=""):
+        fields = "lane,policy,live,number,head,actor,feedback,evidence,attempts,created,state,active,reason"
+        for number in range(jobs):
             values = [
                 "Arzaroth/Example@master",
                 "p",
@@ -143,10 +191,16 @@ class Access(Bench):
                 1,
                 "failed",
                 0,
+                reason,
             ]
             self.sql(
-                f"INSERT INTO queue({fields}) VALUES({','.join('?' * 12)})", *values
+                f"INSERT INTO queue({fields}) VALUES({','.join('?' * 13)})", *values
             )
+
+    def test_history_shows_the_last_fifty_jobs(self):
+        self.start()
+        self.stop()
+        self.past(60)
         self.start()
         self.assertEqual([row["id"] for row in self.call("queue")], list(range(11, 61)))
 
@@ -296,6 +350,14 @@ class Hooks(Bench):
                 return client.makefile("rb").readline()
             except ConnectionResetError:
                 return b""
+
+    def test_a_secret_can_be_any_bytes(self):
+        secret = b"\xff\xa0" * 20
+        (WORK / "webhook").write_bytes(b" " + secret + b"\r\n")
+        self.start()
+        sign = "sha256=" + hmac.new(secret, b"{}", hashlib.sha256).hexdigest()
+        self.assertEqual(self.hook(b"{}", sign=sign), 204)
+        self.assertEqual(self.hook(b"{}"), 403)
 
     def test_the_listener_needs_a_long_secret(self):
         (WORK / "webhook").write_bytes(b"short")

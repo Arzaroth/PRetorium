@@ -23,7 +23,7 @@ jail() {
         --ro-bind "$work/hosts" /etc/hosts --ro-bind "$work/nsswitch" /etc/nsswitch.conf \
         --setenv SSL_CERT_FILE "$work/tls.pem" --setenv WORK "$work" --setenv TMPDIR "$work" \
         --unsetenv https_proxy --unsetenv HTTPS_PROXY --unsetenv all_proxy --unsetenv ALL_PROXY \
-        --chdir "$here" python3 -B -m unittest "$1" >"$work/log" 2>&1 || code=$?
+        ${COVER:+--bind "$COVER" "$COVER"} --chdir "$here" python3 -B -m unittest "$1" >"$work/log" 2>&1 || code=$?
     if [[ -n ${RECORD:-} && -f $work/failures.json ]]; then
         cp "$work/failures.json" "$here/failures.json"
     fi

@@ -14,7 +14,7 @@
 
 **Where** `libs/review/reader.blood`, `libs/review/package.blood`, `workspace.blood`, `apps/mergeval/engine/review.blood`, `apps/mergeval/engine/package.blood` and `.repo/scenario.py`.
 
-**Tests** `tests/contracts/test_reader.py` and its driver `tests/contracts/reader/main.blood`, declared in `tests/contracts/reader/package.blood`, run every labelled case, damaged reports and weak ancestors with a 98% line floor. `apps/mergeval/tests/test_hosted.py` sends the same cases through the merge gate. `apps/mergeval/tests/test_github.py` uses a complete report. `tests/contracts/test_comparison.py` checks that a library change measures Mergeval.
+**Tests** `tests/contracts/test_reader.py` and its driver `tests/contracts/reader/main.blood`, declared in `tests/contracts/reader/package.blood`, run every labelled case, damaged reports and weak ancestors with a 98% line floor. `apps/mergeval/tests/system/test_reviews.py` sends the same cases through the merge gate. `tests/contracts/test_comparison.py` checks that a library change measures Mergeval.
 
 **Evidence** `contracts/review/differences.json` lists what the frozen gate got wrong. The new gate agrees with every label under both names.
 

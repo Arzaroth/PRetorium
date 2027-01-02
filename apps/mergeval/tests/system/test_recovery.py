@@ -7,10 +7,12 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from pathlib import Path
 
 from bench import PORT, STATE, Bench, until
 from world import WORK
 
+QUERY = Path(__file__).resolve().parents[2] / "dashboard/export/queue.sql"
 LANE = "Arzaroth/Example@master"
 
 
@@ -270,3 +272,67 @@ class Recovery(Bench):
         self.assertEqual(
             self.sql("SELECT name FROM sqlite_master"), [{"name": "queue"}]
         )
+
+    def test_an_upgrade_keeps_every_job_and_permit(self):
+        self.start()
+        self.enqueue()
+        run = until(lambda: self.world.dispatches)[0]["run"]
+        until(lambda: self.call("result", 1)["state"] == "testing")
+        self.stop()
+        copy = WORK / "backup"
+
+        def judged(reason, *states):
+            done = self.program("compare", *(states or (STATE, copy)))
+            self.assertEqual(
+                (done.returncode, done.stderr), (int(reason != ""), reason)
+            )
+            return done.stdout
+
+        shutil.copytree(STATE, copy)
+        judged("Drain all lanes and reconcile outstanding runs first\n")
+        self.world.finish(run)
+        self.round()
+        shutil.rmtree(copy)
+        shutil.copytree(STATE, copy)
+        judged("Expected two queues\n", STATE, STATE)
+        alias = WORK / "alias"
+        alias.symlink_to(STATE)
+        judged("Expected two queues\n", STATE, alias)
+        self.round()
+        self.assertEqual(judged(""), "1 identical jobs\n")
+        for change in (
+            "UPDATE queue SET attempts=2",
+            "UPDATE permits SET run=run+1",
+            "INSERT INTO permits(job,preview,repo,started,busy) VALUES(1,1,'x',1,0)",
+        ):
+            with self.subTest(change):
+                shutil.rmtree(copy)
+                shutil.copytree(STATE, copy)
+                self.sql(change)
+                judged("Queue history changed\n")
+                judged("Queue history changed\n", copy, STATE)
+        for odd in (b"odd", 1.5):
+            self.sql("UPDATE queue SET attempts=?", odd)
+            judged("Unexpected value in the queue database\n")
+        self.sql("DELETE FROM queue")
+        self.sql("DELETE FROM permits")
+        shutil.rmtree(copy)
+        shutil.copytree(STATE, copy)
+        judged("No jobs found\n")
+
+    def test_the_dashboard_reads_the_queue_next_to_the_service(self):
+        self.start()
+        self.enqueue()
+        until(self.beaten)
+        line = ["sqlite3", "-batch", "-bail", "-init", "/dev/null", "-readonly"]
+        for running in (True, False):
+            if not running:
+                self.stop()
+            shown = subprocess.run(
+                [*line, STATE / "queue.sqlite"],
+                input=QUERY.read_text(),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual([x["id"] for x in json.loads(shown.stdout)["jobs"]], [1])

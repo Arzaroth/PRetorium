@@ -25,13 +25,13 @@ for the source ledger, parity cases, cutover sequence and rollback.
 ## M2 - Complete Gitruvius and TarsCI parity
 
 - [ ] Cover all [18 helper responsibilities](brain/languages.md#helper-inventory), baseline assets and associated regression tests. Compare GitHub and GitLab behavior with the frozen implementations.
-- [ ] Preserve Gitruvius commands while TarsCI runs comparisons and scans. Prove offline parity, including refusal of missing or incompatible results.
+- [x] Preserve Gitruvius commands while TarsCI runs comparisons and scans. Prove offline parity, including refusal of missing or incompatible results.
 - [x] Give callers structured answers about required work, missing evidence and next permitted actions. Prove that observation cannot mutate a repository and unauthorized operations fail.
-- [ ] Produce the same audit classifications for a fixed private inventory. Exercise clean installation and offline use on disposable consumers.
+- [x] Produce the same audit classifications for a fixed private inventory. Exercise clean installation and offline use on disposable consumers.
 
 ## M3 - Complete the Blood implementation
 
-- [ ] Replace the Mergeval adapter with tested system interfaces. Demonstrate equivalent persistence, authentication, credential isolation and recovery under deterministic failure schedules.
+- [x] Replace the Mergeval adapter with tested system interfaces. Demonstrate equivalent persistence, authentication, credential isolation and recovery under deterministic failure schedules.
 - [ ] Verify all four programs build cleanly, work with existing CI and run without production Python. Qualify proposed checkers against trusted references, including the [missing-test case](brain/architecture/platform.md#how-pretorium-checks-itself).
 
 ## M4 - Rehearse the complete cutover

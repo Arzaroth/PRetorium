@@ -35,7 +35,9 @@ This tests and builds the standalone Blood exporter and the Vue app. Copy
 `dashboard/dist/` contents into a dedicated read-only web root. Install
 `dashboard/publish`, `dashboard/.snapshot` and `dashboard/export/queue.sql`
 with their relative paths intact outside that root. The publisher needs
-Bash, SQLite CLI, and read access to the config and database. It needs no
+Bash, SQLite CLI, and read access to the config and database. The newest
+changes are in `queue.sqlite-wal`, so it also needs to read the `-wal` and `-shm` files
+next to the database. It needs no
 signing credential or command socket. Run a single publisher on the coordinator
 host every 5 seconds with absolute paths, for example from a systemd timer.
 

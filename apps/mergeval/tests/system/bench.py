@@ -20,6 +20,10 @@ COMMAND = shlex.split(os.environ["MERGEVAL"])
 TURNS = itertools.cycle(
     [COMMAND, *filter(None, [shlex.split(os.environ.get("FORMER", ""))])]
 )
+COVER = os.environ.get("COVER")
+KCOV = ("kcov", "--collect-only", "--skip-solibs", "--output-interval=0")
+SOURCES = "--include-pattern=apps/mergeval/src/"
+POLLED = ("queue", "result", "health", "inspect", "enqueue", "cancel")
 STATE = Path("/var/lib/mergeval")
 RUN = Path("/run/mergeval")
 SECRET = b"s" * 40
@@ -43,6 +47,7 @@ class Bench(unittest.TestCase):
     command = COMMAND
 
     def setUp(self):
+        self.known = set()
         self.world = World()
         self.repository = self.world.repository()
         self.head = self.repository.open(1)
@@ -52,6 +57,9 @@ class Bench(unittest.TestCase):
             webhook_port=PORT,
             lanes=[self.lane()],
         )
+        if COVER:
+            self.config["journal_mib"] = 64
+        self.environment = {}
         self.service = None
         for path in (STATE, RUN):
             shutil.rmtree(path, ignore_errors=True)
@@ -83,14 +91,26 @@ class Bench(unittest.TestCase):
             | fields
         )
 
+    def traced(self, *args):
+        """The command line, under kcov when COVER asks for it. Polling is only traced once."""
+        line = [*self.command, *map(str, args)]
+        name = args[0] if args else ""
+        if not COVER or name in self.known:
+            return line
+        if name in POLLED:
+            self.known.add(name)
+        target = f"{COVER}/trace-{WORK.name}-{time.monotonic_ns()}"
+        return [*KCOV, SOURCES, target, *line]
+
     def program(self, *args, **options):
-        return subprocess.run(
-            [*self.command, *map(str, args)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            **options,
-        )
+        options |= dict(capture_output=True, text=True, timeout=60)
+        done = subprocess.run(self.traced(*args), **options)
+        if COVER and args and args[0] in ("check", "replay"):
+            # These stop their engine, whose end the tracer can take for theirs.
+            done = subprocess.run([*self.command, *map(str, args)], **options)
+        noise = [x for x in done.stderr.splitlines(True) if "kcov-solib:" not in x]
+        done.stderr = "".join(noise)
+        return done
 
     def start(self):
         self.command = next(TURNS)
@@ -99,8 +119,8 @@ class Bench(unittest.TestCase):
         self.log = (WORK / "service.log").open("wb+")
         (RUN / "control").unlink(missing_ok=True)
         self.service = subprocess.Popen(
-            [*self.command, "serve", str(path)],
-            env=os.environ | {"CREDENTIALS_DIRECTORY": str(WORK)},
+            self.traced("serve", path),
+            env=os.environ | {"CREDENTIALS_DIRECTORY": str(WORK)} | self.environment,
             stdout=self.log,
             stderr=self.log,
             start_new_session=True,
@@ -112,14 +132,24 @@ class Bench(unittest.TestCase):
         return (WORK / "service.log").read_text()
 
     def kill(self):
+        """Kill the service at once. A tracer around it may live on to write its results."""
+        pid = self.service.pid
         try:
-            os.killpg(self.service.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            if COVER:
+                pid = int(
+                    Path(f"/proc/{pid}/task/{pid}/children").read_text().split()[0]
+                )
+                os.kill(pid, signal.SIGKILL)
+            else:
+                os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, FileNotFoundError, IndexError):
             pass
 
     def stop(self):
         if self.service:
             self.kill()
+            for path in (STATE / "journal").glob("*.jsonl") if COVER else ():
+                shutil.copy(path, f"{COVER}/{WORK.name}-{path.name}")
             self.service.wait()
             self.service = None
             self.log.close()

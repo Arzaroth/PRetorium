@@ -1,5 +1,6 @@
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,11 +15,12 @@ LOADER = SourceFileLoader("package", str(ROOT / "mise-tasks/package"))
 package = module_from_spec(spec_from_loader("package", LOADER))
 LOADER.exec_module(package)
 
+OLDEST_CPU = [shutil.which("qemu-x86_64"), "-cpu", "qemu64"] if shutil.which("qemu-x86_64") else []
 ANSWERS = {
-    "gitruvius": ([], [], 2, "Usage: gitruvius"),
-    "mergeval": ([sys.executable], ["--help"], 0, "usage: mergeval"),
-    "socrates": ([], [], 1, "expected worker, scan, smoke or draft-evidence"),
-    "tarsci": ([], [], 2, "Usage: tarsci plan"),
+    "gitruvius": ([], 2, "Usage: gitruvius"),
+    "mergeval": (["--help"], 0, "usage: mergeval"),
+    "socrates": ([], 1, "expected worker, scan, smoke or draft-evidence"),
+    "tarsci": ([], 2, "Usage: tarsci plan"),
 }
 
 
@@ -37,8 +39,8 @@ class Packages(unittest.TestCase):
                 artifact = Path(made[0]["artifact"])
                 self.assertEqual(hashlib.sha256(artifact.read_bytes()).hexdigest(), made[0]["sha256"])
                 self.assertEqual(artifact.name, f"{name}-{made[0]['version']}-linux-x86_64")
-                launcher, args, code, text = ANSWERS[name]
-                result = subprocess.run([*launcher, artifact, *args], cwd=temp, env={}, capture_output=True, text=True)
+                args, code, text = ANSWERS[name]
+                result = subprocess.run([*OLDEST_CPU, artifact, *args], cwd=temp, env={}, capture_output=True, text=True)
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertIn(text, result.stdout + result.stderr)
 
@@ -54,7 +56,7 @@ class Packages(unittest.TestCase):
             for source in program["sources"]:
                 with self.subTest(name, source=source):
                     self.assertTrue((ROOT / source).exists())
-                    self.assertTrue(source.startswith((f"apps/{name}/", "libs/")))
+                    self.assertTrue(source == "package.lock" or source.startswith((f"apps/{name}/", "libs/")))
 
     def test_an_unknown_program_builds_nothing(self):
         result = subprocess.run([ROOT / "mise-tasks/package", "other", "dist"], capture_output=True, text=True)

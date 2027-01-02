@@ -44,7 +44,7 @@ class TarsCI(Compare, Scan, unittest.TestCase):
 
     def run_program(self, *args, text="", cwd=ROOT, **options):
         trace = tempfile.mkdtemp(prefix="trace", dir=self.work.name)
-        command = [shutil.which("kcov"), f"--include-path={ROOT / 'apps/tarsci/src'}", trace, self.program, *args]
+        command = [shutil.which("kcov"), "--include-pattern=apps/tarsci/src/", trace, self.program, *args]
         return subprocess.run(command, input=text, cwd=cwd, capture_output=True, text=True, **options)
 
     def answer(self, *args, good, **options):

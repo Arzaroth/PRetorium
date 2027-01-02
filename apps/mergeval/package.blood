@@ -1,0 +1,11 @@
+Package {
+    name: "mergeval"
+    version: "0.1.0"
+    src: "src"
+    entry: "mergeval.main"
+    caps: [.Stdio, .Process, .Fs, .Env, .Clock, .Random, .Net, .Scheduler]
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+        Dep { name: "engine", source: .Path { path: "engine" }, caps: [.Stdio] },
+    ]
+}

@@ -16,7 +16,7 @@ follow [Recovery](#recovery) and leave the lane paused.
 
 ## Request a merge
 
-Run the CLI as an authorized Unix user on the coordinator host, over an existing
+Run `mergeval` as an authorized Unix user on the coordinator host, over an existing
 trusted SSH connection if needed. Use a protected client install. Never run PR code
 under an operator account. Keep the signing key and state directory private to the service.
 
@@ -28,9 +28,8 @@ under an operator account. Keep the signing key and state directory private to t
 2. Inspect the intended head. Substitute real values for the shell variables.
 
 ```sh
-mvq() { python3 -I /usr/local/lib/mergeval.pyz "$@"; }
 lane=Arzaroth/Mergeval@master
-mvq inspect "$lane" "$pr" "$head"
+mergeval inspect "$lane" "$pr" "$head"
 ```
 
 3. Check the returned mode, head's integration, target and review policy. Copy the
@@ -41,10 +40,10 @@ mvq inspect "$lane" "$pr" "$head"
    non-secret reference to that review record. Do not retry blindly after a timeout.
 
 ```sh
-mvq enqueue "$lane" "$pr" "$head" --review "$review" --attempts "$attempts" --attest "$record"
-mvq queue "$lane"
-mvq result "$lane" "$job"
-mvq cancel "$lane" "$job"
+mergeval enqueue "$lane" "$pr" "$head" --review "$review" --attempts "$attempts" --attest "$record"
+mergeval queue "$lane"
+mergeval result "$lane" "$job"
+mergeval cancel "$lane" "$job"
 ```
 
 Queue output includes all pending entries and the last 50 jobs. Use the job ID for older
@@ -96,7 +95,7 @@ reason and any orphaned run first. Never rebase, dismiss reviews or retry bots a
 }
 ```
 
-4. Validate with `python3 -I /usr/local/lib/mergeval.pyz check /etc/mergeval.json`.
+4. Validate with `mergeval check /etc/mergeval.json`.
    Run `serve /etc/mergeval.json` under a dedicated Linux service user with a private
    writable `/var/lib/mergeval`, a group-accessible `/run/mergeval` and systemd LoadCredential.
    Only trusted operators should have socket group access. Use one process and local disk.
@@ -132,64 +131,51 @@ Budget is shared by installation, including token requests. Follow [GitHub throt
 Set the optional top-level `journal_mib` to keep recent decisions in `journal` inside the state directory. It is zero by default, which records nothing. The oldest recordings go first when the total would pass the limit. A recording that cannot fit stops early and counts as incomplete. The files contain PR comments and reviews, so only the service account can read them. Keep them out of Git.
 
 ```sh
-mvq replay --engine /private/other-engine /var/lib/mergeval/journal/*.jsonl
+mergeval replay --engine /private/other-engine /var/lib/mergeval/journal/*.jsonl
 ```
 
 Without `--engine`, the command replays against its own engine. The engine runs in Bubblewrap without network access, and the command stops if Bubblewrap is unavailable. It needs no credentials. It exits with zero only if every result is `same`. `different` means another write or outcome, so explain it before switching versions. `incomplete` means the recording is damaged, has a gap or ends early, or the engine asked something new. Check that case by hand.
 
 Replay covers the engine's decisions. It does not cover the database, GitHub access or runner slots.
 
-## Upgrading the pilot queue
+## Upgrading the service
 
-When upgrading from the first Blood worker, drain the queue, stop the service
-and take a protected offline copy of the complete state directory, policy and
-previous archive. The old database predates the backup command. On a private
-copy, compare all historical job fields before and after the migration, reopen
-the database and confirm no permits or active jobs appeared. Run
-`python3 -I .repo/verify_upgrade.py BEFORE.sqlite AFTER.sqlite` on the host
-using the reviewed tool before admitting the first dry job. It opens both
-files read-only. It expects a first migration with no prior permits. The
-[migration test](tests/test_recovery.py) covers this transition.
+This also covers the change from the Python service to the single Blood program.
+Keep the running version until a separately approved cutover, and never run two
+writers. The service needs curl, OpenSSL and getent on the host, and Bubblewrap
+for `replay`.
 
-For later upgrades with unchanged queue and permit columns, drain and stop the
-worker and take the same protected copy. Run the new archive's offline restore
-into a fresh private directory. Compare that drill with the original backup
-using the reviewed tool. Repeat against the upgraded queue before admitting
-work.
+1. Build the program with `mise run package mergeval TARGET_DIRECTORY` on a
+   trusted machine for the host's system libraries. Check its digest on the host.
+2. Drain all lanes and reconcile uncertain writes. Stop the service.
+3. Copy the complete state directory, the policy and the previous program to a
+   protected place. The state can include `queue.sqlite-wal`, which holds the
+   latest changes. Never copy `queue.sqlite` alone.
+4. Rehearse on the copy: `mergeval restore /private/before /private/drill`, then
+   `mergeval compare /private/before /private/drill`. Check the policy with
+   `mergeval check` under the service account.
+5. Start the new version with the same policy. Confirm that an operator can
+   inspect the queue, then stop it again before admitting new work.
+6. Compare the state with the protected copy. The command reads every job and
+   dispatch permit, including completed runs, and fails if one was changed, if a
+   job is active or if a permit is busy.
 
 ```sh
-python3 -I .repo/verify_upgrade.py --current BEFORE.sqlite AFTER.sqlite
+mergeval compare /private/before /var/lib/mergeval
 ```
 
-This mode checks every job and dispatch permit, including completed runs.
-Restore clears heartbeats, so verify their freshness separately after startup.
-If either database has an active job or a busy permit, reconcile it before
-proceeding. A column change requires a migration-specific check.
+7. Start the service and verify a reviewed head against fresh integration CI.
+   Check the stored parents, tree and workflow run. Restart and confirm that
+   history, heartbeat and the verified job survive.
 
-Verify the archive digest before changing the service. Start one dry worker,
-confirm the authorized operator can inspect the queue and verify a reviewed
-head against fresh integration CI. Check the stored parents, tree, workflow
-run and absence of a merge. Restart and confirm that history, heartbeat and
-the verified job survive. Use that run for the approved live policy and
-require a separate inspection and enqueue for the live head. Check the
-installed digest and service health again after removing any temporary override.
+An unchanged policy keeps its fingerprint, so its verified dry run stays valid. A
+changed policy invalidates previous consent and needs a new dry run. Legacy `merging`
+rows allow read-only reconciliation under the original policy.
 
-## Switching to Blood
-
-Keep the existing pilot running until a separately approved cutover. Drain all
-lanes and reconcile uncertain writes first. Stop the old service and back up the
-state directory and previous archive. Never run two writers. Use the existing
-deployment playbook with a reviewed bundle built for the host and a dry policy
-(`live: false`, `verified_run: 0`). Check the config under the service account and
-verify the native child can run in its private temporary directory.
-
-Historical jobs stay visible. A new fingerprint invalidates previous consent and
-dry-run proofs. Legacy `merging` rows allow read-only reconciliation under the
-original policy. Repeat the dry-run procedure above with fresh evidence before
-seeking live approval. If rolling back, first drain or reconcile with the engine
-that reserved the write. Keep the current database, including OCR history, and
-restore the previous archive with writes disabled. Never restore an old snapshot
-over unresolved work.
+To go back, drain or reconcile with the version that reserved the write. Keep the
+current state, including the OCR history, and start the previous program on it. Both
+the Python service and the Blood program continue the queue of the other. Never
+restore an old snapshot over unresolved work.
 
 ## Recovery
 
@@ -205,9 +191,9 @@ or storage failures. The CLI reports GitHub errors without dumping tokens or res
 
 ## Alerts and offline recovery drill
 
-Run `mvq health /var/lib/mergeval` as the service user every minute from the host monitor. Alert on nonzero exit, missing service or missing samples. The JSON reports occupancy and per-lane queue age, failure counts, rate limits and heartbeat age. Check the service journal for individual failures. Investigate stale workers after ten minutes, pending merges immediately, jobs waiting over an hour and unknown dispatches older than ten minutes. Verify detached runs directly in Actions. Keep their lane configured until they finish.
+Run `mergeval health /var/lib/mergeval` as the service user every minute from the host monitor. Alert on nonzero exit, missing service or missing samples. The JSON reports occupancy and per-lane queue age, failure counts, rate limits and heartbeat age. Check the service journal for individual failures. Investigate stale workers after ten minutes, pending merges immediately, jobs waiting over an hour and unknown dispatches older than ten minutes. Verify detached runs directly in Actions. Keep their lane configured until they finish.
 
 1. Pause new submissions. Drain all lanes and reconcile outstanding writes against GitHub. If a write is uncertain, freeze the service and preserve the original disk for investigation. Never clear a reservation, hand-merge or start another writer.
-2. Stop the service and confirm no alternate worker exists. With the new binary, run `mvq backup /var/lib/mergeval /private/new-backup` under the service identity. Use a protected parent directory. The tool takes the writer lock and rejects active jobs and occupied slots. Retain the matching binary and policy separately.
-3. Run `mvq restore /private/new-backup /private/new-drill` into a fresh directory, isolated from production credentials. The command checks SQLite integrity, copies history and clears old heartbeats. Compare jobs, proofs and OCR counts. A backup can be stale. Reconcile all later activity against GitHub and the current ledger before considering any replacement. Keep live writes disabled if state cannot be proved current.
+2. Stop the service and confirm no alternate worker exists. Run `mergeval backup /var/lib/mergeval /private/new-backup` under the service identity. Use a protected parent directory. The tool takes the writer lock and rejects active jobs and occupied slots. Retain the matching binary and policy separately.
+3. Run `mergeval restore /private/new-backup /private/new-drill` into a fresh directory, isolated from production credentials. The command checks SQLite integrity, copies history and clears old heartbeats. Compare jobs, proofs and OCR counts. A backup can be stale. Reconcile all later activity against GitHub and the current ledger before considering any replacement. Keep live writes disabled if state cannot be proved current.
 4. For a real recovery, preserve the original state, restore ownership and permissions, start one writer in dry mode and check its heartbeat, queue and CI before restoring independently authorized live policy. Never restore an old snapshot to retry a merge.

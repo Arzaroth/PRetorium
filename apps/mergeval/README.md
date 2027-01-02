@@ -30,34 +30,31 @@ each target before considering live use.
 
 ## Implementation
 
-[Blood](engine/) handles policy validation, consent, GitHub review and CI evidence,
-queue transitions and merge recovery. A [Python host](mergeval/) owns the Unix
-socket, SQLite transactions, HTTPS, signing and the CLI. The host passes JSON
-over private pipes to a native child for each command or active queue tick.
-The signing key and tokens stay on the host side of that protocol. Both programs
-are trusted. Blood is pre-alpha and this project uses the system TLS and OpenSSL
-implementations.
+Mergeval is one [Blood](src/) program. It owns the operator socket, the SQLite
+queue, the GitHub API and the command line. Each command and each active tick of
+a lane is decided by a separate [engine](engine/) process of the same program. The
+engine starts without an environment and gets its evidence as JSON over private
+pipes. The signing key and tokens stay on the service's side of that protocol.
+Both sides are trusted. Blood is pre-alpha, so curl handles TLS and OpenSSL signs.
 
-The [Blood pilot](OPERATIONS.md#switching-to-blood) is live for
-`Arzaroth/Mergeval@master`. Each additional target needs its own verified dry run.
+The [live pilot](OPERATIONS.md#upgrading-the-service) for `Arzaroth/Mergeval@master`
+still runs the previous version with a Python host. Each additional target needs its
+own verified dry run.
 
 ## Local verification
 
-On x86-64-v3 Linux with Python 3.11+, OpenSSL, Bash, Clang 16+, Git and mise, run the following
-from the root of a trusted checkout.
+On x86-64-v3 Linux with Python 3.11+, OpenSSL, curl, Bash, Bubblewrap, kcov, Clang 16+,
+Git and mise, run the following from the root of a trusted checkout.
 
 ```sh
 mise install
 apps/mergeval/check
-(cd apps/mergeval && mise-tasks/bundle /tmp/mergeval.pyz)
-python3 -I /tmp/mergeval.pyz --help
+mise run package mergeval /tmp/packages
 ```
 
-The build targets a generic x86-64 CPU so the native engine can run on the
-v2 pilot host. The compiler itself needs v3. Install `qemu-x86_64` on the
-build machine to test the packaged executable against the qemu64 CPU model.
-Build for the target Linux ABI on a trusted machine. The service needs Python, OpenSSL and an executable private
-temporary directory. It does not need the compiler.
+The package targets a generic x86-64 CPU so it can run on the v2 pilot host. The
+compiler itself needs v3. Build for the target's system libraries on a trusted machine.
+The host needs OpenSSL, curl and getent. It needs neither Python nor the compiler.
 
 Tests use synthetic API responses, temporary keys, a real Unix socket and SQLite.
 The candidate workflow runs lint and tests on a disposable GitHub-hosted runner.

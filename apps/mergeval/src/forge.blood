@@ -1,0 +1,212 @@
+namespace mergeval
+
+@derive(Copy)
+priv struct Window { reset: i64, remaining: i64, floor: i64 }
+
+/// What GitHub still allows one installation.
+priv struct Budget { installation: u64, blocked: i64 = 0, failures: u64 = 0, core: Window, graphql: Window }
+
+priv fn budget(installation: u64) -> Budget {
+    let none = Window { reset: 0, remaining: 0, floor: 0 }
+    Budget { installation, core: none, graphql: none }
+}
+
+priv struct Reply { status: u64, headers: Vec<(str, str)>, body: std.bytes.Bytes }
+
+priv fn header(reply: Reply, name: str) -> Option<str> {
+    for (key, value) in reply.headers { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+priv fn amount(reply: Reply, name: str) -> i64 {
+    std.num.parse_i64(header(reply, name) ?? "0") ?? 0
+}
+
+priv fn admit(mut b: Budget, graphql: bool, priority: bool, writing: bool) needs { std.sys.Clock } fails { Fault } {
+    let at = now()
+    let w = if graphql { b.graphql } else { b.core }
+    if b.blocked > at || (w.reset > at && w.remaining <= (if priority { 0 } else { w.floor })) {
+        fail Fault { reason: "GitHub budget exhausted, wait for reset", kind: if writing { "refused" } else { "retry" } }
+    }
+    if w.reset > at {
+        w.remaining -= 1
+        if graphql { b.graphql = w } else { b.core = w }
+    }
+}
+
+/// Learns from an answer. Returns whether GitHub asks for a pause.
+priv fn observe(mut b: Budget, graphql: bool, reply: Reply, status: u64, secondary: bool) -> bool needs { std.sys.Clock } {
+    let at = now()
+    let known = header(reply, "x-ratelimit-remaining")
+    let reset = amount(reply, "x-ratelimit-reset")
+    let w = if graphql { b.graphql } else { b.core }
+    if known.is_some() && reset > at && reset >= w.reset {
+        let left = amount(reply, "x-ratelimit-remaining")
+        let limit = if header(reply, "x-ratelimit-limit").is_some() { amount(reply, "x-ratelimit-limit") } else { 5000 }
+        let next = Window { reset, remaining: if w.reset == reset { std.num.min(w.remaining, left) } else { left }, floor: limit / 20 }
+        if graphql { b.graphql = next } else { b.core = next }
+    }
+    let spent = known == .Some("0")
+    if status == 429 || (status == 403 && (spent || secondary || header(reply, "retry-after").is_some())) {
+        b.failures = std.num.min(6, b.failures + 1)
+        let asked = amount(reply, "retry-after")
+        let pause = 30 * (1 << b.failures).to_i64()
+        let until = at + (if asked > 0 { asked } else { pause })
+        b.blocked = std.num.max(b.blocked, std.num.max(until, if spent { reset } else { 0 }))
+        return true
+    }
+    if status == 200 && b.blocked <= at { b.failures = 0 }
+    false
+}
+
+/// Splits what curl printed into the final status, its headers and the body.
+priv fn answer_of(out: [u8]) -> Option<Reply> {
+    let at: u64 = 0
+    loop {
+        let end = at
+        while end + 4 <= out.len() && !(out[end] == '\r' && out[end + 1] == '\n' && out[end + 2] == '\r' && out[end + 3] == '\n') { end += 1 }
+        if end + 4 > out.len() { return .None }
+        let lines = (std.text.from_utf8_slice(out[at..end]) ?? "").split("\r\n")
+        let first = lines[0].split(" ")
+        let status = if first.len() > 1 { std.num.parse_u64(first[1]) ?? 0 } else { 0 }
+        at = end + 4
+        if status < 100 { return .None }
+        if status < 200 { continue }
+        let headers: Vec<(str, str)> = []
+        for i in 1..lines.len() {
+            let colon = lines[i].find(":") ?? 0
+            if colon > 0 { headers.push((lines[i][0..colon].lower(), lines[i][colon + 1..].trim().clone())) }
+        }
+        let body = std.bytes.Bytes.new()
+        body.push_bytes(out[at..])
+        return .Some(Reply { status, headers, body })
+    }
+}
+
+priv fn setting(name: str, value: str) -> str {
+    "$name = \"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\"\n"
+}
+
+priv struct Call { method: str, path: str, token: str, body: str = "" }
+
+/// One request. Its token and body reach curl on standard input only.
+priv fn request(service: Service, lane: Lane, priority: bool, call: Call) -> std.json.Value needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    let graphql = call.path == "/graphql"
+    let writing = call.method == "PUT" || call.path.ends_with("/dispatches")
+    let purse = lane.purse
+    service.store.with_mutex { mut s => admit(mut s.budgets[purse], graphql, priority, writing)? }
+    let lines: Vec<str> = [
+        setting("url", "https://api.github.com${call.path}"),
+        setting("request", call.method),
+        setting("header", "Accept: application/vnd.github+json"),
+        setting("header", "Authorization: Bearer ${call.token}"),
+        setting("header", "X-GitHub-Api-Version: 2026-03-10"),
+        setting("header", "Content-Type: application/json"),
+        setting("header", "User-Agent: mergeval"),
+    ]
+    if call.body != "" { lines.push(setting("data-raw", call.body)) }
+    let args: Vec<str> = ["-q", "-sS", "--include", "--suppress-connect-headers", "--http1.1", "--proto", "=https", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "${FRAME}", "--config", "-"]
+    let done = feed("/usr/bin/curl", args, std.bytes.of_str(std.text.join(lines, "")).view_of(), FRAME, 70)?
+    let plain = call.path.split("?")[0].clone()
+    let garbled = Fault { reason: "Unavailable or malformed response to ${call.method} $plain", kind: "retry" }
+    let .Some(reply) = answer_of(done.out.view_of()) else { fail garbled }
+    if reply.status >= 200 && reply.status < 300 {
+        let data: Option<std.json.Value> = if done.code == .Some(0) { parse(reply.body.view_of()) } else { .None }
+        let .Some(value) = data else {
+            let _ = service.store.with_mutex { mut s => observe(mut s.budgets[purse], graphql, reply, 0, false) }
+            fail garbled
+        }
+        let status: u64 = if graphql && throttled(value) { 429 } else { 200 }
+        let limited = service.store.with_mutex { mut s => observe(mut s.budgets[purse], graphql, reply, status, false) }
+        if limited {
+            fail Fault { reason: "GitHub GraphQL rate limit", kind: "retry" }
+        }
+        require(!(header(reply, "link") ?? "").contains("rel=\"next\""), "Incomplete GitHub page, inspect manually")?
+        return value
+    }
+    let reason = "${call.method} $plain returned HTTP ${reply.status}"
+    let shown = std.num.min(reply.body.len(), 8192)
+    let secondary = reply.status == 403 && contains_bytes(reply.body.view_of()[0..shown], "secondary rate limit")
+    let limited = service.store.with_mutex { mut s => observe(mut s.budgets[purse], graphql, reply, reply.status, secondary) }
+    if limited {
+        fail Fault { reason: "$reason, GitHub rate limit", kind: if writing { "refused" } else { "retry" } }
+    }
+    let kind = match reply.status {
+        408 | 429 => "retry",
+        403 | 404 | 405 | 409 | 422 => "refused",
+        n => if n >= 500 { "retry" } else { "stop" },
+    }
+    fail Fault { reason, kind }
+}
+
+priv fn contains_bytes(bytes: [u8], words: str) -> bool {
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => return false }
+    text.lower().contains(words)
+}
+
+priv fn throttled(value: std.json.Value) -> bool {
+    let errors = value.get("errors") ?? std.json.Value.Null
+    if !errors.is_array() { return false }
+    for i in 0..errors.len() {
+        let error = errors.at(i) ?? std.json.Value.Null
+        let kind = (error.get("type") ?? std.json.Value.Null).as_str() ?? ""
+        let message = (error.get("message") ?? std.json.Value.Null).as_str() ?? ""
+        if kind == "RATE_LIMITED" || message.lower().contains("rate limit") { return true }
+    }
+    false
+}
+
+/// How one worker or one operator request talks to GitHub.
+priv struct Session { lane: Lane, priority: bool = false, reader: str = "", expires: u64 = 0, writer: str = "" }
+
+priv fn base64url(bytes: [u8]) -> str { std.enc.base64_str(bytes, .UrlNoPad) }
+
+priv fn app_token(service: Service) -> str needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    let at = now()
+    let claims = "{\"iat\":${at - 60},\"exp\":${at + 480},\"iss\":${service.config.app.encode()}}"
+    let message = "${base64url(std.bytes.of_str("{\"alg\":\"RS256\",\"typ\":\"JWT\"}").view_of())}.${base64url(std.bytes.of_str(claims).view_of())}"
+    let signed = feed("/usr/bin/openssl", ["dgst", "-sha256", "-sign", "${service.secrets}/github.pem"], std.bytes.of_str(message).view_of(), 65_536, 20)?
+    require(signed.code == .Some(0) && signed.out.len() >= 256, "Cannot sign with the App key")?
+    "$message.${base64url(signed.out.view_of())}"
+}
+
+priv fn token(service: Service, me: Session, permissions: str) -> str needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    let call = Call {
+        method: "POST",
+        path: "/app/installations/${me.lane.installation}/access_tokens",
+        token: app_token(service)?,
+        body: "{\"repository_ids\":[${me.lane.repository}],\"permissions\":$permissions}",
+    }
+    let token = text(request(service, me.lane, me.priority, call)?, "token")?
+    require(!token.is_empty() && !token.contains("\n") && !token.contains("\r"), "GitHub sent an unusable token")?
+    token
+}
+
+priv const READS: str = "{\"pull_requests\":\"read\",\"contents\":\"read\",\"checks\":\"read\",\"statuses\":\"read\",\"actions\":\"read\"}"
+
+priv fn read(service: Service, mut me: Session, path: str, body: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    if me.reader.is_empty() || std.sys.Clock.now() >= me.expires {
+        me.reader = token(service, me, READS)?
+        me.expires = std.sys.Clock.now() + 3_000_000_000_000
+    }
+    let call = if body != "" {
+        Call { method: "POST", path: "/graphql", token: me.reader.clone(), body: body.clone() }
+    } else {
+        Call { method: "GET", path: "/repos/${me.lane.repo}$path", token: me.reader.clone() }
+    }
+    request(service, me.lane, me.priority, call)?
+}
+
+priv fn dispatch(service: Service, me: Session, token: str, workflow: str, inputs: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    let path = "/repos/${me.lane.repo}/actions/workflows/$workflow/dispatches"
+    let body = "{\"ref\":${quoted(me.lane.branch)},\"inputs\":$inputs}"
+    field(request(service, me.lane, me.priority, Call { method: "POST", path, token: token.clone(), body })?, "workflow_run_id")?
+}
+
+priv fn merge(service: Service, me: Session, number: u64, head: str) -> std.json.Value needs { std.sys.Process, std.sys.Clock } fails { Fault } {
+    let path = "/repos/${me.lane.repo}/pulls/$number/merge"
+    let body = "{\"sha\":${quoted(head)},\"merge_method\":${quoted(me.lane.method)}}"
+    let result = request(service, me.lane, me.priority, Call { method: "PUT", path, token: me.writer.clone(), body })?
+    require(field(result, "merged")?.as_bool() == .Some(true), "GitHub declined merge")?
+    field(result, "sha")?
+}

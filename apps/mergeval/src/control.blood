@@ -1,0 +1,99 @@
+namespace mergeval
+
+priv const COMMANDS: [str; 5] = ["inspect", "enqueue", "queue", "result", "cancel"]
+priv const ASKABLE: [str; 6] = ["number", "head", "review", "attempts", "evidence", "job"]
+
+priv fn refusal(reason: str) -> str { "{\"error\":${quoted(reason)}}" }
+
+/// An accepted connection and the user that the kernel names for it. A request cannot claim another one.
+priv linear struct Visitor { line: std.os.Fd, uid: u32 }
+
+priv fn user(uid: u32) -> str needs { std.sys.Process } fails { Fault } {
+    let found = feed("/usr/bin/getent", ["passwd", "$uid"], [], 65_536, 10)?
+    let entry = std.text.from_utf8(found.out.view_of().to_vec()) ?? ""
+    let name = entry.split(":")[0].clone()
+    require(found.code == .Some(0) && !name.is_empty(), "unknown user")?
+    name
+}
+
+priv fn question(service: Service, actor: str, request: std.json.Value) -> (u64, bool, str) fails { Fault } {
+    let keys = keys_of(request, "no object")?
+    let name = text(request, "lane")?
+    let cmd = text(request, "cmd")?
+    require(listing(COMMANDS[..], cmd), "unknown command")?
+    let at = service.config.lanes.len()
+    for i in 0..service.config.lanes.len() { if service.config.lanes[i].name == name { at = i } }
+    require(at < service.config.lanes.len(), "unknown lane")?
+    let parts: Vec<str> = ["\"actor\":${quoted(actor)},\"cmd\":${quoted(cmd)}"]
+    for key in keys { require(key == "lane" || key == "cmd" || listing(ASKABLE[..], key), "unknown field $key")? }
+    for key in ASKABLE {
+        let fallback = if key == "number" || key == "attempts" || key == "job" { "0" } else { "\"\"" }
+        let value = if keys.contains(key) { field(request, key)?.encode() } else { fallback.clone() }
+        parts.push("${quoted(key)}:$value")
+    }
+    (at, cmd == "enqueue" || cmd == "cancel", asked("command", service.config.lanes[at], std.text.join(parts, ",")))
+}
+
+priv fn attend(service: Service, visitor: Visitor) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll } {
+    let data = std.bytes.Bytes.new()
+    let end = later(30)
+    let size: u64 = 0
+    while size == data.len() && size < 4096 {
+        if !gather(visitor.line, mut data, end) { break }
+        size = index_of(data.view_of(), '\n')
+    }
+    let (at, news, asks) = try {
+        require(size < data.len() && size < 4096, "no complete line")?
+        let .Some(request) = parse(data.view_of()[0..size]) else { fail stop("no JSON") }
+        question(service, user(visitor.uid)?, request)?
+    } catch { Fault { reason, .. } => return refusal("Invalid request or integration failure: $reason") }
+    let me = Session { lane: service.config.lanes[at].clone() }
+    let t = turn("command", std.json.Value.Null)
+    let result = decide(service, mut me, mut t, asks) catch { Fault { reason, .. } => return refusal(reason) }
+    if news { let _ = service.bells[at].try_send(true) }
+    "{\"ok\":${result.encode()}}"
+}
+
+priv fn admitted(listener: std.os.Fd) -> Visitor needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
+    let line = std.sys.Net.accept(listener)?
+    let peer = std.sys.Unix.peer(line) catch { e => { std.sys.Net.close_quiet(move line); fail e } }
+    Visitor { line: move line, uid: peer.uid() }
+}
+
+priv fn turn_away(move visitor: Visitor) needs { std.sys.Net } {
+    let Visitor { line, .. } = move visitor
+    std.sys.Net.close_quiet(move line)
+}
+
+priv fn welcoming(listener: std.os.Fd, door: std.sync.Channel<Visitor>) needs { std.sys.Clock, std.sys.Net, std.sys.Unix } {
+    while true {
+        match move (try admitted(listener)) {
+            .Ok(visitor) => match move door.send(move visitor) {
+                .Ok(_) => {},
+                .Err(.Closed { item } | .Full { item }) => turn_away(move item),
+            },
+            .Err(_) => std.sys.Clock.sleep(std.time.millis(100)),
+        }
+    }
+}
+
+/// One of several helpers that answer operators.
+priv fn answering(service: Service, door: std.sync.Channel<Visitor>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll } {
+    while true {
+        let visitor = door.recv() catch { std.sync.ChannelClosed { .. } => return }
+        reply(visitor.line, "${attend(service, visitor)}\n")
+        turn_away(move visitor)
+    }
+}
+
+/// The side of the operator: sends one request and prints the answer.
+priv fn ask(address: str, request: str) -> str needs { std.sys.Net, std.sys.Unix } fails { Fault } {
+    let line = std.sys.Unix.connect(address) catch { e => fail stop("Cannot reach the service: ${trouble(e)}") }
+    defer std.sys.Net.close_quiet(move line)
+    std.sys.Net.send(line, std.bytes.of_str("$request\n").view_of()) catch { e => fail stop("Cannot reach the service: ${trouble(e)}") }
+    let data = std.bytes.Bytes.new()
+    while (std.sys.Net.recv(line, mut data) catch { std.sys.IoError { .. } => 0 }) > 0 {}
+    let .Some(result) = parse(data.view_of()) else { fail stop("The service did not answer") }
+    if result.get_view("error") is .Some(_) { fail stop(text(result, "error")?) }
+    std.json.format_pretty(field(result, "ok")?.encode()) catch { _ => fail stop("The service did not answer") }
+}

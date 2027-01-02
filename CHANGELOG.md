@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mergeval is one Blood program without Python. It continues the queue of the previous service, and the previous service can continue its queue. `mergeval compare` checks that an upgrade kept every job.
 - The Mergeval tests cover every review rule, GitHub's rate limits and damaged state. They can let two builds take turns on the same queue, to prove an upgrade and the way back.
 - Mergeval is tested as a running service against a fake GitHub. The tests kill it at every request and check that it never repeats a dispatch or a merge.
 - Gitruvius says in one JSON answer what a checkout or a PR still needs, who can act and which command comes next.

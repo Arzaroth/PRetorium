@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 
 from bench import STATE, Bench
@@ -118,6 +119,16 @@ class Journal(Bench):
             (code, row["result"], row["detail"]),
             (1, "incomplete", "The engine did not finish"),
         )
+        end = json.loads(path.read_text().splitlines()[-1])["end"]["ok"]
+        for extra, result in (([], "different"), ([1], "incomplete")):
+            frame = json.dumps(["done", end, *extra])
+            stuck.write_text(f"#!/bin/sh\nread -r line\necho '{frame}'\n")
+            self.assertEqual(
+                self.replay(path, options=["--engine", stuck])[1][0]["result"], result
+            )
+        near = os.path.relpath(stuck)
+        code, (row,) = self.replay(path, options=["--engine", near])
+        self.assertEqual(row["detail"], "The engine did not finish")
 
     def test_the_journal_drops_the_oldest_recording_first(self):
         self.record()

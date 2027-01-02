@@ -1,0 +1,122 @@
+namespace mergeval
+
+priv const HELPERS: u64 = 64
+
+/// Keeps one lane moving: at once after a bell, and otherwise less and less often.
+priv fn working(service: Service, at: u64, bell: std.sync.Channel<bool>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let lane = service.config.lanes[at].clone()
+    let me = Session { lane: lane.clone() }
+    let delay: u64 = 15
+    while true {
+        let _ = bell.try_recv()
+        delay = try {
+            tick(service, mut me)?
+            let found = service.store.with_mutex { mut s =>
+                let blocked = s.budgets[lane.purse].blocked
+                beat(mut s, lane.name, blocked)?
+                jobs(mut s, "lane=? AND active ORDER BY id LIMIT 1", [words(lane.name)])?
+            }
+            if found.is_empty() {
+                60
+            } else if text(found[0], "state")? != "queued" {
+                std.num.min(180, delay * 2)
+            } else if (field(found[0], "reason")?.as_str() ?? "") == "" {
+                5
+            } else {
+                std.num.min(45, delay * 2)
+            }
+        } catch {
+            Fault { reason, .. } => {
+                complain("Worker failure ${lane.name} $reason")
+                30
+            }
+        }
+        if bell.recv_timeout(delay * 1_000_000_000) is .Ok(_) { delay = 5 }
+    }
+}
+
+priv fn blank(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+priv fn credential(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    let data = std.sys.Fs.read(std.path.join(folder, name)) catch { e => fail stop("Cannot read a credential: ${trouble(e)}") }
+    let start: u64 = 0
+    let end = data.len()
+    while start < end && blank(data[start]) { start += 1 }
+    while start < end && blank(data[end - 1]) { end -= 1 }
+    data.slice(start, end)
+}
+
+/// Runs until the process is stopped. Nothing needs a clean end, because the queue survives a kill at any point.
+priv fn serve(config: Config, credentials: str, address: str, state: str) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
+    let secret = if config.port > 0 { credential(credentials, "webhook")? } else { Vec.new<u8>() }
+    require(config.port == 0 || secret.len() >= 32, "Webhook credential too short")?
+    let lock = claim(state)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let db = open_queue("$state/queue.sqlite", config.lanes)?
+    let budgets: Vec<Budget> = []
+    for lane in config.lanes { if lane.purse == budgets.len() { budgets.push(budget(lane.installation)) } }
+    let store = Store {
+        db: move db, slots: config.slots, reserved: config.reserved, waiters: [], budgets,
+    }
+    let bells = Vec.new_linear<std.sync.Channel<bool>>()
+    for _ in config.lanes { bells.push_linear(std.sync.Channel.new<bool>(1)) }
+    let shared = std.sync.Shared.new_mutex(move store)
+    let journal = std.sync.Shared.new_mutex(Journal { folder: "$state/journal", limit: config.journal, active: [] })
+    let outcome = try { listening(Common { config: config.clone(), secrets: credentials.clone(), address: address.clone(), webhook: secret }, shared, journal, bells)? }
+    bells.drain_with { move bell => std.sync.Channel.release(move bell) }
+    std.sync.Shared.release_mutex_with(move journal, { move _ => () })
+    std.sync.Shared.release_mutex_with(move shared, { move s => shut(move s) })
+    outcome?
+}
+
+priv struct Common { config: Config, secrets: str, address: str, webhook: Vec<u8> }
+
+priv fn shut(move store: Store) needs { std.sys.Fs } {
+    let Store { db, .. } = move store
+    bsqlite.Database.close(move db)
+}
+
+/// Runs `work` with its own share of the service.
+priv fn lend(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, journal: std.sync.Shared<std.sync.Mutex<Journal>>, bells: Vec<std.sync.Channel<bool>>, work: |Service| -> () from { work } fails E) needs { std.sys.Fs } fails { E } {
+    let sinks = Vec.new_linear<std.sync.Sink<bool>>()
+    for i in 0..bells.len() { sinks.push_linear(bells[i].sink()) }
+    let mine = Service { config: common.config.clone(), secrets: common.secrets.clone(), store: store.share(), journal: journal.share(), bells: move sinks }
+    defer leave(move mine)
+    work(mine)?
+}
+
+priv fn leave(move service: Service) needs { std.sys.Fs } {
+    let Service { store, journal, bells, .. } = move service
+    bells.drain_with { move bell => std.sync.Sink.release(move bell) }
+    std.sync.Shared.release_mutex_with(move journal, { move _ => () })
+    std.sync.Shared.release_mutex_with(move store, { move s => shut(move s) })
+}
+
+priv fn listening(common: Common, store: std.sync.Shared<std.sync.Mutex<Store>>, journal: std.sync.Shared<std.sync.Mutex<Journal>>, bells: Vec<std.sync.Channel<bool>>) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Unix, std.sys.Poll, std.tasks.Tasks } fails { Fault } {
+    let _ = try std.sys.Fs.remove(common.address)
+    let port = common.config.port
+    let hooks: Option<std.os.Fd> = if port == 0 { .None } else {
+        .Some(std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), std.sys.ListenOptions {}) catch { e => fail stop("Cannot listen on port $port: ${trouble(e)}") })
+    }
+    defer { if move hooks is .Some(fd) { std.sys.Net.close_quiet(move fd) } }
+    let control = std.sys.Unix.listen_with_mode(common.address, 128, 432) catch { e => fail stop("Cannot listen for operators: ${trouble(e)}") }
+    defer std.sys.Net.close_quiet(move control)
+    let door = std.sync.Channel.new<Visitor>(HELPERS)
+    defer std.sync.Channel.close_drain(move door, { move visitor => turn_away(move visitor) })
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for i in 0..common.config.lanes.len() {
+            tasks.push_linear(fork { lend(common, store, journal, bells) { mine => working(mine, i, bells[i]) } })
+        }
+        for _ in 0..HELPERS {
+            tasks.push_linear(fork { lend(common, store, journal, bells) { mine => answering(mine, door) } })
+        }
+        if port > 0 {
+            tasks.push_linear(fork {
+                lend(common, store, journal, bells) { mine => if hooks is .Some(fd) { receiving(mine, fd, common.webhook) } }
+            })
+        }
+        welcoming(control, door)
+        tasks.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+}
