@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: replay SOCRATES REPLAY TRACE...
+set -euo pipefail
+# shellcheck source=tests/sandbox
+. "$(dirname "$0")/sandbox"
+program=$(realpath "$1")
+tool=$(realpath "$2")
+shift 2
+failed=0
+for trace in "$@"; do
+    home=$(mktemp -d)
+    trap 'rm -rf "$home"' EXIT
+    work=$home/work
+    copy=$home/$(basename "$trace")
+    mkdir "$work"
+    cp "$trace" "$copy"
+    settings=$("$tool" prepare "$copy" "$work")
+    vars=()
+    while IFS= read -r line; do vars+=(--setenv "${line%%=*}" "${line#*=}"); done <<<"$settings"
+    "${jail[@]}" "${vars[@]}" --ro-bind "$program" /socrates --ro-bind "$tool" /usr/local/bin/curl \
+        --ro-bind "$tool" /usr/local/bin/openssl --bind "$work" /work --chdir /work \
+        /bin/sh -c '/socrates scan; echo $? >/work/status' >/dev/null 2>"$work/errors" || true
+    "$tool" judge "$copy" "$work" || failed=1
+    rm -rf "$home"
+done
+exit "$failed"

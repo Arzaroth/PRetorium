@@ -103,8 +103,9 @@ def jwt(app, key):
 
 
 class GitHub:
-    def __init__(self, policy, app, key, budget=None):
+    def __init__(self, policy, app, key, budget=None, journal=None):
         self.budget = budget
+        self.journal = journal
         self.priority = False
         self.policy = policy
         self.root = "/repos/" + policy.repo

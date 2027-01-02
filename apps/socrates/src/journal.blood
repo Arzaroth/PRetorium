@@ -1,0 +1,78 @@
+namespace socrates
+
+fn append(path: str, line: str, limit: u64) needs { std.sys.Fs } fails { Problem } {
+    let used = if std.sys.Fs.exists(path) ?? false { (std.sys.Fs.stat(path) catch { _ => fail problem("journal") }).len } else { 0 }
+    if used + line.len() + 1 > limit { fail problem("journal is full") }
+    let file = std.sys.Fs.open(path,.Append) catch { _ => fail problem("journal") }
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file,"${line}\n") catch { _ => fail problem("journal") }
+}
+fn recording(home: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${home}/journal") ?? true }
+fn note(home: str, line: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let target = load("${home}/journal") ?? "{}"
+    append(text(target,"path"),line,number(target,"limit")) catch {
+        Problem { message } => {
+            std.sys.Stdio.eprintln("Journal unavailable ${message}")
+            remove("${home}/journal") ?? ()
+        }
+    }
+}
+fn ask(home: str, method: str, url: str, body: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if recording(home) { note(home,obj([pair("ask",array([q(method),q(url),q(body)]))])) }
+}
+fn reply(home: str, key: str, value: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if recording(home) { note(home,obj([pair("reply",obj([kv(key,value)]))])) }
+}
+fn prune(folder: str, limit: u64) needs { std.sys.Fs } fails { Problem } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) catch { _ => fail problem("journal") } { names.push(entry.name.clone()) }
+    names.sort()
+    let kept: u64 = 0
+    for i in 0..names.len() {
+        let path = "${folder}/${names[names.len()-1-i]}"
+        let info = std.sys.Fs.stat(path) catch { _ => fail problem("journal") }
+        kept += info.len
+        if kept > limit { remove(path)? }
+    }
+}
+fn ledger_name(name: str, scope: Vec<str>) -> bool {
+    for repo in scope {
+        if !name.starts_with("${repo}-") { continue }
+        let rest = name[repo.len()+1..].clone()
+        for suffix in [".history",".comparison"] {
+            if rest.ends_with(suffix) { rest = rest[0..rest.len()-suffix.len()].clone(); break }
+        }
+        let id = std.num.parse_u64(rest) ?? 0
+        if id > 0 && std.text.show(id) == rest { return true }
+    }
+    false
+}
+fn start_journal(home: str, directory: str) needs { std.sys.Host } fails { Problem } {
+    if setting("JOURNAL_MIB") == "" { return }
+    let size = std.num.parse_u64(setting("JOURNAL_MIB")) catch { _ => fail problem("SOCRATES_JOURNAL_MIB") }
+    if size == 0 || size > 65536 { fail problem("SOCRATES_JOURNAL_MIB") }
+    let half = size * 524288
+    let folder = "${directory}/journal"
+    dir(folder)?
+    let _ = exec("chmod",["700",folder.clone()])?
+    prune(folder,half)?
+    let settings: Vec<str> = []
+    for key in journaled() { settings.push(kv(key,setting(key))) }
+    let ledgers: Vec<str> = []
+    let scope = repos()
+    let total: u64 = 0
+    for entry in std.sys.Fs.list(directory) catch { _ => fail problem("journal") } {
+        if entry.kind != .File || !ledger_name(entry.name,scope) { continue }
+        let source = "${directory}/${entry.name}"
+        total += (std.sys.Fs.stat(source) catch { _ => fail problem("journal") }).len
+        if total > half { fail problem("journal is full") }
+        ledgers.push(kv(entry.name,load(source)?))
+    }
+    let path = "${folder}/${std.text.show(std.sys.Clock.wall().ns)}-scan.jsonl"
+    append(path,obj([num("trace",1),kv("service","socrates"),pair("request",obj([pair("settings",obj(settings)),pair("ledgers",obj(ledgers))]))]),half)?
+    save("${home}/journal",obj([kv("path",path),num("limit",half)]))?
+}
+fn journaled() -> Vec<str> { ["OWNER","REPOSITORIES","BASELINES","APP_ID","INSTALLATION_ID","BOT_ID","MENTIONS"] }
+fn finish_journal(home: str, failed: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    if recording(home) { note(home,obj([pair("end",obj([if failed { kv("error","scan failed") } else { pair("ok","true") }]))])) }
+}

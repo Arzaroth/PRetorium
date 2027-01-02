@@ -104,6 +104,7 @@ Copy [deployment.env.example](deployment.env.example) to a private file outside 
 | `SOCRATES_BASELINES` | Optional publisher-only list such as `demo=grouped,sample=standard`. Use the exact configured repository names. Duplicate, unknown or out-of-scope entries stop the scan. |
 | `SOCRATES_APP_ID`, `SOCRATES_INSTALLATION_ID`, `SOCRATES_BOT_ID` | Positive numeric IDs for the App, its installation and its bot user. |
 | `SOCRATES_MENTIONS` | Optional comma-separated command handles without the @ prefix. |
+| `SOCRATES_JOURNAL_MIB` | Optional publisher-only size of the [scan recordings](#compare-two-versions), from 1 to 65536. Unset records nothing. |
 | `SOCRATES_CODEX_LOGIN`, `SOCRATES_CODEX_MODEL` | Primary Remuda profile name and model ID without a provider prefix. |
 | `SOCRATES_CLAUDE_LOGIN`, `SOCRATES_CLAUDE_MODEL` | Profile name and model ID for the optional fallback, without a provider prefix. |
 
@@ -171,6 +172,19 @@ Public changes run on GitHub-hosted runners. Keep the repository's `PRIVATE_RUNN
 ## Updating
 
 A source change does not deploy the service. Back up the current state and deployment configuration, stop the publisher when idle and install the verified binary at `bin/socrates` with the matching Compose file and launcher. Preserve the App key, routing credentials and latest review history. Validate the environment, start the services and verify the first scan. For rollback, restore the previous binaries and deployment files against the latest ledger. Running two publishers or restoring an older ledger can spend review attempts twice.
+
+## Compare two versions
+
+With `SOCRATES_JOURNAL_MIB` set, the publisher records each scan in `~/.ocr-pending/journal`. A recording holds the settings, the ledgers, every request and every reply. It never holds the App key or an access token. It does contain review text and comments, so only the service account can read it. Keep recordings out of Git. The oldest go first. One scan can use half of the limit. Recording stops there, and the scan continues.
+
+```sh
+blood build socrates.replay.main --frozen -o target/replay
+tests/replay /private/other-socrates target/replay /private/journal/*.jsonl
+```
+
+Each scan runs in a sandbox without network access and gets the recorded replies. `same` means the same writes in the same order, with the same content and outcome. `different` names the first changed write, or every write whose text changed. Explain each one before switching versions. `incomplete` means the recording is damaged, has a gap or ends early, or the program asked something new or did not finish. Check that case by hand.
+
+The replay covers the publisher. The worker's own model calls are not recorded, only its answer.
 
 ## Comparison evidence
 

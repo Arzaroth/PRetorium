@@ -20,7 +20,7 @@ for the source ledger, parity cases, cutover sequence and rollback.
 - [x] Import the engines, adapters, dashboards and tests in independently reviewable parts. Build and check both services from a clean checkout in root CI.
 - [x] Establish TarsCI in the workspace with its own packaging and shared fixtures. Check producer and consumer compatibility before wiring it into Gitruvius.
 - [x] Implement the review compatibility fix inside PRetorium. Exercise producer, readers and merge gate against the same independently labelled fixtures.
-- [ ] Record candidate identity, evidence provenance, reviewed ranges and replayable events. Verify isolated packaging and compatible combinations of independently versioned programs.
+- [x] Record candidate identity, evidence provenance, reviewed ranges and replayable events. Verify isolated packaging and compatible combinations of independently versioned programs.
 
 ## M2 - Complete Gitruvius and TarsCI parity
 

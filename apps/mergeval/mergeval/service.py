@@ -13,6 +13,7 @@ from pathlib import Path
 from .budget import Budget
 from .events import completion, listener
 from .github import GitHub
+from .journal import Journal, replay
 from .policy import Policy, Retry, Stop, require, sha
 from .queue import Queue
 from .recovery import beat, copy_drained, health
@@ -40,6 +41,8 @@ def policies(config):
         type(port) is int and (port == 0 or 1024 <= port <= 65535),
         "Invalid webhook port",
     )
+    size = config.get("journal_mib", 0)
+    require(type(size) is int and 0 <= size <= 65536, "Invalid journal size")
     for lane, blob in config.get("previews", {}).items():
         require(lane in lanes and sha(blob) == blob, "Invalid preview pin")
     return lanes
@@ -114,9 +117,12 @@ def serve(config, key, address=SOCKET, state=STATE):
 
     budgets = {p.installation: Budget() for p in lanes.values()}
 
+    size = config.get("journal_mib", 0)
+    journal = Journal(Path(state) / "journal", size << 20) if size else None
+
     def factory(lane):
         p = lanes[lane]
-        return GitHub(p, config["app"], key, budgets[p.installation])
+        return GitHub(p, config["app"], key, budgets[p.installation], journal)
 
     with (Path(state) / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -189,7 +195,13 @@ def main(argv=None):
         action.add_argument("state", type=Path)
         if name != "health":
             action.add_argument("destination", type=Path)
+    action = actions.add_parser("replay")
+    action.add_argument("--engine", type=Path)
+    action.add_argument("traces", type=Path, nargs="+")
     args = vars(parser.parse_args(argv))
+    if args["cmd"] == "replay":
+        replay(args["traces"], args["engine"])
+        return
     if args["cmd"] == "health":
         health(args["state"])
         return

@@ -127,6 +127,18 @@ For event delivery, provision a separate high-entropy secret of at least 32 byte
 
 Budget is shared by installation, including token requests. Follow [GitHub throttling guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and inspect reset times before adding load. Waiters expire after 24 hours. Execution has a separate two-hour deadline. Reinspect expired jobs without resetting the OCR count. Never retry a write with an unknown outcome.
 
+## Compare two versions
+
+Set the optional top-level `journal_mib` to keep recent decisions in `journal` inside the state directory. It is zero by default, which records nothing. The oldest recordings go first when the total would pass the limit. A recording that cannot fit stops early and counts as incomplete. The files contain PR comments and reviews, so only the service account can read them. Keep them out of Git.
+
+```sh
+mvq replay --engine /private/other-engine /var/lib/mergeval/journal/*.jsonl
+```
+
+Without `--engine`, the command replays against its own engine. The engine runs in Bubblewrap without network access, and the command stops if Bubblewrap is unavailable. It needs no credentials. It exits with zero only if every result is `same`. `different` means another write or outcome, so explain it before switching versions. `incomplete` means the recording is damaged, has a gap or ends early, or the engine asked something new. Check that case by hand.
+
+Replay covers the engine's decisions. It does not cover the database, GitHub access or runner slots.
+
 ## Upgrading the pilot queue
 
 When upgrading from the first Blood worker, drain the queue, stop the service

@@ -13,13 +13,18 @@ fn download(home: str, p: Pull, item: str) -> str needs { std.sys.Host } fails {
     let auth = "${home}/headers"
     save(auth,"Authorization: Bearer ${token(home)?}\n")?
     let url = "https://api.github.com/${p.root}/actions/artifacts/${number(item,"id")}/zip"
-    let location = exec("curl",["-q","-fsS","-H","@${auth}","--max-filesize","850000","-o",path.clone(),"-w","%{redirect_url}",url])?
+    let location = exec("curl",["-q","-fsS","-H","@${auth}","--max-filesize","850000","-o",path.clone(),"-w","%{redirect_url}",url.clone()])?
     if location != "" {
         if !artifact_url(location) { fail problem("storage") }
         save("${home}/location","url = \"${location}\"\n")?
         let _ = exec("curl",["-q","-fsS","--max-filesize","850000","-o",path.clone(),"-K","${home}/location"])?
     }
     if "sha256:${digest(path)?}" != text(item,"digest") { fail problem("integrity") }
+    if recording(home) {
+        ask(home,"GET",url,"")
+        let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => [] }
+        if !data.is_empty() { reply(home,"file",std.enc.base64_str(data,.Standard)) }
+    }
     if exec("unzip",["-Z1",path.clone()])? != "comparison.json\n" { fail problem("archive") }
     let info = exec("unzip",["-lv",path.clone()])?.lines()
     if info.len() < 4 { fail problem("zip") }
