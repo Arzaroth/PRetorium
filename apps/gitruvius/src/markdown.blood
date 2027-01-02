@@ -1,0 +1,186 @@
+namespace gitruvius
+
+priv struct Link { line: u64, target: str, hidden: bool }
+
+priv struct Heading { line: u64, level: u64, text: str, marked: bool, planned: bool }
+
+/// What the repository rules read from a document. Lines count from 1.
+priv struct Page { links: Vec<Link>, codes: Vec<Link>, headings: Vec<Heading>, prose: u64 }
+
+priv struct Opening { at: u64, target: str, image: bool }
+
+priv struct Trace { text: str, at: u64, open: Vec<Opening>, links: Vec<Link>, codes: Vec<Link>, visible: str }
+
+priv fn skip_space(text: str, start: u64) -> u64 {
+    let at = start
+    while at < text.len() && (blank(text.byte(at)) || text.byte(at) == '\n') { at += 1 }
+    at
+}
+
+priv fn seek(text: str, wanted: u8, start: u64) -> Option<u64> {
+    let at = start
+    while at < text.len() {
+        if text.byte(at) == wanted { return .Some(at) }
+        at += if text.byte(at) == '\\' { 2 } else { 1 }
+    }
+    .None
+}
+
+/// Where the `(destination "title")` that starts here ends, if it is one.
+priv fn destination_end(text: str, start: u64) -> Option<u64> {
+    if start >= text.len() || text.byte(start) != '(' { return .None }
+    let at = skip_space(text, start + 1)
+    if at < text.len() && text.byte(at) == '<' { at = (seek(text, '>', at) ?? return .None) + 1 }
+    else {
+        let depth: u64 = 0
+        while at < text.len() && !blank(text.byte(at)) && text.byte(at) != '\n' {
+            let c = text.byte(at)
+            if c == ')' { if depth == 0 { break }; depth -= 1 }
+            if c == '(' { depth += 1 }
+            at += if c == '\\' { 2 } else { 1 }
+        }
+    }
+    at = skip_space(text, at)
+    if at < text.len() && text.byte(at) != ')' {
+        let mark = text.byte(at)
+        if mark != '"' && mark != '\'' && mark != '(' { return .None }
+        at = skip_space(text, (seek(text, if mark == '(' { ')' } else { mark }, at + 1) ?? return .None) + 1)
+    }
+    if at < text.len() && text.byte(at) == ')' { .Some(at + 1) } else { .None }
+}
+
+priv fn pass(mut trace: Trace, literal: str) {
+    if literal.is_empty() { return }
+    let .Some(found) = position(trace.text, literal, trace.at) else { return }
+    if literal.contains("\n") || !trace.text[trace.at..found].contains("\n") { trace.at = found + literal.len() }
+}
+
+priv fn pass_code(mut trace: Trace, text: [u8]) {
+    let .Some(start) = position(trace.text, "`", trace.at) else { return }
+    let body = start
+    while body < trace.text.len() && trace.text.byte(body) == '`' { body += 1 }
+    let at = body
+    while at < trace.text.len() {
+        let end = at
+        while end < trace.text.len() && trace.text.byte(end) == '`' { end += 1 }
+        if end - at == body - start {
+            trace.codes.push(Link { line: start, target: std.text.from_utf8_lossy(text), hidden: false })
+            trace.at = end
+            return
+        }
+        at = if end == at { at + 1 } else { end }
+    }
+}
+
+priv fn close(mut trace: Trace) {
+    let opening = trace.open.pop() catch { NotFound { .. } => return }
+    let end = seek(trace.text, ']', trace.at) ?? trace.at
+    let hidden = opening.image || trace.open.any({ outer => outer.image })
+    let inline = destination_end(trace.text, end + 1)
+    trace.links.push(Link { line: if inline is .None { opening.at } else { end }, target: opening.target, hidden })
+    trace.at = inline ?? end + 1
+    if inline is .None && end + 1 < trace.text.len() && trace.text.byte(end + 1) == '[' {
+        trace.at = (seek(trace.text, ']', end + 2) ?? end) + 1
+    }
+}
+
+priv fn open(mut trace: Trace, dest: [u8], image: bool) {
+    let at = seek(trace.text, '[', trace.at) ?? trace.at
+    trace.open.push(Opening { at, target: std.text.from_utf8_lossy(dest), image })
+    trace.at = at + 1
+}
+
+priv fn follow(mut trace: Trace, event: md.Inline) {
+    let shown = !trace.open.any({ outer => outer.image })
+    match event {
+        .Text { text } => {
+            let part = std.text.from_utf8_lossy(text)
+            pass(mut trace, part)
+            if shown { trace.visible.push(part) }
+        }
+        .Code { text } => { pass_code(mut trace, text); if shown { trace.visible.push("`") } }
+        .Html { text } => pass(mut trace, std.text.from_utf8_lossy(text))
+        .Autolink { text, .. } => {
+            pass(mut trace, std.text.from_utf8_lossy(text))
+            if shown { trace.visible.push("`") }
+        }
+        .Break { .. } => { trace.at = (position(trace.text, "\n", trace.at) ?? trace.at) + 1; trace.visible.push(" ") }
+        .Link { dest, .. } => open(mut trace, dest, false)
+        .Image { dest, .. } => open(mut trace, dest, true)
+        .EndLink | .EndImage => close(mut trace)
+        .Open { .. } | .Close { .. } => {}
+    }
+}
+
+/// Reads the links in one span. Each link keeps its offset in the span as its line.
+priv fn trace(text: [u8], cell: bool, mut inlines: md.Inlines) -> Trace {
+    let out = Trace { text: std.text.from_utf8_lossy(text), at: 0, open: [], links: [], codes: [], visible: "" }
+    if cell { inlines.parse_cell(text) { event => follow(mut out, event) } }
+    else { inlines.parse(text) { event => follow(mut out, event) } }
+    out
+}
+
+priv fn line_at(starts: Vec<u64>, offset: u64) -> u64 {
+    let low: u64 = 0
+    let high = starts.len()
+    while high - low > 1 {
+        let middle = low + (high - low) / 2
+        if starts[middle] <= offset { low = middle } else { high = middle }
+    }
+    low + 1
+}
+
+priv fn read_page(text: str) -> Page {
+    let page = Page { links: [], codes: [], headings: [], prose: 0 }
+    let starts: Vec<u64> = [0]
+    for i in 0..text.len() { if text.byte(i) == '\n' { starts.push(i + 1) } }
+    let depth: u64 = 0
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len() {
+            let spans: Vec<md.Span> = []
+            let cell = false
+            let level: u64 = 0
+            match batch.events[i] {
+                .Quote { count } => { depth += count }
+                .EndQuote { count } => { depth -= count }
+                .Item { position, .. } => { if position is .First { .. } { depth += 1 } }
+                .EndList { count, .. } => { depth -= count }
+                .Heading { level: found, text: span } => { level = found; spans.push(span) }
+                .Para { text: span, .. } => { spans.push(span) }
+                .Table { text: span, .. } => { cell = true; spans = cells(batch.text, span) }
+                .EndItem | .Rule | .Code { .. } | .Raw { .. } => {}
+            }
+            let first = line_at(starts, batch.sources[i].start)
+            if level > 0 || !spans.is_empty() { page.prose = first }
+            if level > 0 && depth == 0 {
+                let title = trace(spans[0].slice(batch.text), false, mut inlines)
+                let planned = false
+                for token in std.text.split_whitespace(title.visible) { if token == "(Planned)" { planned = true } }
+                let marked = text[batch.sources[i].start..].trim_start().starts_with("#")
+                page.headings.push(Heading { line: first, level, text: title.text, marked, planned })
+            }
+            for span in spans {
+                let found = trace(span.slice(batch.text), cell, mut inlines)
+                for link in mut found.links { link.line = line_at(starts, batch.source_span(md.Span { start: span.start + link.line, end: span.start + link.line + 1 }).start) }
+                for code in mut found.codes { code.line = line_at(starts, batch.source_span(md.Span { start: span.start + code.line, end: span.start + code.line + 1 }).start) }
+                page.links.append_cloned(found.links)
+                page.codes.append_cloned(found.codes)
+            }
+        }
+    }
+    page
+}
+
+priv fn cells(text: [u8], table: md.Span) -> Vec<md.Span> {
+    let out: Vec<md.Span> = []
+    let start = table.start
+    while start < table.end {
+        let end = start
+        while end < table.end && text[end] != '\n' { end += 1 }
+        let row: Vec<md.Span> = []
+        md.split_table_row(text[start..end], mut row)
+        for cell in row { out.push(md.Span { start: start + cell.start, end: start + cell.end }) }
+        start = end + 1
+    }
+    out
+}

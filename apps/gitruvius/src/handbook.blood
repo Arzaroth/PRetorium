@@ -1,0 +1,223 @@
+namespace gitruvius
+
+priv const MAP: str = "brain/impact.json"
+priv const ENTRY: str = "brain/BRAIN.md"
+
+/// Where a path leads, following links the way the filesystem does.
+priv struct Trail {
+    path: str
+    inside: bool
+    missing: bool
+    broken: bool
+    /// The first step a clean checkout would not have.
+    unchecked: str
+    aliases: Vec<str>
+}
+
+priv fn relative(at: Vec<str>, root: u64) -> str {
+    if at.len() == root { "." } else { std.text.join(at.slice(root, at.len()), "/") }
+}
+
+priv fn steps(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in path.split("/") { if !part.is_empty() && part != "." { out.push(part.clone()) } }
+    out.reverse()
+    out
+}
+
+priv fn trail(target: str, checkout: Set<str>) -> Trail needs { std.sys.Fs } fails { Problem } {
+    let home = std.sys.Fs.resolve(".") catch { _ => fail problem("Cannot find the working directory") }
+    let base = steps(home)
+    base.reverse()
+    let root = base.len()
+    let at = base.clone()
+    let rest = steps(target)
+    let out = Trail { path: "", inside: true, missing: false, broken: false, unchecked: "", aliases: [] }
+    let followed: u64 = 0
+    loop {
+        let part = rest.pop() catch { NotFound { .. } => break }
+        if part == ".." {
+            if out.unchecked.is_empty() && !checkout.contains(relative(at, root)) { out.unchecked = relative(at, root) }
+            let _ = at.pop() ?? ""
+        } else { at.push(part.clone()) }
+        out.inside = at.len() >= root && at.slice(0, root) == base
+        if !out.inside && out.unchecked.is_empty() { out.unchecked = target.clone() }
+        if part == ".." { continue }
+        let path = "/${std.text.join(at, "/")}"
+        let info = std.sys.Fs.lstat(path) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind == .NotFound { out.missing = true } else { out.broken = true }
+                continue
+            }
+        }
+        if info.kind != .Symlink { continue }
+        followed += 1
+        let alias = if out.inside { relative(at, root) } else { target.clone() }
+        let link = std.sys.Fs.read_link(path) catch { _ => fail problem("Cannot read the link $path") }
+        if out.unchecked.is_empty() && (!checkout.contains(alias) || link.starts_with("/")) { out.unchecked = alias.clone() }
+        if followed > 40 { out.broken = true; break }
+        if rest.is_empty() { out.aliases.push(alias) }
+        if link.starts_with("/") { at.clear() } else { let _ = at.pop() ?? "" }
+        rest.append_cloned(steps(link))
+    }
+    out.inside = at.len() >= root && at.slice(0, root) == base
+    out.path = if out.inside { relative(at, root) } else { target.clone() }
+    out
+}
+
+priv enum Destination { Elsewhere, Invalid, Local { path: str } }
+
+priv fn destination(target: str) -> Destination {
+    let rest = target.clone()
+    let colon = position(target, ":", 0) ?? 0
+    let scheme = colon > 0 && !digit(target.byte(0))
+    for i in 0..colon {
+        let c = target.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '+' && c != '-' && c != '.' { scheme = false }
+    }
+    if scheme { rest = target[colon + 1..].clone() }
+    if rest.starts_with("//") {
+        let host = rest.split("/")[2].split("?")[0].split("#")[0].clone()
+        return if host.contains("[") == host.contains("]") { .Elsewhere } else { .Invalid }
+    }
+    let path = rest.split("#")[0].split("?")[0].clone()
+    if scheme || path.is_empty() { return .Elsewhere }
+    let decoded = ""
+    std.enc.push_percent_decode_lossy(mut decoded, path)
+    .Local { path: decoded }
+}
+
+/// The directory of a path with its slash, or nothing at the root.
+priv fn folder(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) != '/' { end -= 1 }
+    path[0..end].clone()
+}
+
+priv struct Cited { line: u64, path: str, hidden: bool }
+
+/// The repository paths a page links to. It adds links it cannot follow to the errors.
+priv fn cited(path: str, page: Page, checkout: Set<str>, mut aliases: Vec<str>, mut errors: Vec<str>) -> Vec<Cited> needs { std.sys.Fs } fails { Problem } {
+    let out: Vec<Cited> = []
+    let folder = folder(path)
+    for link in page.links {
+        let place = "$path:${link.line}"
+        let raw = match destination(link.target) {
+            .Elsewhere => continue
+            .Invalid => { errors.push("$place invalid URL ${link.target}"); continue }
+            .Local { path: found } => found.clone()
+        }
+        let target = "$folder$raw"
+        if raw.starts_with("/") {
+            target = raw.clone()
+            while target.starts_with("/") { target = target[1..].clone() }
+        }
+        let found = trail(target, checkout)?
+        let tracked = checkout.contains(found.path)
+        if found.broken || !found.inside || (found.missing && tracked) { errors.push("$place invalid local target $target"); continue }
+        if tracked && !link.hidden { aliases.append_cloned(found.aliases) }
+        if tracked && !found.unchecked.is_empty() { errors.push("$place invalid local alias ${found.unchecked}"); continue }
+        if (raw.ends_with("/") || raw.ends_with("/.")) && kind(found.path) != .Some(.Dir) {
+            errors.push("$place not a directory ${found.path}")
+            continue
+        }
+        out.push(Cited { line: link.line, path: found.path, hidden: link.hidden })
+    }
+    out
+}
+
+priv fn read_document(path: str, checkout: Set<str>) -> str needs { std.sys.Fs } fails { Problem } {
+    let found = trail(path, checkout)?
+    require(!found.missing && !found.broken, "$path: cannot read document")?
+    require(found.inside, "$path: outside the checkout")?
+    require(kind(found.path) == .Some(.File), "$path: expected a regular file")?
+    require(checkout.contains(path) && checkout.contains(found.path) && found.unchecked.is_empty(), "$path: unavailable in a clean checkout")?
+    let text = std.sys.Fs.read_text(path) catch { _ => fail problem("$path: cannot read document") }
+    text.replace("\r\n", "\n").replace("\r", "\n")
+}
+
+priv struct Checkout { files: Set<str>, folders: Set<str>, all: Set<str> }
+
+priv fn specified(path: str) -> bool { path.starts_with("openspec/specs/") && path.ends_with("/spec.md") }
+
+priv fn handbook_page(path: str) -> bool { path.starts_with("brain/") && path.ends_with(".md") }
+
+priv fn survey() -> Checkout needs { std.sys.Fs, std.sys.Process } fails { Problem } {
+    let out = Checkout { files: Set.new(), folders: Set.new(), all: Set.new() }
+    for name in sorted(listed(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?) {
+        if regular(name) { let _ = out.files.insert(name.clone()) }
+        else {
+            require(!handbook_page(name) && !specified(name), "$name: expected a regular checkout file")?
+            let target = std.sys.Fs.resolve(name) catch { std.sys.IoError { .. } => continue }
+            if kind(name) != .Some(.Symlink) || kind(target) != .Some(.Dir) { continue }
+        }
+        let _ = out.all.insert(name.clone())
+        let parts = name.split("/")
+        for depth in 1..parts.len() { let _ = out.folders.insert(std.text.join(parts.slice(0, depth), "/")) }
+    }
+    let _ = out.folders.insert(".")
+    for folder in out.folders.items_view() { let _ = out.all.insert(folder.clone()) }
+    out
+}
+
+/// Every architecture or feature page ends with the sources that back it.
+priv fn sourced(path: str, page: Page, links: Vec<Cited>, files: Set<str>, mut errors: Vec<str>) {
+    let section: Option<Heading> = .None
+    let title: Option<Heading> = .None
+    let ended = false
+    for heading in page.headings {
+        if section is .Some(_) { if heading.level <= 2 { ended = true } }
+        else if heading.marked && heading.level == 2 && heading.text == "Sources" { section = .Some(heading.clone()) }
+        else if heading.marked && heading.level == 1 && !heading.text.is_empty() && title is .None { title = .Some(heading.clone()) }
+    }
+    let planned = if title is .Some(heading) { heading.planned } else { false }
+    let line = if section is .Some(heading) { heading.line } else { 0 }
+    if line == 0 || ended || (planned && page.prose <= line) { errors.push("$path must end with Sources"); return }
+    if planned { return }
+    for link in links {
+        if !link.hidden && link.line > line && files.contains(link.path) && !link.path.starts_with("brain/") { return }
+    }
+    errors.push("$path needs a source link")
+}
+
+priv fn check_pages(checkout: Checkout) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let errors: Vec<str> = []
+    let wanted: Set<str> = Set.new()
+    let _ = wanted.insert("AGENTS.md")
+    let _ = wanted.insert(ENTRY.clone())
+    for name in checkout.files.items_view() { if handbook_page(name) || specified(name) { let _ = wanted.insert(name.clone()) } }
+    let graph: Map<str, Vec<str>> = Map.new()
+    for path in sorted(wanted) {
+        if !checkout.files.contains(path) { errors.push("Missing $path"); continue }
+        let page = read_page(read_document(path, checkout.all)?)
+        let reached: Vec<str> = []
+        let links = cited(path, page, checkout.all, mut reached, mut errors)?
+        for hidden in [false, true] {
+            for link in links {
+                if link.hidden != hidden { continue }
+                if !checkout.all.contains(link.path) || (!checkout.files.contains(link.path) && !checkout.folders.contains(link.path)) {
+                    errors.push("$path:${link.line} missing ${link.path}")
+                }
+                if !hidden { reached.push(link.path.clone()) }
+            }
+        }
+        if path == GUIDE && reached.contains(ROOT) {
+            for name in checkout.files.items_view() { if after(name, "$ROOT/DEC-") is .Some(rest) { if rest.ends_with(".md") && rest.len() > 3 && !rest.contains("/") { reached.push(name.clone()) } } }
+        }
+        graph.insert(path.clone(), reached)
+        if (path.starts_with("brain/architecture/") || path.starts_with("brain/features/")) && !path.ends_with("/index.md") {
+            sourced(path, page, links, checkout.files, mut errors)
+        }
+    }
+    let seen: Set<str> = Set.new()
+    let pending: Vec<str> = [ENTRY.clone()]
+    loop {
+        let path = pending.pop() catch { NotFound { .. } => break }
+        if !seen.insert(path.clone()) { continue }
+        for next in graph.get_cloned(path) ?? [] { if handbook_page(next) && checkout.files.contains(next) { pending.push(next.clone()) } }
+    }
+    for path in sorted(wanted) {
+        if handbook_page(path) && checkout.files.contains(path) && !seen.contains(path) { errors.push("Unreachable from $ENTRY: $path") }
+    }
+    errors
+}

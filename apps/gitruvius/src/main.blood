@@ -1,6 +1,6 @@
 namespace gitruvius
 
-priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check"
+priv const USAGE: str = "Usage: gitruvius COMMAND\n  decisions new SLUG [--adr]\n  decisions index | why TEXT | audit\n  decisions check [--base REF]\n  review limits [--base REF]\n  baseline check\n  brain check [--base REF] [--audit]"
 
 /// What one command accepts besides its two words.
 priv struct Shape { words: u64, values: Vec<str>, flags: Vec<str> }
@@ -10,6 +10,7 @@ priv fn shape(name: str) -> Option<Shape> {
         "decisions new" => .Some(Shape { words: 1, values: [], flags: ["--adr"] })
         "decisions why" => .Some(Shape { words: 1, values: [], flags: [] })
         "decisions check" | "review limits" => .Some(Shape { words: 0, values: ["--base"], flags: [] })
+        "brain check" => .Some(Shape { words: 0, values: ["--base"], flags: ["--audit"] })
         "decisions index" | "decisions audit" | "baseline check" => .Some(Shape { words: 0, values: [], flags: [] })
         _ => .None
     }
@@ -81,6 +82,7 @@ priv fn answer(call: Call) -> Report needs { std.sys.Fs, std.sys.Process, std.sy
     match call.name {
         "decisions new" => plain("${create(call.word, call.options.contains("--adr"))?}\n")
         "review limits" => review_limits(base)?
+        "brain check" => brain_check(base, call.options.contains("--audit"))?
         "baseline check" => { baseline_check()?; plain("") }
         _ => decisions(call.name.split(" ")[1], call.word, base)?
     }

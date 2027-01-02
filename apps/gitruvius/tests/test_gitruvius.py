@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-HELPERS = {"decisions": "decisions.py", "review": "reviewers.py", "baseline": "stack.py"}
+HELPERS = {"decisions": "decisions.py", "review": "reviewers.py", "baseline": "stack.py", "brain": "brain.py"}
 PROGRAM, TRACE = os.environ["GITRUVIUS"], os.environ["GITRUVIUS_TRACE"]
 IDENTITY = {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER")
             for key, value in (("NAME", "Test"), ("EMAIL", "test@example.invalid"))}
