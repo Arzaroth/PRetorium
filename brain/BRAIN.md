@@ -8,6 +8,7 @@
 - [How does Mergeval authorize and recover a merge?](mergeval/architecture.md) See its [tools](mergeval/stack.md), [dashboard](mergeval/dashboard.md) and [operations](../apps/mergeval/OPERATIONS.md).
 - [When does a review count, and what does it cost?](../contracts/review/README.md)
 - [Which commands will Gitruvius offer, and when must they refuse?](../contracts/operations/README.md)
+- [Which Gitruvius commands work today?](../apps/gitruvius/README.md)
 - [What does an agent do?](architecture/agents.md) See the [verification contract](architecture/verification.md) for what it must prove.
 - [What can TarsCI answer today?](../apps/tarsci/README.md)
 - [Which cases must TarsCI get right?](../contracts/verification/README.md)
