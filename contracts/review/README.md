@@ -45,5 +45,9 @@ commit it starts from. The caller has to fetch that commit's statuses and ask
 - The marker holds a repository name without its owner or forge. No comment
   can show that a report belongs to this repository and not to another with the same name.
   The versioned record has to carry both.
+- The marker and the status do not hold the base. A PR reviewed against
+  another branch and then retargeted keeps its review for the same head,
+  although the commits below the old base may never have been reviewed.
+  Mergeval accepts it, as the live service does. The versioned record has to carry the base.
 - The publisher replaces its first report with the delta. Only a separate
   record of reviewed ranges can prove that the delta starts at a reviewed commit.
