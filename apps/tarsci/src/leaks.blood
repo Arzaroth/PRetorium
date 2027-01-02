@@ -1,0 +1,135 @@
+namespace tarsci
+
+priv fn field(value: std.json.Value, key: str) -> std.json.Value fails { Problem } {
+    value.get(key) catch { NotFound { .. } => fail problem("An answer has no $key") }
+}
+
+priv fn text(value: std.json.Value, key: str) -> str fails { Problem } {
+    field(value, key)?.as_str() ?? fail problem("$key is not text")
+}
+
+priv fn number(value: std.json.Value, key: str) -> u64 fails { Problem } {
+    field(value, key)?.as_u64() ?? fail problem("$key is not a number")
+}
+
+priv fn items(value: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for i in 0..value.len() { if value.at_view(i) is .Some(item) { out.push(item.to_owned()) } }
+    out
+}
+
+/// The old and new names of the files that moved between two commits.
+priv fn renames(old: str, new: str) -> Map<str, str> needs { std.sys.Process } fails { Problem } {
+    let parts = exact(["diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", old.clone(), new.clone(), "--"])?.split("\0")
+    let out: Map<str, str> = Map.new()
+    let i: u64 = 0
+    while i + 2 < parts.len() { out.insert(parts[i + 1].clone(), parts[i + 2].clone()); i += 3 }
+    out
+}
+
+priv fn is_blob(commit: str, path: str) -> bool needs { std.sys.Process } fails { Problem } {
+    git(["ls-tree", "--format=%(objecttype)", commit.clone(), "--", ":(literal)$path"])?.trim() == "blob"
+}
+
+/// Whether a path names a file inside an archive that is itself in Git.
+priv fn in_archive(commit: str, path: str) -> bool needs { std.sys.Process } fails { Problem } {
+    for i in 1..path.len() { if path.byte(i) == '!' && is_blob(commit, path[0..i].clone())? { return true } }
+    false
+}
+
+priv fn mode_change(patch: str) -> bool {
+    let lines = patch.lines()
+    lines.len() >= 2 && lines[lines.len() - 2].starts_with("old mode ") && lines[lines.len() - 1].starts_with("new mode ")
+}
+
+/// The first line and the number of lines that a patch adds in each of its parts.
+priv fn added_lines(patch: str) -> Vec<(u64, u64)> fails { Problem } {
+    let out: Vec<(u64, u64)> = []
+    for line in patch.split("\n") {
+        if !line.starts_with("@@ -") { continue }
+        let span = line.split(" ")[2].split(",")
+        let first = std.num.parse_u64(span[0].replace("+", "")) catch { _ => fail problem("git gave an unreadable patch") }
+        let count = if span.len() > 1 { std.num.parse_u64(span[1]) catch { _ => fail problem("git gave an unreadable patch") } } else { 1 }
+        out.push((first, count))
+    }
+    out
+}
+
+/// Whether a merge with more than two parents wrote these lines itself. The other parents are scanned on their own.
+priv fn introduced(commit: str, path: str, start: u64, end: u64) -> bool needs { std.sys.Process } fails { Problem } {
+    if !revision(commit) || !is_blob(commit, path)? || in_archive(commit, path)? { return true }
+    let parents = git(["rev-list", "--parents", "-n1", commit.clone()])?.trim().split(" ")
+    for parent in parents.slice(2, parents.len()) {
+        let args: Vec<str> = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", "--inter-hunk-context=0"]
+        let original = ""
+        let moved = renames(parent, commit)?
+        for old in moved.keys_view() { if original.is_empty() && moved.lookup(old) == .Some(path.clone()) { original = old.clone() } }
+        if original.is_empty() { args.append_move([parent.clone(), commit.clone(), "--", ":(literal)$path"]) }
+        else { args.append_move(["$parent:$original", "$commit:$path"]) }
+        let patch = git(args)?.trim_end()
+        if patch.is_empty() || mode_change(patch) { return false }
+        let spans = added_lines(patch)?
+        if !spans.is_empty() && !spans.any({ span => span.1 > 0 && span.0 <= end && span.0 + span.1 > start }) { return false }
+    }
+    true
+}
+
+/// The parts of the history to search. A merge with more than two parents has no automatic result to compare with.
+priv fn histories(base: str) -> Vec<str> needs { std.sys.Process } fails { Problem } {
+    if base.is_empty() { return ["--diff-merges=first-parent --all"] }
+    let out: Vec<str> = ["--diff-merges=remerge $base..HEAD"]
+    if !git(["rev-list", "--min-parents=3", "--max-count=1", "$base..HEAD"])?.trim().is_empty() { out.push("--diff-merges=first-parent --min-parents=3 $base..HEAD") }
+    out
+}
+
+/// Reports the place of each secret and never its text.
+priv fn leaks(base: str, mut scan: Scan) needs { std.sys.Process } fails { Problem } {
+    for range in histories(base)? {
+        let ran = tool("betterleaks", [
+            "git", "--config", ".repo/betterleaks.toml", "--redact", "--no-banner", "--report-path", "-", "--report-format", "json", "--log-opts=$range",
+        ], "")?
+        let report = std.json.Value.parse(ran.text) ?? std.json.Value.Null
+        if !report.is_array() || ran.code > 1 || (ran.code == 1 && report.len() == 0) { fail problem("Betterleaks failed (exit ${ran.code}). Check the scanner and the Git history") }
+        for item in items(report) {
+            let (commit, path, line) = (text(item, "Commit")?, text(item, "File")?, number(item, "StartLine")?)
+            let end = if item.get_view("EndLine") is .Some(_) { number(item, "EndLine")? } else { line }
+            if range.contains("--min-parents=3") && !introduced(commit, path, line, end)? { continue }
+            scan.findings.push(Finding { tool: "betterleaks", path, line, column: 0, rule: text(item, "RuleID")?, detail: "commit ${from_start(commit, 10)}" })
+        }
+    }
+}
+
+priv fn from_start(value: str, length: u64) -> str { if value.len() <= length { value.clone() } else { value[0..value.floor_char_boundary(length)].clone() } }
+
+/// Runs the code rules. A file that takes too long or parses only in part is a warning.
+priv fn rules(base: str, mut scan: Scan) needs { std.sys.Process } fails { Problem } {
+    let args: Vec<str> = [
+        "scan", "--json", "--config", ".repo/semgrep.yml", "--metrics=off", "--disable-version-check", "--x-ignore-semgrepignore-files", "--error", "--strict",
+        "--timeout", "10", "--timeout-threshold", "0",
+    ]
+    if !base.is_empty() { args.append_move(["--baseline-commit", base.clone()]) }
+    let ran = tool("semgrep", args, "")?
+    let report = std.json.Value.parse(ran.text) ?? std.json.Value.Null
+    let results = field(report, "results") ?? std.json.Value.Null
+    let errors = field(report, "errors") ?? std.json.Value.parse("[]") ?? std.json.Value.Null
+    if !results.is_array() || !errors.is_array() { fail problem("Semgrep gave an unreadable answer (exit ${ran.code})") }
+    let explained: Vec<u64> = []
+    for error in items(errors) {
+        let stated = field(error, "type")?
+        let kind = stated.as_str() ?? (if stated.at_view(0) is .Some(first) { first.as_str() ?? "unknown" } else { "unknown" })
+        if kind == "ParseError" && error.get_view("spans") is .Some(spans) && spans.len() > 0 { kind = "PartialParsing" }
+        let code = number(error, "code")?
+        if text(error, "level")? != "warn" || !((kind == "Timeout" && code == 2) || (kind == "PartialParsing" && code == 3)) {
+            scan.problems.push("Semgrep reported $kind")
+            continue
+        }
+        let rule = if error.get_view("rule_id") is .Some(_) { text(error, "rule_id")? } else { "parser" }
+        scan.warnings.push("Semgrep did not finish ${text(error, "path")?} ($kind, $rule)")
+        explained.push(code)
+    }
+    for item in items(results) {
+        let start = field(item, "start")?
+        scan.findings.push(Finding { tool: "semgrep", path: text(item, "path")?, line: number(start, "line")?, column: number(start, "col")?, rule: text(item, "check_id")?, detail: "" })
+    }
+    if ran.code != 0 && !explained.contains(ran.code) && (ran.code != 1 || results.len() == 0) { scan.problems.push("Semgrep failed (exit ${ran.code})") }
+}

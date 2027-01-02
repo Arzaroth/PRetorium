@@ -8,11 +8,12 @@ from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tests/contracts"))
+sys.path[:0] = [str(ROOT / "tests/contracts"), str(Path(__file__).resolve().parent)]
+from test_scan import Scan
 from test_verification import apply, commit, git, history, load
 
 
-class TarsCI(unittest.TestCase):
+class TarsCI(Scan, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.work = tempfile.TemporaryDirectory()

@@ -11,7 +11,7 @@ priv struct Version { version: u64 }
 @derive(std.Json)
 priv struct Candidate { reference: Reference, trial: Trial }
 
-priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify\naccept and qualify read one JSON document from standard input."
+priv const USAGE: str = "Usage: tarsci plan POLICY_FILE BASE_SHA HEAD_SHA | tarsci accept | tarsci qualify | tarsci scan [BASE]\naccept and qualify read one JSON document from standard input."
 
 priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
 
@@ -73,21 +73,25 @@ priv fn qualified(text: str) -> str fails { Problem } {
     objection(candidate.reference, candidate.trial)
 }
 
-priv fn answer(args: Vec<str>) -> (str, bool) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Problem } {
+priv fn answer(args: Vec<str>) -> (str, u8) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { Problem } {
     if args.len() == 4 && args[0] == "plan" {
         let plan = planned(args)?
-        return (std.json.encode(plan), plan.plan != "refuse")
+        return (std.json.encode(plan), if plan.plan != "refuse" { 0 } else { 1 })
+    }
+    if args.len() > 0 && args.len() < 3 && args[0] == "scan" {
+        let scan = scanned(if args.len() == 2 { args[1] } else { "" })?
+        return (std.json.encode(scan).replace("##[", "\\u0023#["), if scan.scan == "clean" { 0 } else if scan.scan == "findings" { 1 } else { 2 })
     }
     if args == ["accept"] {
         return match accepted(input()?)? {
-            .Fresh => ("{\"accepted\":true,\"as\":\"fresh\"}", true)
-            .Reused => ("{\"accepted\":true,\"as\":\"reused\"}", true)
-            .Refused(reason) => ("{\"accepted\":false,\"reason\":\"$reason\"}", false)
+            .Fresh => ("{\"accepted\":true,\"as\":\"fresh\"}", 0)
+            .Reused => ("{\"accepted\":true,\"as\":\"reused\"}", 0)
+            .Refused(reason) => ("{\"accepted\":false,\"reason\":\"$reason\"}", 1)
         }
     }
     if args == ["qualify"] {
         let reason = qualified(input()?)?
-        return if reason.is_empty() { ("{\"qualified\":true}", true) } else { ("{\"qualified\":false,\"reason\":\"$reason\"}", false) }
+        return if reason.is_empty() { ("{\"qualified\":true}", 0) } else { ("{\"qualified\":false,\"reason\":\"$reason\"}", 1) }
     }
     fail problem(USAGE)
 }
@@ -95,10 +99,10 @@ priv fn answer(args: Vec<str>) -> (str, bool) needs { std.sys.Process, std.sys.F
 /// Exits with 0 for an answer that lets work continue, 1 for a refusal and 2 without an answer.
 pub fn main() -> u8 {
     provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemFs } {
-        let (text, good) = answer(std.os.args()) catch {
+        let (text, status) = answer(std.os.args()) catch {
             Problem { message } => { std.sys.Stdio.eprintln(message); return 2 }
         }
         std.sys.Stdio.write_out("$text\n") catch { _ => { std.sys.Stdio.eprintln("Cannot write the answer"); return 2 } }
-        if good { 0 } else { 1 }
+        status
     }
 }
